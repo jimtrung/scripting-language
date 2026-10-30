@@ -1,0 +1,50 @@
+import React from 'react';
+import { Routes, Route } from 'react-router-dom';
+import Layout from '@/components/Layout/Layout';
+import HomePage from '@/pages/Home/HomePage';
+import SearchPage from '@/pages/Search/SearchPage';
+import LibraryPage from '@/pages/Library/LibraryPage';
+import PlaylistPage from '@/pages/Playlist/PlaylistPage';
+import SigninPage from '@/pages/Auth/SigninPage';
+import MessagesPage from '@/pages/Messages/MessagesPage';
+import ProfilePage from '@/pages/Profile/ProfilePage';
+import SettingsPage from '@/pages/Settings/SettingsPage';
+import SignupPage from '@/pages/Auth/SignupPage';
+import AdminPage from '@/pages/Admin/AdminPage';
+import { ProtectedRoute } from './guards/ProtectedRoute';
+import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
+
+/**
+ * Main Application Routing
+ */
+export const AppRoutes: React.FC = () => {
+  return (
+    <Routes>
+      {/* Standalone authentication routes (no shell layout) */}
+      <Route path="/signin" element={<SigninPage />} />
+      <Route path="/signup" element={<SignupPage />} />
+
+      {/* Authenticated user routes inside main app layout */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<Layout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/library" element={<LibraryPage />} />
+          <Route path="/library/liked" element={<LibraryPage />} />
+          <Route path="/playlist/:id" element={<PlaylistPage />} />
+          <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/profile/:username" element={<ProfilePage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Route>
+
+        {/* Protected administrator routes */}
+        <Route element={<AdminProtectedRoute />}>
+          <Route path="/admin" element={<AdminPage />} />
+        </Route>
+      </Route>
+    </Routes>
+  );
+};
+
+export default AppRoutes;
+

@@ -1,0 +1,8 @@
+# Build output
+new-mock.exe
+mock-data-generator
+
+# Go
+*.o
+*.a
+*.so
