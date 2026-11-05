@@ -44,3 +44,6 @@ coverage/
 mock/bin/
 *.exe
 
+.opencode/*
+.agents/*
+design-system/*

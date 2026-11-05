@@ -5,14 +5,14 @@ export const authApi = {
   signup: (data: dto.SignUpRequest) =>  
     http.post("/auth/signup", data).then(res => res.data),
   
-  signin: async (data: dto.SignInRequest): Promise<dto.SignInResponse> => { 
-    const res = await http.post("/auth/signin", data)
-    return res.data;  
+  signin: async (data: dto.SignInRequest): Promise<dto.SignInResponse> => {
+    const res = await http.post("/auth/signin", data);
+    return res.data;
   },
   
   logout: () => {},
   
-  refresh: (): Promise<dto.RefreshResponse>  => 
+  refresh: (): Promise<dto.RefreshResponse>  =>
     http.get("/auth/refresh").then(res => res.data),
     
   resendVerificationEmail: (data: dto.ResendVerificationEmailRequest) =>
@@ -28,5 +28,8 @@ export const authApi = {
     http.get(`/auth/profile/${username}`).then(res => res.data),
   
   updateProfile: (data: dto.UpdateProfileRequest) =>
-    http.put("/auth/profile", data).then(res => res.data)
+    http.put("/auth/profile", data).then(res => res.data),
+
+  forgotPassword: (data: dto.ForgotPasswordRequest) =>
+    http.post("/auth/forgot-password", data).then(res => res.data as dto.ForgotPasswordResponse)
 }

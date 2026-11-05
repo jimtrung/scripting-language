@@ -1,0 +1,117 @@
+{
+  "metadata": {
+    "version": "1.0",
+    "generatedAt": "2026-10-30T16:33:18Z",
+    "datasetName": "default",
+    "totalUsers": 2,
+    "totalArtists": 2,
+    "totalTracks": 2,
+    "totalPlaylists": 1
+  },
+  "users": [
+    {
+      "id": "4d0fbea3-e820-4ddb-8869-b4e36000d7ea",
+      "username": "jules",
+      "email": "jules@example.com",
+      "password": "$2a$10$aUMt13DNTpTpkd2HNXEsueIFIu/u1Z/CRDC6OcLkwKAtlRVTIr29W",
+      "plainPassword": "www",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": true,
+      "createdAt": "2026-10-30T16:33:17Z",
+      "updatedAt": "2026-10-30T16:33:17Z"
+    },
+    {
+      "id": "b10469c2-9f10-4f67-b7be-fdb467f73ecd",
+      "username": "stock",
+      "email": "stock@example.com",
+      "password": "$2a$10$GDEd7EcvDC/jNObZ7yfeuOnAAyuKCtmP05bNDju.1A5bVs17a71Ie",
+      "plainPassword": "mydlp",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-10-30T16:33:17Z",
+      "updatedAt": "2026-10-30T16:33:17Z"
+    }
+  ],
+  "profiles": [
+    {
+      "userId": "4d0fbea3-e820-4ddb-8869-b4e36000d7ea",
+      "name": "jules Profile",
+      "bio": "This is the profile of jules"
+    },
+    {
+      "userId": "b10469c2-9f10-4f67-b7be-fdb467f73ecd",
+      "name": "stock Profile",
+      "bio": "This is the profile of stock"
+    }
+  ],
+  "artists": [
+    {
+      "id": "7b45f589-9ef1-4ebe-a839-57418faba7e6",
+      "userId": "4d0fbea3-e820-4ddb-8869-b4e36000d7ea",
+      "name": "Peer van Mladen",
+      "isVerified": true,
+      "createdAt": "2026-10-30T16:33:18Z",
+      "updatedAt": "2026-10-30T16:33:18Z"
+    },
+    {
+      "id": "c1ac6338-1525-4973-be82-20af4678de76",
+      "userId": "b10469c2-9f10-4f67-b7be-fdb467f73ecd",
+      "name": "New Politics",
+      "isVerified": false,
+      "createdAt": "2026-10-30T16:33:18Z",
+      "updatedAt": "2026-10-30T16:33:18Z"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "7ea5136d-1dee-4098-93e2-32bb88e0608e",
+      "artistId": "7b45f589-9ef1-4ebe-a839-57418faba7e6",
+      "title": "Owner Of A Lonely Heart (2008 Remastered LP Version)",
+      "audioUrl": "assets\\songs\\BÍCH PHƯƠNG - Nâng Chén Tiêu Sầu (Official MV).mp3",
+      "coverUrl": "assets\\covers\\ai-generated-7847782_1280.jpg",
+      "trackNumber": 1,
+      "duration": 180,
+      "genre": "Pop",
+      "createdAt": "2026-10-30T16:33:18Z",
+      "updatedAt": "2026-10-30T16:33:18Z"
+    },
+    {
+      "id": "1861a7d3-4f18-45fe-a72d-d7ce9bd2df0c",
+      "artistId": "c1ac6338-1525-4973-be82-20af4678de76",
+      "title": "The Disappearance Of The Girl",
+      "audioUrl": "assets\\songs\\Bầu Trời Mới - Da LAB  ft. Minh Tốc \u0026 Lam (Official MV).mp3",
+      "coverUrl": "assets\\covers\\ai-generated-7920003_1280.jpg",
+      "trackNumber": 2,
+      "duration": 185,
+      "genre": "Rock",
+      "createdAt": "2026-10-30T16:33:18Z",
+      "updatedAt": "2026-10-30T16:33:18Z"
+    }
+  ],
+  "playlists": [
+    {
+      "id": "aa3aa562-b07e-4fae-9739-2bddda8d33ac",
+      "ownerId": "4d0fbea3-e820-4ddb-8869-b4e36000d7ea",
+      "name": "Heart Rate Maxed",
+      "isPublic": true,
+      "description": "A great playlist with 1 tracks",
+      "trackIds": [
+        "1861a7d3-4f18-45fe-a72d-d7ce9bd2df0c"
+      ],
+      "createdAt": "2026-10-30T16:33:18Z",
+      "updatedAt": "2026-10-30T16:33:18Z"
+    }
+  ],
+  "playlistTracks": [
+    {
+      "playlistId": "55833297-059e-4c8b-b376-16e2fe4523b0",
+      "trackId": "1861a7d3-4f18-45fe-a72d-d7ce9bd2df0c",
+      "position": 1,
+      "addedAt": "2026-10-30T16:33:18Z"
+    }
+  ]
+}

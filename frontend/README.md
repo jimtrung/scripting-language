@@ -52,7 +52,7 @@ frontend/
 │   ├── App.tsx                # App root provider & router setup
 │   └── main.tsx               # Application entry point
 │
-├── .env                       # Environment variables (Backend Port 5255)
+├── .env                       # Environment variables (Backend Port 3000)
 ├── package.json               # Dependencies and build scripts
 ├── tsconfig.json              # TypeScript compilation settings
 ├── vite.config.ts             # Vite bundler configuration
@@ -66,12 +66,12 @@ frontend/
 Configuration is managed via `.env` in the `frontend` root:
 
 ```env
-VITE_IP_ADDRESS=127.0.0.1
-VITE_BACKEND_PORT=5255
+VITE_IP_ADDRESS=localhost
+VITE_BACKEND_PORT=3000
 VITE_MINIO_PORT=9000
 ```
 
-The application automatically resolves `API_BASE_URL` to `http://127.0.0.1:5255` with safe fallbacks in `src/constants/env.ts`.
+The application automatically resolves `API_BASE_URL` to `http://localhost:3000` with safe fallbacks in `src/constants/env.ts`.
 
 ---
 

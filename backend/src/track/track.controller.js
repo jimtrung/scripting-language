@@ -12,7 +12,10 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import path from 'path';
+import crypto from 'crypto';
 import { TrackService } from './track.service';
+import { uploadToRustFS } from '../storage/rustfs';
 
 @Controller('track')
 @Dependencies(TrackService)
@@ -32,10 +35,50 @@ export class TrackController {
     if (req && req.files && Array.isArray(req.files)) {
       const audioFile = req.files.find((f) => f.fieldname === 'audio');
       const coverFile = req.files.find((f) => f.fieldname === 'cover');
-      if (audioFile && !data.audio_url) {
+
+      if (audioFile && audioFile.buffer) {
+        const fileExt = path.extname(audioFile.originalname) || '.mp3';
+        const safeBase = path
+          .basename(audioFile.originalname, fileExt)
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+        const audioKey = `audio/tracks/${crypto.randomUUID()}-${safeBase}${fileExt}`;
+        try {
+          const res = await uploadToRustFS(
+            audioFile.buffer,
+            audioKey,
+            audioFile.mimetype || 'audio/mpeg'
+          );
+          data.audio_url = res.url;
+        } catch (err) {
+          console.warn('[RustFS] Audio upload fallback:', err.message);
+          if (!data.audio_url) {
+            data.audio_url = `/audio/${audioFile.originalname}`;
+          }
+        }
+      } else if (audioFile && !data.audio_url) {
         data.audio_url = `/audio/${audioFile.originalname}`;
       }
-      if (coverFile && !data.cover_url) {
+
+      if (coverFile && coverFile.buffer) {
+        const fileExt = path.extname(coverFile.originalname) || '.jpg';
+        const safeBase = path
+          .basename(coverFile.originalname, fileExt)
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+        const coverKey = `images/covers/${crypto.randomUUID()}-${safeBase}${fileExt}`;
+        try {
+          const res = await uploadToRustFS(
+            coverFile.buffer,
+            coverKey,
+            coverFile.mimetype || 'image/jpeg'
+          );
+          data.cover_url = res.url;
+        } catch (err) {
+          console.warn('[RustFS] Cover upload fallback:', err.message);
+          if (!data.cover_url) {
+            data.cover_url = `/covers/${coverFile.originalname}`;
+          }
+        }
+      } else if (coverFile && !data.cover_url) {
         data.cover_url = `/covers/${coverFile.originalname}`;
       }
     }

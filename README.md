@@ -17,7 +17,7 @@ flowchart TD
     end
 
     subgraph Service["⚙️ Backend (NestJS / Node.js)"]
-        API["REST API Server<br/>Port :5255"]
+        API["REST API Server<br/>Port :3000"]
         Auth["Auth & JWT Module"]
         Catalog["Tracks, Albums & Artists"]
         Playlist["Playlists & Favorites"]
@@ -56,7 +56,7 @@ final_project/
 ├── frontend/                 # React 19 + TypeScript + Vite web client
 │   ├── src/                  # Components, pages, hooks, store, and API clients
 │   ├── public/               # Public static assets
-│   ├── .env                  # Frontend environment configuration (Port 5255)
+│   ├── .env                  # Frontend environment configuration (Port 3000)
 │   ├── package.json          # Frontend dependencies & scripts
 │   └── README.md             # Frontend in-depth documentation
 │
@@ -82,7 +82,7 @@ final_project/
 ---
 
 ### 2. Run the Backend API
-The backend runs on **port 5255** by default.
+The backend runs on **port 3000** by default (standard NestJS default).
 
 ```bash
 cd backend
@@ -90,13 +90,13 @@ npm install
 npm run start:dev
 ```
 
-* Backend healthcheck: `http://localhost:5255/`
-* API base URL: `http://localhost:5255`
+* Backend healthcheck: `http://localhost:3000/`
+* API base URL: `http://localhost:3000`
 
 ---
 
 ### 3. Run the Frontend Web Client
-The frontend connects to `http://127.0.0.1:5255` by default.
+The frontend connects to `http://localhost:3000` by default.
 
 ```bash
 cd frontend

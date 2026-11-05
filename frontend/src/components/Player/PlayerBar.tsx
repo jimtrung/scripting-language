@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../store/store';
 import {
   togglePlay,
@@ -10,70 +9,63 @@ import {
   setVolume,
   toggleShuffle,
   toggleRepeat,
-  toggleExpanded
+  toggleExpanded,
 } from '../../store/playerSlice';
-import { toggleLike } from '../../store/uiSlice';
 import { formatDuration } from '../../utils/format';
 import { getCoverUrl } from '../../utils/urlUtil';
+import { fallbackArtwork } from '../../utils/artwork';
+import CachedImage from '../common/CachedImage';
 import { Icon, type IconName } from '../Icons/Icons';
 import styles from './PlayerBar.module.css';
 
+const clampPercent = (value: number) => Math.min(100, Math.max(0, value));
+
 const PlayerBar = () => {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
 
   const { currentTrack, isPlaying, progress, volume, shuffle, repeat, isLoading } = useSelector(
-    (state: RootState) => state.player
+    (state: RootState) => state.player,
   );
-  const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
 
-  const isLiked = currentTrack && likedSongIds.includes(currentTrack.id);
-
-  const currentTime = currentTrack ? Math.floor((progress / 100) * (currentTrack.duration || 0)) : 0;
-
-  const handleProgressClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const percentage = (x / rect.width) * 100;
-    dispatch(setProgress(Math.min(100, Math.max(0, percentage))));
-  };
-
-  const handleVolumeClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const percentage = (x / rect.width) * 100;
-    dispatch(setVolume(Math.min(100, Math.max(0, percentage))));
-  };
+  const currentTime = currentTrack
+    ? Math.floor((progress / 100) * (currentTrack.duration || 0))
+    : 0;
 
   const progressBarRef = useRef<HTMLDivElement>(null);
   const volumeSliderRef = useRef<HTMLDivElement>(null);
 
+  const seekFromClientX = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0) return;
+    dispatch(setProgress(clampPercent(((clientX - rect.left) / rect.width) * 100)));
+  };
+
+  const volumeFromClientX = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0) return;
+    dispatch(setVolume(clampPercent(((clientX - rect.left) / rect.width) * 100)));
+  };
+
   // Dragging logic for progress
   const [isDraggingProgress, setIsDraggingProgress] = useState(false);
-  const handleProgressMouseDown = (e: React.MouseEvent) => {
+  const handleProgressMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
     setIsDraggingProgress(true);
-    handleProgressClick(e as any);
+    seekFromClientX(event.clientX, event.currentTarget);
   };
 
   // Dragging logic for volume
   const [isDraggingVolume, setIsDraggingVolume] = useState(false);
-  const handleVolumeMouseDown = (e: React.MouseEvent) => {
+  const handleVolumeMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
     setIsDraggingVolume(true);
-    handleVolumeClick(e as any);
+    volumeFromClientX(event.clientX, event.currentTarget);
   };
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMouseMove = (event: MouseEvent) => {
       if (isDraggingProgress && progressBarRef.current) {
-        const rect = progressBarRef.current.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const percentage = (x / rect.width) * 100;
-        dispatch(setProgress(Math.min(100, Math.max(0, percentage))));
+        seekFromClientX(event.clientX, progressBarRef.current);
       } else if (isDraggingVolume && volumeSliderRef.current) {
-        const rect = volumeSliderRef.current.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const percentage = (x / rect.width) * 100;
-        dispatch(setVolume(Math.min(100, Math.max(0, percentage))));
+        volumeFromClientX(event.clientX, volumeSliderRef.current);
       }
     };
 
@@ -103,91 +95,162 @@ const PlayerBar = () => {
     }
   };
 
-
-
   const getVolumeIcon = (): IconName => {
     if (volume === 0) return 'VolumeMute';
     if (volume < 50) return 'VolumeLow';
     return 'VolumeHigh';
   };
 
+  const handleProgressKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    let next: number | null = null;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowUp':
+        next = progress + 5;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        next = progress - 5;
+        break;
+      case 'PageUp':
+        next = progress + 10;
+        break;
+      case 'PageDown':
+        next = progress - 10;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = 100;
+        break;
+      default:
+        break;
+    }
+    if (next !== null) {
+      event.preventDefault();
+      dispatch(setProgress(clampPercent(next)));
+    }
+  };
+
+  const handleVolumeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    let next: number | null = null;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowUp':
+        next = volume + 5;
+        break;
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        next = volume - 5;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = 100;
+        break;
+      default:
+        break;
+    }
+    if (next !== null) {
+      event.preventDefault();
+      dispatch(setVolume(clampPercent(next)));
+    }
+  };
+
   if (!currentTrack) {
     return (
       <div className={styles.playerBar}>
         <div className={styles.emptyPlayer}>
-          Select a song to start playing
+          <Icon name="Headphones" size={20} />
+          <span>Select a song to start playing</span>
         </div>
       </div>
     );
   }
 
+  const duration = currentTrack.duration || 0;
+
   return (
     <div className={styles.playerBar}>
-      {/* Left - Track Info */}
+      {/* Left — track identity */}
       <div className={styles.trackInfo}>
-        <div
+        <button
+          type="button"
           className={styles.cover}
           onClick={() => dispatch(toggleExpanded())}
+          aria-label="Open player"
         >
           {currentTrack.coverUrl ? (
-            <img src={getCoverUrl(currentTrack.coverUrl)} alt={currentTrack.title} />
+            <CachedImage
+              src={getCoverUrl(currentTrack.coverUrl)}
+              fallbackSrc={fallbackArtwork(currentTrack.id)}
+              alt=""
+              fallbackIcon="Music"
+              iconSize={22}
+            />
           ) : (
-            <Icon name="Music" size={24} />
+            <Icon name="Music" size={22} />
           )}
-        </div>
+        </button>
         <div className={styles.trackDetails}>
           <div className={styles.trackTitle}>{currentTrack.title}</div>
           <div className={styles.trackArtist}>{currentTrack.artistName || 'Unknown Artist'}</div>
         </div>
-        {/* Temporarily disabled
-        <button
-          className={`${styles.likeButton} ${isLiked ? styles.liked : ''}`}
-          onClick={() => dispatch(toggleLike(currentTrack.id))}
-        >
-          <Icon name={isLiked ? 'Heart' : 'HeartOutline'} size={20} />
-        </button>
-        */}
       </div>
 
-      {/* Center - Controls */}
+      {/* Centre — transport and seek */}
       <div className={styles.controls}>
         <div className={styles.controlButtons}>
           <button
-            className={`${styles.controlBtn} ${shuffle ? styles.active : ''}`}
+            type="button"
+            className={`${styles.controlBtn} ${styles.shuffleBtn} ${shuffle ? styles.active : ''}`}
             onClick={() => dispatch(toggleShuffle())}
             title="Shuffle"
+            aria-label="Shuffle"
+            aria-pressed={shuffle}
           >
             <Icon name="Shuffle" size={20} />
           </button>
           <button
+            type="button"
             className={styles.controlBtn}
             onClick={() => dispatch(previousTrack())}
             title="Previous"
+            aria-label="Previous track"
           >
             <Icon name="SkipPrev" size={20} />
           </button>
           <button
+            type="button"
             className={styles.playButton}
             onClick={() => dispatch(togglePlay())}
             title={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isLoading ? (
-              <div className={styles.spinner}></div>
+              <span className={styles.spinner} aria-hidden="true" />
             ) : (
               <Icon name={isPlaying ? 'Pause' : 'Play'} size={20} />
             )}
           </button>
           <button
+            type="button"
             className={styles.controlBtn}
             onClick={() => dispatch(nextTrack())}
             title="Next"
+            aria-label="Next track"
           >
             <Icon name="SkipNext" size={20} />
           </button>
           <button
-            className={`${styles.controlBtn} ${repeat !== 'off' ? styles.active : ''}`}
+            type="button"
+            className={`${styles.controlBtn} ${styles.repeatBtn} ${repeat !== 'off' ? styles.active : ''}`}
             onClick={() => dispatch(toggleRepeat())}
             title={`Repeat: ${repeat}`}
+            aria-label={`Repeat ${repeat}`}
+            aria-pressed={repeat !== 'off'}
           >
             <Icon name={repeat === 'one' ? 'RepeatOne' : 'Repeat'} size={20} />
           </button>
@@ -195,38 +258,64 @@ const PlayerBar = () => {
 
         <div className={styles.progressContainer}>
           <span className={styles.time}>{formatDuration(currentTime)}</span>
-          <div 
-            className={styles.progressBar} 
-            onMouseDown={handleProgressMouseDown}
+          <div
+            className={styles.progressBar}
             ref={progressBarRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="Seek"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress)}
+            aria-valuetext={`${formatDuration(currentTime)} of ${formatDuration(duration)}`}
+            aria-orientation="horizontal"
+            onMouseDown={handleProgressMouseDown}
+            onKeyDown={handleProgressKeyDown}
           >
-            <div className={styles.progressFill} style={{ width: `${progress}%` }} />
+            <span className={styles.progressFill} style={{ width: `${progress}%` }} />
+            <span className={styles.thumb} style={{ left: `${progress}%` }} aria-hidden="true" />
           </div>
-          <span className={styles.time}>{formatDuration(currentTrack.duration || 0)}</span>
+          <span className={styles.time}>{formatDuration(duration)}</span>
         </div>
       </div>
 
-      {/* Right - Volume & Extra */}
+      {/* Right — volume and expand */}
       <div className={styles.extraControls}>
-
-
         <div className={styles.volumeContainer}>
-          <button className={styles.volumeIcon} onClick={handleToggleMute}>
+          <button
+            type="button"
+            className={styles.volumeIcon}
+            onClick={handleToggleMute}
+            aria-label={volume === 0 ? 'Unmute' : 'Mute'}
+            aria-pressed={volume === 0}
+          >
             <Icon name={getVolumeIcon()} size={20} />
           </button>
-          <div 
-            className={styles.volumeSlider} 
-            onMouseDown={handleVolumeMouseDown}
+          <div
+            className={styles.volumeSlider}
             ref={volumeSliderRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="Volume"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(volume)}
+            aria-valuetext={`${Math.round(volume)}%`}
+            aria-orientation="horizontal"
+            onMouseDown={handleVolumeMouseDown}
+            onKeyDown={handleVolumeKeyDown}
           >
-            <div className={styles.volumeFill} style={{ width: `${volume}%` }} />
+            <span className={styles.volumeFill} style={{ width: `${volume}%` }} />
+            <span className={styles.thumb} style={{ left: `${volume}%` }} aria-hidden="true" />
           </div>
         </div>
 
         <button
+          type="button"
           className={styles.expandBtn}
           onClick={() => dispatch(toggleExpanded())}
           title="Expand"
+          aria-label="Expand player"
         >
           <Icon name="Expand" size={20} />
         </button>

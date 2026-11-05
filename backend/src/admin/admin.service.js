@@ -1,40 +1,20 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import crypto from 'crypto';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
+import { query, isUuid } from '../database/pool';
+
+const VALID_ROLES = ['listener', 'artist', 'admin', 'moderator'];
+
+const USER_FIELDS = `
+  id, username, email, role, provider, token,
+  is_verified, is_premium, created_at, updated_at
+`;
 
 @Injectable()
 export class AdminService {
   constructor() {
-    this.users = new Map([
-      [
-        'u-1',
-        {
-          id: 'u-1',
-          username: 'john_doe',
-          email: 'john@example.com',
-          role: 'listener',
-          provider: 'local',
-          is_verified: true,
-          is_premium: false,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-      ],
-      [
-        'u-2',
-        {
-          id: 'u-2',
-          username: 'artist_jane',
-          email: 'jane@example.com',
-          role: 'artist',
-          provider: 'local',
-          is_verified: true,
-          is_premium: true,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-      ],
-    ]);
-
     this.artists = new Map([
       [
         'a-1',
@@ -68,8 +48,10 @@ export class AdminService {
   }
 
   async getStats() {
+    const usersCount = await query('SELECT count(*)::int AS count FROM users');
+
     return {
-      total_users: this.users.size + 150,
+      total_users: usersCount.rows[0].count,
       total_artists: this.artists.size + 24,
       total_tracks: 1250,
       total_revenue: 84500,
@@ -87,7 +69,10 @@ export class AdminService {
   }
 
   async getUsers() {
-    return Array.from(this.users.values());
+    const result = await query(
+      `SELECT ${USER_FIELDS} FROM users ORDER BY created_at DESC`,
+    );
+    return result.rows;
   }
 
   async getArtists() {
@@ -95,38 +80,50 @@ export class AdminService {
   }
 
   async deleteUser(id) {
-    if (!this.users.has(id)) {
+    if (!isUuid(id)) {
       throw new NotFoundException(`User with id "${id}" not found`);
     }
-    this.users.delete(id);
+
+    const result = await query('DELETE FROM users WHERE id = $1', [id]);
+
+    if (result.rowCount === 0) {
+      throw new NotFoundException(`User with id "${id}" not found`);
+    }
+
     return { success: true, message: 'User deleted' };
   }
 
-  async updateUserRole(id, { role, is_verified, isVerified }) {
-    let user = this.users.get(id);
-    if (!user) {
-      user = {
-        id,
-        username: `user_${id.slice(0, 5)}`,
-        email: `user_${id.slice(0, 5)}@example.com`,
-        role: role || 'listener',
-        provider: 'local',
-        is_verified: is_verified ?? isVerified ?? false,
-        is_premium: false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      this.users.set(id, user);
-      return user;
+  async updateUserRole(id, { role, is_verified, isVerified } = {}) {
+    if (!isUuid(id)) {
+      throw new NotFoundException(`User with id "${id}" not found`);
     }
 
-    if (role !== undefined) user.role = role;
-    if (is_verified !== undefined) user.is_verified = is_verified;
-    if (isVerified !== undefined) user.is_verified = isVerified;
-    user.updated_at = new Date().toISOString();
+    if (role !== undefined && !VALID_ROLES.includes(role)) {
+      throw new BadRequestException(`Invalid role "${role}"`);
+    }
 
-    this.users.set(id, user);
-    return user;
+    const verified =
+      is_verified !== undefined
+        ? is_verified
+        : isVerified !== undefined
+          ? isVerified
+          : undefined;
+
+    const result = await query(
+      `UPDATE users
+       SET role = COALESCE($2, role),
+           is_verified = COALESCE($3::boolean, is_verified),
+           updated_at = now()
+       WHERE id = $1
+       RETURNING ${USER_FIELDS}`,
+      [id, role ?? null, verified ?? null],
+    );
+
+    if (!result.rows[0]) {
+      throw new NotFoundException(`User with id "${id}" not found`);
+    }
+
+    return result.rows[0];
   }
 
   async deleteArtist(id) {
@@ -162,11 +159,10 @@ export class AdminService {
 
   async getCatalog() {
     return {
-      users: Array.from(this.users.values()),
+      users: await this.getUsers(),
       artists: Array.from(this.artists.values()),
       tracks_count: 1250,
       albums_count: 310,
     };
   }
 }
-

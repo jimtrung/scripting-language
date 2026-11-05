@@ -27,7 +27,11 @@ func (tg *TrackGenerator) Generate(quantity int) error {
 
 	artists := tg.ctx.GetArtists()
 	if len(artists) == 0 {
-		return fmt.Errorf("no artists found - generate artists first")
+		artistGen := NewArtistGenerator(tg.ctx)
+		if err := artistGen.Generate(quantity); err != nil {
+			return fmt.Errorf("failed to auto-generate artists for tracks: %w", err)
+		}
+		artists = tg.ctx.GetArtists()
 	}
 
 	songFiles := tg.ctx.SongFiles

@@ -10,6 +10,7 @@ import MessagesPage from '@/pages/Messages/MessagesPage';
 import ProfilePage from '@/pages/Profile/ProfilePage';
 import SettingsPage from '@/pages/Settings/SettingsPage';
 import SignupPage from '@/pages/Auth/SignupPage';
+import ForgotPasswordPage from '@/pages/Auth/ForgotPasswordPage';
 import AdminPage from '@/pages/Admin/AdminPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
@@ -23,6 +24,7 @@ export const AppRoutes: React.FC = () => {
       {/* Standalone authentication routes (no shell layout) */}
       <Route path="/signin" element={<SigninPage />} />
       <Route path="/signup" element={<SignupPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
       {/* Authenticated user routes inside main app layout */}
       <Route element={<ProtectedRoute />}>

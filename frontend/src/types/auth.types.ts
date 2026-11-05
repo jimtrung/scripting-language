@@ -26,6 +26,14 @@ export interface SignInResponse {
   accessToken: string
 }
 
+export interface ForgotPasswordRequest {
+  email: string
+}
+
+export interface ForgotPasswordResponse {
+  message: string
+}
+
 export interface RefreshResponse {
   accessToken: string
 }

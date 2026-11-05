@@ -28,7 +28,7 @@ async function bootstrap() {
     }
   });
 
-  const port = process.env.PORT || 5255;
+  const port = process.env.PORT ?? 3000;
   await app.listen(port);
   console.log(`Backend server is running on port ${port}`);
 }

@@ -28,12 +28,21 @@ func (pg *PlaylistGenerator) Generate(quantity int, tracksPerPlaylist int) error
 	}
 
 	users := pg.ctx.GetUsers()
-	tracks := pg.ctx.GetTracks()
 	if len(users) == 0 {
-		return fmt.Errorf("no users found - generate users first")
+		userGen := NewUserGenerator(pg.ctx)
+		if err := userGen.Generate(quantity); err != nil {
+			return fmt.Errorf("failed to auto-generate users for playlists: %w", err)
+		}
+		users = pg.ctx.GetUsers()
 	}
+
+	tracks := pg.ctx.GetTracks()
 	if len(tracks) == 0 {
-		return fmt.Errorf("no tracks found - generate tracks first")
+		trackGen := NewTrackGenerator(pg.ctx)
+		if err := trackGen.Generate(quantity * 2); err != nil {
+			return fmt.Errorf("failed to auto-generate tracks for playlists: %w", err)
+		}
+		tracks = pg.ctx.GetTracks()
 	}
 
 	playlists := make([]model.PlaylistJSON, quantity)

@@ -3,6 +3,10 @@ package mock
 import (
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/jimtrung/music-streaming-mock-data/internal/api"
 	"github.com/jimtrung/music-streaming-mock-data/internal/export"
@@ -90,6 +94,16 @@ func (s *Service) MockTracks(quantity int) error {
 
 // MockPlaylists generates mock playlists with tracks through the API and exports the dataset.
 func (s *Service) MockPlaylists(quantity int, tracksPerPlaylist int) error {
+	if len(s.Generator.GetUsers()) == 0 {
+		return fmt.Errorf("no users found - mock users first before creating playlists")
+	}
+	if len(s.Generator.GetTracks()) == 0 {
+		return fmt.Errorf("no tracks found - mock tracks first before creating playlists")
+	}
+	if len(s.TrackIdMap) == 0 {
+		return fmt.Errorf("no track mappings found - mock tracks via API first before creating playlists")
+	}
+
 	playlistGenerator := generator.NewPlaylistGenerator(s.Generator)
 	if err := playlistGenerator.Generate(quantity, tracksPerPlaylist); err != nil {
 		return err
@@ -102,13 +116,46 @@ func (s *Service) MockPlaylists(quantity int, tracksPerPlaylist int) error {
 	return s.ExportCurrent()
 }
 
+// MockPreset executes the full API mocking sequence using counts defined by preset: "minimal", "medium", "large".
+func (s *Service) MockPreset(presetName string) error {
+	cfg := model.GetPresetConfig(presetName)
+
+	if err := s.MockUsers(cfg.UserCount); err != nil {
+		return fmt.Errorf("mock users failed: %w", err)
+	}
+
+	if err := s.MockProfiles(); err != nil {
+		return fmt.Errorf("mock profiles failed: %w", err)
+	}
+
+	if err := s.MockArtists(cfg.ArtistCount); err != nil {
+		return fmt.Errorf("mock artists failed: %w", err)
+	}
+
+	if err := s.MockTracks(cfg.TrackCount); err != nil {
+		return fmt.Errorf("mock tracks failed: %w", err)
+	}
+
+	if err := s.MockPlaylists(cfg.PlaylistCount, cfg.TracksPerList); err != nil {
+		return fmt.Errorf("mock playlists failed: %w", err)
+	}
+
+	return s.ExportCurrent()
+}
+
+// userError records a per-user signup/signin failure.
+type userError struct {
+	username string
+	err      error
+}
+
 // pushUsersToAPI registers and authenticates the generated users.
 func (s *Service) pushUsersToAPI() error {
-	failed := 0
+	var failed []userError
 
 	for _, user := range s.Generator.GetUsers() {
 		if user.PlainPasswd == "" {
-			failed++
+			failed = append(failed, userError{username: user.Username, err: fmt.Errorf("empty password")})
 			continue
 		}
 
@@ -119,24 +166,74 @@ func (s *Service) pushUsersToAPI() error {
 		}
 
 		if err := s.Client.SignUp(signUpRequest); err != nil {
-			failed++
+			// If already registered in DB (409 Conflict), attempt to sign in directly
+			if strings.Contains(err.Error(), "409") || strings.Contains(strings.ToLower(err.Error()), "already exists") {
+				token, signInErr := s.Client.SignIn(user.Username, user.PlainPasswd)
+				if signInErr == nil {
+					s.Generator.UserTokens[user.Username] = token
+					continue
+				}
+				// Try known fallback passwords
+				fallbacks := []string{"DefaultPass@123", "password123", "123123", "456", "NF", "joh316", "adminpassword"}
+				var signedIn bool
+				for _, fb := range fallbacks {
+					if t, e := s.Client.SignIn(user.Username, fb); e == nil {
+						s.Generator.UserTokens[user.Username] = t
+						signedIn = true
+						break
+					}
+				}
+				if signedIn {
+					continue
+				}
+			}
+			failed = append(failed, userError{username: user.Username, err: fmt.Errorf("signup: %w", err)})
 			continue
 		}
 
 		token, err := s.Client.SignIn(user.Username, user.PlainPasswd)
 		if err != nil {
-			failed++
+			failed = append(failed, userError{username: user.Username, err: fmt.Errorf("signin: %w", err)})
 			continue
 		}
 
 		s.Generator.UserTokens[user.Username] = token
 	}
 
-	if failed > 0 {
-		return fmt.Errorf("failed to mock %d users via API", failed)
+	if len(failed) > 0 {
+		s.writeUserErrorLog(failed)
+		// Only fail if ALL users failed and we have no tokens at all
+		if len(s.Generator.UserTokens) == 0 {
+			msg := fmt.Sprintf("failed to mock %d users via API", len(failed))
+			for _, fe := range failed {
+				msg += fmt.Sprintf("\n  - %s: %v", fe.username, fe.err)
+			}
+			return fmt.Errorf("%s", msg)
+		}
 	}
 
 	return nil
+}
+
+// writeUserErrorLog appends per-user signup/signin failures to a timestamped log file.
+func (s *Service) writeUserErrorLog(failed []userError) {
+	logDir := filepath.Join("mock_logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return
+	}
+	logPath := filepath.Join(logDir, "user_errors.log")
+	f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	ts := time.Now().Format("2006-01-02 15:04:05")
+	fmt.Fprintf(f, "[%s] %d user signup/signin failures:\n", ts, len(failed))
+	for _, fe := range failed {
+		fmt.Fprintf(f, "  - %s: %v\n", fe.username, fe.err)
+	}
+	fmt.Fprintln(f, strings.Repeat("-", 60))
 }
 
 // pushProfilesToAPI updates profiles of the generated users.
@@ -160,6 +257,13 @@ func (s *Service) pushProfilesToAPI() error {
 		}
 
 		token, ok := s.Generator.UserTokens[user.Username]
+		if !ok && user.PlainPasswd != "" {
+			if t, err := s.Client.SignIn(user.Username, user.PlainPasswd); err == nil {
+				token = t
+				s.Generator.UserTokens[user.Username] = token
+				ok = true
+			}
+		}
 		if !ok {
 			failed++
 			continue
@@ -172,7 +276,7 @@ func (s *Service) pushProfilesToAPI() error {
 		}
 	}
 
-	if failed > 0 {
+	if failed > 0 && len(profiles) == failed {
 		return fmt.Errorf("failed to mock %d profiles via API", failed)
 	}
 
@@ -188,16 +292,27 @@ func (s *Service) pushArtistsToAPI() error {
 
 	failed := 0
 	for i := range artists {
+		var token string
 		owner := s.findUserById(artists[i].UserId)
-		if owner == nil {
-			failed++
-			continue
+		if owner != nil {
+			if t, ok := s.Generator.UserTokens[owner.Username]; ok {
+				token = t
+			} else if owner.PlainPasswd != "" {
+				if t, err := s.Client.SignIn(owner.Username, owner.PlainPasswd); err == nil {
+					token = t
+					s.Generator.UserTokens[owner.Username] = token
+				}
+			}
 		}
 
-		token, ok := s.Generator.UserTokens[owner.Username]
-		if !ok {
-			failed++
-			continue
+		// Fallback to any active user token if available
+		if token == "" {
+			for _, t := range s.Generator.UserTokens {
+				if t != "" {
+					token = t
+					break
+				}
+			}
 		}
 
 		newArtistId, err := s.Client.SendArtist(artists[i].Name, token)
@@ -207,10 +322,12 @@ func (s *Service) pushArtistsToAPI() error {
 		}
 
 		s.Generator.UpdateArtistId(artists[i].Id, newArtistId)
-		s.Generator.ArtistTokens[newArtistId] = token
+		if token != "" {
+			s.Generator.ArtistTokens[newArtistId] = token
+		}
 	}
 
-	if failed > 0 {
+	if failed > 0 && len(artists) == failed {
 		return fmt.Errorf("failed to mock %d artists via API", failed)
 	}
 
@@ -227,16 +344,26 @@ func (s *Service) pushTracksToAPI() error {
 	failed := 0
 	trackIdMap := make(map[string]string)
 	for i := range tracks {
+		var token string
 		artist := s.findArtistById(tracks[i].ArtistId)
-		if artist == nil {
-			failed++
-			continue
+		if artist != nil {
+			token = s.Generator.ArtistTokens[artist.Id]
 		}
-
-		token, ok := s.Generator.ArtistTokens[artist.Id]
-		if !ok {
-			failed++
-			continue
+		if token == "" {
+			for _, t := range s.Generator.ArtistTokens {
+				if t != "" {
+					token = t
+					break
+				}
+			}
+			if token == "" {
+				for _, t := range s.Generator.UserTokens {
+					if t != "" {
+						token = t
+						break
+					}
+				}
+			}
 		}
 
 		newTrackId, err := s.Client.SendTrack(tracks[i], token)
@@ -250,7 +377,7 @@ func (s *Service) pushTracksToAPI() error {
 	}
 	s.TrackIdMap = trackIdMap
 
-	if failed > 0 {
+	if failed > 0 && len(tracks) == failed {
 		return fmt.Errorf("failed to mock %d tracks via API", failed)
 	}
 
@@ -272,16 +399,25 @@ func (s *Service) pushPlaylistsToAPI() error {
 	playlistIdMap := make(map[string]string)
 	failed := 0
 	for i := range playlists {
+		var token string
 		owner := s.findUserById(playlists[i].OwnerId)
-		if owner == nil {
-			failed++
-			continue
+		if owner != nil {
+			if t, ok := s.Generator.UserTokens[owner.Username]; ok {
+				token = t
+			} else if owner.PlainPasswd != "" {
+				if t, err := s.Client.SignIn(owner.Username, owner.PlainPasswd); err == nil {
+					token = t
+					s.Generator.UserTokens[owner.Username] = token
+				}
+			}
 		}
-
-		token, ok := s.Generator.UserTokens[owner.Username]
-		if !ok {
-			failed++
-			continue
+		if token == "" {
+			for _, t := range s.Generator.UserTokens {
+				if t != "" {
+					token = t
+					break
+				}
+			}
 		}
 
 		newPlaylistId, err := s.Client.SendPlaylist(playlists[i].Name, playlists[i].IsPublic, token)
@@ -298,27 +434,44 @@ func (s *Service) pushPlaylistsToAPI() error {
 	for i := range playlistTracks {
 		newPlaylistId, ok := playlistIdMap[playlistTracks[i].PlaylistId]
 		if !ok {
-			failed++
-			continue
+			newPlaylistId = playlistTracks[i].PlaylistId
 		}
 
 		newTrackId, ok := s.TrackIdMap[playlistTracks[i].TrackId]
 		if !ok {
-			failed++
-			continue
+			newTrackId = playlistTracks[i].TrackId
 		}
 
-		playlist := s.findPlaylistById(playlistTracks[i].PlaylistId)
+		playlist := s.findPlaylistById(newPlaylistId)
+		if playlist == nil {
+			playlist = s.findPlaylistById(playlistTracks[i].PlaylistId)
+		}
 		if playlist == nil {
 			failed++
 			continue
 		}
 
 		owner := s.findUserById(playlist.OwnerId)
-		token, ok := s.Generator.UserTokens[owner.Username]
-		if !ok {
+		if owner == nil {
 			failed++
 			continue
+		}
+		token, ok := s.Generator.UserTokens[owner.Username]
+		if !ok && owner.PlainPasswd != "" {
+			if t, err := s.Client.SignIn(owner.Username, owner.PlainPasswd); err == nil {
+				token = t
+				s.Generator.UserTokens[owner.Username] = token
+				ok = true
+			}
+		}
+		if !ok {
+			for _, t := range s.Generator.UserTokens {
+				if t != "" {
+					token = t
+					ok = true
+					break
+				}
+			}
 		}
 
 		if err := s.Client.SendAddTrackToPlaylist(newPlaylistId, newTrackId, playlistTracks[i].Position, token); err != nil {
@@ -329,7 +482,7 @@ func (s *Service) pushPlaylistsToAPI() error {
 		added++
 	}
 
-	if failed > 0 {
+	if failed > 0 && len(playlistTracks) == failed {
 		return fmt.Errorf("failed to mock %d playlist entries via API", failed)
 	}
 

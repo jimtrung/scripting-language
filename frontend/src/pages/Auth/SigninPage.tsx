@@ -1,125 +1,168 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Icon } from '../../components/Icons/Icons';
-import styles from './SigninPage.module.css';
-import { useAuth } from '../../hooks/useAuth';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../hooks/useAuth';
+import AuthLayout from '../../components/common/AuthLayout';
+import FormField from '../../components/common/FormField/FormField';
+import PasswordField from '../../components/common/FormField/PasswordField';
+import Alert from '../../components/common/Alert';
+import Button from '../../components/Shared/Button';
+import styles from './SigninPage.module.css';
+
+const REMEMBERED_USERNAME_KEY = 'resonance.rememberedUsername';
 
 const SigninPage = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { signin } = useAuth();
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
+  const errorSummaryRef = useRef<HTMLDivElement>(null);
+
+  // Restore a remembered username (never the password) on mount
+  useEffect(() => {
+    const remembered = localStorage.getItem(REMEMBERED_USERNAME_KEY);
+    if (remembered) {
+      setUsername(remembered);
+      setRememberMe(true);
+    }
+  }, []);
+
+  // Focus the error summary once it has rendered (after an API failure)
+  useEffect(() => {
+    if (error) errorSummaryRef.current?.focus();
+  }, [error]);
+
+  const validate = () => {
+    const next: { username?: string; password?: string } = {};
+    if (!username.trim()) next.username = t('auth.usernameRequired');
+    if (!password) next.password = t('auth.passwordRequired');
+    setFieldErrors(next);
+    return next;
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsLoading(true);
     setError(null);
 
-    // Client-side validation
-    if (!username.trim()) {
-      setError('Tên đăng nhập không được để trống');
-      setIsLoading(false);
-      return;
-    }
-    if (!password.trim()) {
-      setError('Mật khẩu không được để trống');
-      setIsLoading(false);
+    const nextErrors = validate();
+    if (Object.keys(nextErrors).length > 0) {
+      const firstInvalid = !username.trim() ? 'signin-username' : 'signin-password';
+      document.getElementById(firstInvalid)?.focus();
       return;
     }
 
+    setIsLoading(true);
     try {
-      const profileData = await signin(username, password);
-      if (profileData?.role === 'admin') {
-        navigate('/admin');
+      const profileData = await signin(username.trim(), password);
+
+      if (rememberMe) {
+        localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
       } else {
-        navigate('/');
+        localStorage.removeItem(REMEMBERED_USERNAME_KEY);
       }
+
+      navigate(profileData?.role === 'admin' ? '/admin' : '/');
     } catch (err: any) {
-      const status = err.status || err.response?.status;
-      const message = err.response?.data?.message || '';
+      const status = err?.response?.status ?? err?.status;
+      const message = err?.response?.data?.message;
 
       if (status === 401) {
-        setError('Sai tên đăng nhập hoặc mật khẩu. Vui lòng thử lại.');
+        setError(t('auth.invalidCredentials'));
       } else if (status === 404) {
-        setError('Dịch vụ không khả dụng. Vui lòng liên hệ hỗ trợ.');
+        setError(t('auth.serviceUnavailable'));
       } else {
-        setError(message || 'Đã xảy ra lỗi không xác định. Vui lòng thử lại.');
+        setError(message || t('auth.unknownError'));
       }
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleSocialLogin = (provider: string) => {
-    // TODO: Implement social login
-    navigate('/');
-  };
-
   return (
-    <div className={styles.page}>
-      <div className={styles.container}>
-        {/* Logo */}
-        <div className={styles.logo}>
-          <div className={styles.logoIcon}>
-            <Icon name="Music" size={48} />
-          </div>
-          <div className={styles.logoText}>MusicStream</div>
+    <AuthLayout
+      overline={t('auth.signinOverline')}
+      title={t('auth.signinTitle')}
+      subtitle={t('auth.signinSubtitle')}
+      footer={
+        <p className={styles.footerLine}>
+          {t('auth.noAccount')}{' '}
+          <Link to="/signup" className={styles.inlineLink}>
+            {t('auth.createAccount')}
+          </Link>
+        </p>
+      }
+    >
+      {(error ?? Object.values(fieldErrors).filter(Boolean).join(' ')) && (
+        <div ref={errorSummaryRef} tabIndex={-1} className={styles.errorSummary}>
+          <Alert variant="error">{error ?? Object.values(fieldErrors).filter(Boolean).join(' ')}</Alert>
         </div>
+      )}
 
-        <h1 className={styles.title}>{t('auth.signinDesc')}</h1>
+      <form className={styles.form} onSubmit={handleSubmit} noValidate>
+        <FormField
+          id="signin-username"
+          name="username"
+          type="text"
+          label={t('auth.username')}
+          icon="User"
+          placeholder={t('auth.usernamePlaceholder')}
+          autoComplete="username"
+          autoFocus
+          value={username}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            if (fieldErrors.username) setFieldErrors((prev) => ({ ...prev, username: undefined }));
+          }}
+          onBlur={() => {
+            if (!username.trim()) setFieldErrors((prev) => ({ ...prev, username: t('auth.usernameRequired') }));
+          }}
+          error={fieldErrors.username}
+          required
+        />
 
-        {/* Social Login */}
-        <div className={styles.socialBtns}>
-          <button
-            className={styles.socialBtn}
-            onClick={() => handleSocialLogin('google')}
-          >
-            Tiếp tục với Google
-          </button>
-        </div>
+        <PasswordField
+          id="signin-password"
+          name="password"
+          label={t('auth.password')}
+          placeholder={t('auth.passwordPlaceholder')}
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+          }}
+          error={fieldErrors.password}
+          required
+        />
 
-        <div className={styles.divider}>{t('auth.noAccount').includes('?') ? 'or' : 'hoặc'}</div>
-
-        {error && <div className={styles.error}>{error}</div>}
-
-        {/* Sign in Form */}
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <div className={styles.inputGroup}>
-            <label className={styles.label}>{t('auth.username')}</label>
+        <div className={styles.formRow}>
+          <label className={styles.remember}>
             <input
-              type="text"
-              className={styles.input}
-              placeholder={t('auth.username')}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              type="checkbox"
+              className={styles.rememberCheckbox}
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
             />
-          </div>
+            <span>{t('auth.rememberMe')}</span>
+          </label>
 
-          <div className={styles.inputGroup}>
-            <label className={styles.label}>{t('auth.password')}</label>
-            <input
-              type="password"
-              className={styles.input}
-              placeholder={t('auth.password')}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </div>
-
-          <button type="submit" className={styles.submitBtn} disabled={isLoading}>
-            {isLoading ? t('auth.signingIn') : t('auth.signin')}
-          </button>
-        </form>
-
-        <div className={styles.footer}>
-          <p>{t('auth.noAccount')} <Link to="/signup">{t('auth.signup')}</Link></p>
+          <Link to="/forgot-password" className={styles.forgotLink}>
+            {t('auth.forgotPassword')}
+          </Link>
         </div>
-      </div>
-    </div>
+
+        <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>
+          {isLoading && <span className={styles.spinner} aria-hidden="true" />}
+          {isLoading ? t('auth.signingIn') : t('auth.signin')}
+        </Button>
+      </form>
+    </AuthLayout>
   );
 };
 

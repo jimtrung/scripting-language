@@ -303,10 +303,19 @@ func (r *DataRepository) UpdateDatasetStatus(datasetName string, status string) 
 func (r *DataRepository) updateDatasetIndex(datasetName string, update func(*DatasetMeta)) error {
 	meta, exists := r.dataIndex.Datasets[datasetName]
 	if !exists {
-		return fmt.Errorf("dataset %s not found", datasetName)
+		now := time.Now()
+		meta = &DatasetMeta{
+			Name:        datasetName,
+			CreatedAt:   now,
+			LastUpdated: now,
+			Path:        r.GetDataPath(datasetName),
+			Status:      "in-progress",
+		}
+		r.dataIndex.Datasets[datasetName] = meta
 	}
 
 	update(meta)
+	meta.LastUpdated = time.Now()
 	r.dataIndex.LastUpdated = time.Now()
 
 	return r.saveIndex()

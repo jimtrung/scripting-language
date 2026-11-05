@@ -14,7 +14,7 @@ import (
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
 )
 
-const DefaultBaseURL = "http://localhost:5255"
+const DefaultBaseURL = "http://localhost:3000"
 
 // Client talks to the Music Streaming backend API.
 type Client struct {
@@ -151,12 +151,14 @@ func (c *Client) SendArtist(name string, accessToken string) (string, error) {
 		return "", fmt.Errorf("artist creation failed (%d): %s", resp.StatusCode, c.readErrorBody(resp))
 	}
 
-	var artist CreateArtistResponse
-	if err := json.NewDecoder(resp.Body).Decode(&artist); err != nil {
+	var artistResponse struct {
+		Id interface{} `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&artistResponse); err != nil {
 		return "", fmt.Errorf("failed to decode artist response: %w", err)
 	}
 
-	return artist.Id.String(), nil
+	return fmt.Sprintf("%v", artistResponse.Id), nil
 }
 
 // SendTrack creates a new track and returns the created track id.
@@ -170,33 +172,71 @@ func (c *Client) SendTrack(track model.TrackJSON, accessToken string) (string, e
 		defer writer.Close()
 		defer mw.Close()
 
-		mw.WriteField("title", track.Title)
+		_ = mw.WriteField("title", track.Title)
+		if track.ArtistId != "" {
+			_ = mw.WriteField("artist_id", track.ArtistId)
+		}
 		if track.TrackNum > 0 {
-			mw.WriteField("track_number", fmt.Sprintf("%d", track.TrackNum))
+			_ = mw.WriteField("track_number", fmt.Sprintf("%d", track.TrackNum))
+		}
+		if track.Duration > 0 {
+			_ = mw.WriteField("duration", fmt.Sprintf("%d", track.Duration))
 		}
 
-		audioFile, err := os.Open(track.AudioUrl)
+		audioPath := track.AudioUrl
+		if _, err := os.Stat(audioPath); os.IsNotExist(err) {
+			candidates := []string{
+				filepath.Join("assets", "songs", filepath.Base(track.AudioUrl)),
+				filepath.Join("mock", "assets", "songs", filepath.Base(track.AudioUrl)),
+				filepath.Join(".", "mock", "assets", "songs", filepath.Base(track.AudioUrl)),
+			}
+			for _, c := range candidates {
+				if _, err := os.Stat(c); err == nil {
+					audioPath = c
+					break
+				}
+			}
+		}
+
+		audioFile, err := os.Open(audioPath)
 		if err != nil {
+			_ = writer.CloseWithError(fmt.Errorf("failed to open audio file %s: %w", audioPath, err))
 			return
 		}
 		defer audioFile.Close()
 
-		audioPart, err := mw.CreateFormFile("audio", filepath.Base(track.AudioUrl))
+		audioPart, err := mw.CreateFormFile("audio", filepath.Base(audioPath))
 		if err != nil {
+			_ = writer.CloseWithError(err)
 			return
 		}
 
 		if _, err := io.Copy(audioPart, audioFile); err != nil {
+			_ = writer.CloseWithError(err)
 			return
 		}
 
 		if track.CoverUrl != "" {
-			coverFile, err := os.Open(track.CoverUrl)
+			coverPath := track.CoverUrl
+			if _, err := os.Stat(coverPath); os.IsNotExist(err) {
+				candidates := []string{
+					filepath.Join("assets", "covers", filepath.Base(track.CoverUrl)),
+					filepath.Join("mock", "assets", "covers", filepath.Base(track.CoverUrl)),
+					filepath.Join(".", "mock", "assets", "covers", filepath.Base(track.CoverUrl)),
+				}
+				for _, c := range candidates {
+					if _, err := os.Stat(c); err == nil {
+						coverPath = c
+						break
+					}
+				}
+			}
+			coverFile, err := os.Open(coverPath)
 			if err == nil {
 				defer coverFile.Close()
-				coverPart, err := mw.CreateFormFile("cover", filepath.Base(track.CoverUrl))
+				coverPart, err := mw.CreateFormFile("cover", filepath.Base(coverPath))
 				if err == nil {
-					io.Copy(coverPart, coverFile)
+					_, _ = io.Copy(coverPart, coverFile)
 				}
 			}
 		}
@@ -225,12 +265,14 @@ func (c *Client) SendTrack(track model.TrackJSON, accessToken string) (string, e
 		return "", fmt.Errorf("track creation failed (%d): %s", resp.StatusCode, string(body))
 	}
 
-	var trackResponse CreateTrackResponse
+	var trackResponse struct {
+		Id interface{} `json:"id"`
+	}
 	if err := json.Unmarshal(body, &trackResponse); err != nil {
 		return "", fmt.Errorf("failed to decode track response: %w", err)
 	}
 
-	return trackResponse.Id.String(), nil
+	return fmt.Sprintf("%v", trackResponse.Id), nil
 }
 
 // SendPlaylist creates a new playlist and returns the created playlist id.

@@ -1,0 +1,117 @@
+{
+  "metadata": {
+    "version": "1.0",
+    "generatedAt": "2026-10-30T16:29:39Z",
+    "datasetName": "minimal",
+    "totalUsers": 2,
+    "totalArtists": 2,
+    "totalTracks": 2,
+    "totalPlaylists": 1
+  },
+  "users": [
+    {
+      "id": "8079561b-5584-4572-a330-fdc2cc5f110b",
+      "username": "atl",
+      "email": "atl@example.com",
+      "password": "$2a$10$nkcXrMoeIZ1GpC6FJZ87vuvZWFn4.h59Rm6bJXhL4J5yqid/gUZUC",
+      "plainPassword": "hs7mwxkk",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": true,
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    },
+    {
+      "id": "209db4ce-b141-420a-a74e-9b0053401eca",
+      "username": "lauraine",
+      "email": "lauraine@example.com",
+      "password": "$2a$10$.2fQOhrngqzXqWY4xrOfGeeKn8hNQgW69XGTtDELhpadwFXG4cHwO",
+      "plainPassword": "m",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    }
+  ],
+  "profiles": [
+    {
+      "userId": "8079561b-5584-4572-a330-fdc2cc5f110b",
+      "name": "atl Profile",
+      "bio": "This is the profile of atl"
+    },
+    {
+      "userId": "209db4ce-b141-420a-a74e-9b0053401eca",
+      "name": "lauraine Profile",
+      "bio": "This is the profile of lauraine"
+    }
+  ],
+  "artists": [
+    {
+      "id": "f1b65824-d77c-43c7-93d1-4084cf9a50fb",
+      "userId": "8079561b-5584-4572-a330-fdc2cc5f110b",
+      "name": "Afterhours",
+      "isVerified": true,
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    },
+    {
+      "id": "d2c742d2-f521-4afb-9f6d-a729ff2e21fa",
+      "userId": "209db4ce-b141-420a-a74e-9b0053401eca",
+      "name": "Brad Paisley",
+      "isVerified": false,
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "2f6fe5c3-cf75-45a7-9db8-e4f8ae248867",
+      "artistId": "f1b65824-d77c-43c7-93d1-4084cf9a50fb",
+      "title": "Promise Me",
+      "audioUrl": "assets\\songs\\BÍCH PHƯƠNG - Nâng Chén Tiêu Sầu (Official MV).mp3",
+      "coverUrl": "assets\\covers\\ai-generated-7847782_1280.jpg",
+      "trackNumber": 1,
+      "duration": 180,
+      "genre": "Pop",
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    },
+    {
+      "id": "267377ad-9529-4a29-abcb-5cbccb0add25",
+      "artistId": "d2c742d2-f521-4afb-9f6d-a729ff2e21fa",
+      "title": "Susannah's a Funny Old Man",
+      "audioUrl": "assets\\songs\\Bầu Trời Mới - Da LAB  ft. Minh Tốc \u0026 Lam (Official MV).mp3",
+      "coverUrl": "assets\\covers\\ai-generated-7920003_1280.jpg",
+      "trackNumber": 2,
+      "duration": 185,
+      "genre": "Rock",
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    }
+  ],
+  "playlists": [
+    {
+      "id": "1bd7d633-80cc-4d25-918e-72a025e817a2",
+      "ownerId": "8079561b-5584-4572-a330-fdc2cc5f110b",
+      "name": "No Bugs, Just Vibes",
+      "isPublic": true,
+      "description": "A great playlist with 1 tracks",
+      "trackIds": [
+        "267377ad-9529-4a29-abcb-5cbccb0add25"
+      ],
+      "createdAt": "2026-10-30T16:29:39Z",
+      "updatedAt": "2026-10-30T16:29:39Z"
+    }
+  ],
+  "playlistTracks": [
+    {
+      "playlistId": "9aefaa55-5dba-4b06-a095-e6153f751dad",
+      "trackId": "267377ad-9529-4a29-abcb-5cbccb0add25",
+      "position": 1,
+      "addedAt": "2026-10-30T16:29:39Z"
+    }
+  ]
+}

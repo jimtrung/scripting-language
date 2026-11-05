@@ -15,6 +15,8 @@ import {
 import { toggleLike } from '../../store/uiSlice';
 import { formatDuration } from '../../utils/format';
 import { getCoverUrl } from '../../utils/urlUtil';
+import { fallbackArtwork } from '../../utils/artwork';
+import CachedImage from '../common/CachedImage';
 import { Icon, type IconName } from '../Icons/Icons';
 import styles from './ExpandedPlayer.module.css';
 
@@ -138,7 +140,13 @@ const ExpandedPlayer = () => {
         {/* Album Art */}
         <div className={styles.artwork}>
           {currentTrack.coverUrl ? (
-            <img src={getCoverUrl(currentTrack.coverUrl)} alt={currentTrack.title} />
+            <CachedImage
+              src={getCoverUrl(currentTrack.coverUrl)}
+              fallbackSrc={fallbackArtwork(currentTrack.id)}
+              alt={currentTrack.title}
+              fallbackIcon="Music"
+              iconSize={80}
+            />
           ) : (
             <Icon name="Music" size={80} />
           )}

@@ -34,12 +34,11 @@
 /* Variants */
 .primary {
   background-color: var(--accent-primary);
-  color: var(--text-primary);
+  color: var(--accent-ink);
 }
 
-.primary:hover {
+.primary:hover:not(:disabled) {
   background-color: var(--accent-hover);
-  box-shadow: var(--shadow-glow);
 }
 
 .secondary {
@@ -64,11 +63,11 @@
 .outline {
   background-color: transparent;
   color: var(--text-primary);
-  border: 1px solid var(--bg-tertiary);
+  border: 1px solid var(--border-strong);
 }
 
-.outline:hover {
-  border-color: var(--text-primary);
+.outline:hover:not(:disabled) {
+  border-color: var(--text-muted);
   background-color: var(--bg-hover);
 }
 

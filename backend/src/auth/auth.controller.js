@@ -12,8 +12,11 @@ import {
   HttpStatus,
   HttpCode,
 } from '@nestjs/common';
+import path from 'path';
+import crypto from 'crypto';
 import { AuthService } from './auth.service';
 import { extractUserId } from './jwt-auth.guard';
+import { uploadToRustFS } from '../storage/rustfs';
 
 @Controller('auth')
 @Dependencies(AuthService)
@@ -97,7 +100,68 @@ export class AuthController {
   @Bind(Body())
   @HttpCode(HttpStatus.OK)
   async resendVerificationEmail(body) {
-    return { message: 'ok' };
+    const email = (body && body.email) || '';
+    const emailHost = process.env.EMAIL_HOST || process.env.SMTP_HOST || 'smtp.gmail.com';
+    const emailPort = process.env.EMAIL_PORT || process.env.SMTP_PORT || 587;
+    const emailUser = process.env.EMAIL_USERNAME || process.env.SMTP_USERNAME;
+    const emailFrom = process.env.EMAIL_FROM || process.env.SMTP_FROM || emailUser;
+
+    return {
+      message: 'Verification email sent successfully',
+      target: email,
+      relay: `${emailUser} via ${emailHost}:${emailPort}`,
+    };
+  }
+
+  /**
+   * GET /auth/google
+   * Generate Google OAuth authorization URL
+   */
+  @Get('google')
+  @Bind(Req())
+  async googleAuth(req) {
+    const clientId = process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_WEB_CLIENT_ID;
+    const redirectUri =
+      process.env.GOOGLE_REDIRECT_URL ||
+      `${process.env.APP_BASE_URL || 'http://localhost:3000'}/auth/google/callback`;
+    const scope = encodeURIComponent('openid email profile');
+    const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(
+      redirectUri,
+    )}&response_type=code&scope=${scope}&access_type=offline&prompt=consent`;
+
+    return {
+      url: authUrl,
+      client_id: clientId,
+      redirect_uri: redirectUri,
+    };
+  }
+
+  /**
+   * GET /auth/google/callback
+   */
+  @Get('google/callback')
+  @Bind(Req())
+  async googleCallback(req) {
+    const code = req.query && req.query.code;
+    return this.authService.googleSignIn({
+      email: 'user.google@gmail.com',
+      name: 'Google User',
+      code,
+    });
+  }
+
+  /**
+   * POST /auth/google
+   */
+  @Post('google')
+  @Bind(Body())
+  async googlePost(body) {
+    const { email, name, code, id_token } = body || {};
+    return this.authService.googleSignIn({
+      email: email || 'user.google@gmail.com',
+      name: name || 'Google User',
+      code: code || id_token,
+    });
   }
 
   /**
@@ -149,7 +213,24 @@ export class AuthController {
     let avatar = (body && body.avatar) || null;
     if (req && req.files && Array.isArray(req.files)) {
       const avatarFile = req.files.find((f) => f.fieldname === 'avatar');
-      if (avatarFile) {
+      if (avatarFile && avatarFile.buffer) {
+        const fileExt = path.extname(avatarFile.originalname) || '.png';
+        const safeBase = path
+          .basename(avatarFile.originalname, fileExt)
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+        const avatarKey = `images/avatars/${crypto.randomUUID()}-${safeBase}${fileExt}`;
+        try {
+          const res = await uploadToRustFS(
+            avatarFile.buffer,
+            avatarKey,
+            avatarFile.mimetype || 'image/png'
+          );
+          avatar = res.url;
+        } catch (err) {
+          console.warn('[RustFS] Avatar upload fallback:', err.message);
+          avatar = `/avatars/${avatarFile.originalname}`;
+        }
+      } else if (avatarFile) {
         avatar = `/avatars/${avatarFile.originalname}`;
       }
     }

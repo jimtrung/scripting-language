@@ -25,7 +25,11 @@ func (ag *ArtistGenerator) Generate(quantity int) error {
 
 	users := ag.ctx.GetUsers()
 	if len(users) == 0 {
-		return fmt.Errorf("no users found - generate users first")
+		userGen := NewUserGenerator(ag.ctx)
+		if err := userGen.Generate(quantity); err != nil {
+			return fmt.Errorf("failed to auto-generate users for artists: %w", err)
+		}
+		users = ag.ctx.GetUsers()
 	}
 
 	if quantity > len(users) {

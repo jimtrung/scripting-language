@@ -110,22 +110,41 @@ func (ctx *GeneratorContext) SetDataset(datasetName string) error {
 	return nil
 }
 
+// findAssetsDir locates the assets directory from current or parent directories.
+func findAssetsDir() string {
+	candidates := []string{
+		"./assets",
+		"../assets",
+		"../../assets",
+		"./mock/assets",
+		"../mock/assets",
+	}
+	for _, c := range candidates {
+		if fi, err := os.Stat(filepath.Join(c, "usernames.txt")); err == nil && !fi.IsDir() {
+			return c
+		}
+	}
+	return "./assets"
+}
+
 // loadAssets loads all asset pools required for generation.
 func (ctx *GeneratorContext) loadAssets() error {
 	ctx.Mutex.Lock()
 	defer ctx.Mutex.Unlock()
 
-	ctx.Usernames = ctx.readAssetLines("./assets/usernames.txt")
-	ctx.Passwords = ctx.readAssetLines("./assets/passwords.txt")
-	ctx.ArtistNames = ctx.readAssetLines("./assets/artist_names.txt")
-	ctx.TrackTitles = ctx.readAssetLines("./assets/track_titles.txt")
-	ctx.PlaylistNames = ctx.readAssetLines("./assets/playlist_names.txt")
-	ctx.AvatarFiles = ctx.readAssetLines("./assets/avatars")
-	ctx.SongFiles = ctx.readAssetPaths("./assets/songs", ".mp3")
-	ctx.CoverFiles = ctx.readAssetPaths("./assets/covers", ".jpg")
+	baseDir := findAssetsDir()
+
+	ctx.Usernames = ctx.readAssetLines(filepath.Join(baseDir, "usernames.txt"))
+	ctx.Passwords = ctx.readAssetLines(filepath.Join(baseDir, "passwords.txt"))
+	ctx.ArtistNames = ctx.readAssetLines(filepath.Join(baseDir, "artist_names.txt"))
+	ctx.TrackTitles = ctx.readAssetLines(filepath.Join(baseDir, "track_titles.txt"))
+	ctx.PlaylistNames = ctx.readAssetLines(filepath.Join(baseDir, "playlist_names.txt"))
+	ctx.AvatarFiles = ctx.readAssetLines(filepath.Join(baseDir, "avatars"))
+	ctx.SongFiles = ctx.readAssetPaths(filepath.Join(baseDir, "songs"), ".mp3")
+	ctx.CoverFiles = ctx.readAssetPaths(filepath.Join(baseDir, "covers"), ".jpg")
 
 	if len(ctx.Usernames) == 0 {
-		return fmt.Errorf("no usernames found in ./assets/usernames.txt")
+		return fmt.Errorf("no usernames found in %s/usernames.txt", baseDir)
 	}
 
 	return nil

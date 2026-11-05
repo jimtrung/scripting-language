@@ -1,10 +1,12 @@
 import { useDispatch } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { setQueue, setIsPlaying } from '@/store/playerSlice';
 import { getCoverUrl, DEFAULT_PLAYLIST_COVER } from '@/utils/urlUtil';
+import { fallbackArtwork } from '@/utils/artwork';
 import { Icon } from '@/components/Icons/Icons';
 import CachedImage from '../CachedImage';
-import type { Playlist } from '@/types';
+import type { Playlist, Track } from '@/types';
 import styles from './PlaylistCard.module.css';
 
 interface PlaylistCardProps {
@@ -13,50 +15,64 @@ interface PlaylistCardProps {
 
 const PlaylistCard = ({ playlist }: PlaylistCardProps) => {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
+  const { t } = useTranslation();
 
-  const handlePlay = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    const tracks = (playlist as any).tracksData || [];
+  const tracks = (playlist as Playlist & { tracksData?: Track[] }).tracksData ?? [];
+
+  const handlePlay = () => {
     if (tracks.length > 0) {
       dispatch(setQueue({ tracks, startIndex: 0 }));
       dispatch(setIsPlaying(true));
     }
   };
 
-  const handleClick = () => {
-    navigate(`/playlist/${playlist.id}`);
-  };
-
-  // Get first track for cover image - prefer playlist.cover if available
-  const getPlaylistCover = (): string | undefined => {
-    // First, check if playlist already has a cover (from database)
-    if (playlist.cover && playlist.cover.startsWith('http')) {
-      return playlist.cover; // Already a full URL from database
+  const resolveCover = (): string => {
+    if (!playlist.cover || playlist.cover.startsWith('var(')) {
+      return DEFAULT_PLAYLIST_COVER;
     }
-    if (playlist.cover) {
-      return getCoverUrl(playlist.cover); // Relative path, build full URL
-    }
-    return undefined;
+    return getCoverUrl(playlist.cover) ?? DEFAULT_PLAYLIST_COVER;
   };
-
-  const coverUrl = getPlaylistCover() || DEFAULT_PLAYLIST_COVER;
 
   return (
-    <div className={styles.card} onClick={handleClick}>
-      <div className={styles.cover}>
-        <CachedImage src={coverUrl} alt={playlist.name} fallbackIcon="Playlist" iconSize={48} />
+    <article className={styles.card}>
+      <div className={styles.coverWrap}>
+        <Link
+          to={`/playlist/${playlist.id}`}
+          className={styles.coverLink}
+          aria-label={t('home.openPlaylist', { name: playlist.name })}
+          tabIndex={-1}
+        >
+          <span className={styles.cover}>
+            <CachedImage
+              src={resolveCover()}
+              fallbackSrc={fallbackArtwork(playlist.id)}
+              alt=""
+              fallbackIcon="Playlist"
+              iconSize={40}
+            />
+          </span>
+        </Link>
         <button
+          type="button"
           className={styles.playButton}
           onClick={handlePlay}
-          aria-label={`Play ${playlist.name}`}
+          aria-label={t('home.playPlaylist', { name: playlist.name })}
+          disabled={tracks.length === 0}
         >
-          <Icon name="Play" size={24} />
+          <Icon name="Play" size={20} />
         </button>
       </div>
-      <h3 className={styles.title}>{playlist.name}</h3>
-      <p className={styles.subtitle}>{playlist.description}</p>
-    </div>
+
+      <p className={styles.meta}>
+        {t('common.playlists')} · {tracks.length} {t('home.tracks')}
+      </p>
+      <h3 className={styles.title}>
+        <Link to={`/playlist/${playlist.id}`} className={styles.titleLink}>
+          {playlist.name}
+        </Link>
+      </h3>
+      {playlist.description && <p className={styles.subtitle}>{playlist.description}</p>}
+    </article>
   );
 };
 

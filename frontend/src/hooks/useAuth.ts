@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { authApi } from "../api/auth.api";
 import { Profile } from "../types/profile.types";
 import { MINIO_BASE_URL } from "../constants/env";
+import { normalizeProfile } from "../utils/profile";
 
 export const useAuth = () => {
   const [loading, setLoading] = useState(true);
@@ -26,18 +27,13 @@ export const useAuth = () => {
   
   const getProfile = async () => {
     const profileData = await authApi.profile();
-    console.log('Raw Profile Data:', profileData);
-    if (profileData) {
-      // Ensure userId is present regardless of backend field naming (id vs userId)
-      if (!profileData.userId && profileData.id) {
-        profileData.userId = profileData.id;
+    const normalized = normalizeProfile(profileData);
+    if (normalized) {
+      if (normalized.avatarUrl && !normalized.avatarUrl.startsWith('http')) {
+        normalized.avatarUrl = MINIO_BASE_URL + normalized.avatarUrl;
       }
-      
-      if (profileData.avatarUrl && !profileData.avatarUrl.startsWith('http')) {
-        profileData.avatarUrl = MINIO_BASE_URL + profileData.avatarUrl;
-      }
-      setProfile(profileData);
-      return profileData;
+      setProfile(normalized as Profile);
+      return normalized as Profile;
     }
     return null;
   };
@@ -55,6 +51,10 @@ export const useAuth = () => {
   const refresh = async () => {
     const res = await authApi.refresh();
     return res.accessToken;
+  }
+  
+  const forgotPassword = async (email: string) => {
+    return await authApi.forgotPassword({ email });
   }
   
   useEffect(() => {
@@ -86,6 +86,7 @@ export const useAuth = () => {
     logout,
     getProfile,
     updateProfile,
-    refresh
-  };
+    refresh,
+    forgotPassword
+  }
 }

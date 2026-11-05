@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { useSelector, useDispatch } from 'react-redux';
 import { authApi } from '../../api/auth.api';
 import { artistApi } from '../../api/artist.api';
 import { MINIO_BASE_URL } from '../../constants/env';
@@ -7,28 +9,40 @@ import { Icon } from '../../components/Icons/Icons';
 import PlaylistCard from '../../components/Shared/PlaylistCard';
 import Button from '../../components/Shared/Button';
 import Modal from '../../components/Shared/Modal';
-import type { Playlist, Track } from '../../types';
+import Alert from '../../components/common/Alert';
+import CachedImage from '../../components/Shared/CachedImage';
+import { fallbackArtwork } from '../../utils/artwork';
 import styles from './ProfilePage.module.css';
 import { useAuth } from '../../hooks/useAuth';
-import { useTranslation } from 'react-i18next';
+import { normalizeProfile } from '../../utils/profile';
+import type { RootState } from '../../store/store';
+import { createUserPlaylist } from '../../store/uiSlice';
+import type { Playlist } from '../../types';
 
 const ProfilePage = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { username } = useParams<{ username: string }>();
   const { getProfile, profile: authProfile, user, logout } = useAuth();
+  const localPlaylists = useSelector((state: RootState) => state.ui.userPlaylists);
+  const dispatch = useDispatch();
   const navigate = useNavigate();
+
   const [displayedProfile, setDisplayedProfile] = useState<any>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
-  const [activeTab, setActiveTab] = useState('playlists');
+  const [activeTab, setActiveTab] = useState<'playlists' | 'recent'>('playlists');
   const [isFollowing, setIsFollowing] = useState(false);
+  const [isFollowPending, setIsFollowPending] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingProfile, setEditingProfile] = useState({
     name: '',
     bio: '',
-    avatar: null as File | null
+    avatar: null as File | null,
   });
   const [isUpdating, setIsUpdating] = useState(false);
+  const linkCopyTimer = useRef<number | null>(null);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -38,10 +52,11 @@ const ProfilePage = () => {
           setDisplayedProfile(authProfile);
         } else {
           const fetchedProfile = await authApi.getProfileByUsername(username);
-          if (fetchedProfile.avatarUrl && !fetchedProfile.avatarUrl.startsWith('http')) {
-            fetchedProfile.avatarUrl = MINIO_BASE_URL + fetchedProfile.avatarUrl;
+          const normalized = normalizeProfile(fetchedProfile);
+          if (normalized?.avatarUrl && !normalized.avatarUrl.startsWith('http')) {
+            normalized.avatarUrl = MINIO_BASE_URL + normalized.avatarUrl;
           }
-          setDisplayedProfile(fetchedProfile);
+          setDisplayedProfile(normalized);
         }
       } catch (error) {
         console.error('Failed to fetch profile:', error);
@@ -55,23 +70,33 @@ const ProfilePage = () => {
   }, [username, authProfile]);
 
   const profile = displayedProfile;
-  const isCurrentUser = profile && authProfile && (
-    (authProfile.userId && profile.userId && authProfile.userId === profile.userId) ||
-    (authProfile.userId && profile.id && authProfile.userId === profile.id) ||
-    (authProfile.username && profile.username && authProfile.username === profile.username)
+  const isCurrentUser = !!(
+    profile &&
+    authProfile &&
+    ((authProfile.userId && profile.userId && authProfile.userId === profile.userId) ||
+      (authProfile.userId && profile.id && authProfile.userId === profile.id) ||
+      (authProfile.username && profile.username && authProfile.username === profile.username))
   );
 
   useEffect(() => {
     if (profile && !isCurrentUser) {
-      artistApi.checkFollowStatus(profile.userId || profile.id).then(status => {
-        setIsFollowing(status);
-      }).catch(err => console.error("Could not check follow status", err));
+      artistApi
+        .checkFollowStatus(profile.userId || profile.id)
+        .then((status) => setIsFollowing(status))
+        .catch((err) => console.error('Could not check follow status', err));
     }
   }, [profile, isCurrentUser]);
 
+  useEffect(() => {
+    return () => {
+      if (linkCopyTimer.current) window.clearTimeout(linkCopyTimer.current);
+    };
+  }, []);
+
   if (loadingProfile) {
     return (
-      <div className={styles.notFound}>
+      <div className={styles.notFound} role="status" aria-live="polite">
+        <p className={styles.overline}>{t('profile.title')}</p>
         <h2>{t('profile.loading')}</h2>
       </div>
     );
@@ -80,39 +105,63 @@ const ProfilePage = () => {
   if (!profile) {
     return (
       <div className={styles.notFound}>
-        <Icon name="User" size={64} />
+        <Icon name="User" size={56} />
         <h2>{t('profile.notFound')}</h2>
         <Button onClick={() => navigate('/')}>{t('profile.backHome')}</Button>
       </div>
     );
   }
 
+  const targetId = profile.userId || profile.id;
 
   const handleFollow = async () => {
+    setIsFollowPending(true);
+    setActionError(null);
     try {
       if (isFollowing) {
-        await artistApi.unfollowArtist(profile.userId || profile.id);
+        await artistApi.unfollowArtist(targetId);
         setIsFollowing(false);
-        setDisplayedProfile((prev: any) => ({ ...prev, followers: Math.max((prev.followers || 0) - 1, 0) }));
+        setDisplayedProfile((prev: any) => ({
+          ...prev,
+          followers: Math.max((prev?.followers || 0) - 1, 0),
+        }));
       } else {
-        await artistApi.followArtist(profile.userId || profile.id);
+        await artistApi.followArtist(targetId);
         setIsFollowing(true);
-        setDisplayedProfile((prev: any) => ({ ...prev, followers: (prev.followers || 0) + 1 }));
+        setDisplayedProfile((prev: any) => ({
+          ...prev,
+          followers: (prev?.followers || 0) + 1,
+        }));
       }
     } catch (err) {
-      console.error("Failed to toggle follow status", err);
-      alert("Failed to follow/unfollow. Please try again.");
+      console.error('Failed to toggle follow status', err);
+      setActionError('Failed to update follow status. Please try again.');
+    } finally {
+      setIsFollowPending(false);
     }
   };
 
   const handleMessage = () => {
     navigate('/messages', {
       state: {
-        userId: profile.userId || profile.id,
+        userId: targetId,
         name: profile.name || profile.username,
-        avatarUrl: profile.avatarUrl
-      }
+        avatarUrl: profile.avatarUrl,
+      },
     });
+  };
+
+  const handleCopyLink = async () => {
+    setActionError(null);
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      if (linkCopyTimer.current) window.clearTimeout(linkCopyTimer.current);
+      linkCopyTimer.current = window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy profile link', err);
+      setActionError('Could not copy the link. Please copy it from the address bar.');
+    }
   };
 
   const handleLogout = async () => {
@@ -125,13 +174,14 @@ const ProfilePage = () => {
     setEditingProfile({
       name: profile.name || '',
       bio: profile.bio || '',
-      avatar: null
+      avatar: null,
     });
     setShowEditModal(true);
   };
 
   const handleSaveProfile = async () => {
     setIsUpdating(true);
+    setActionError(null);
     try {
       const formData = new FormData();
       if (editingProfile.name) formData.append('name', editingProfile.name);
@@ -141,67 +191,117 @@ const ProfilePage = () => {
       await authApi.updateProfile(formData as any);
       await getProfile();
       setShowEditModal(false);
-      window.location.reload();
     } catch (error) {
       console.error('Failed to update profile:', error);
-      alert('Failed to update profile. Please try again.');
+      setActionError('Failed to update profile. Please try again.');
     } finally {
       setIsUpdating(false);
     }
   };
 
-  // Get user's playlists
-  const userPlaylists: Playlist[] = [];
+  // Local (client-side) playlists the user has created in this browser
+  const userPlaylists: Playlist[] = localPlaylists.map((local) => ({
+    id: local.id,
+    name: local.name,
+    description: '',
+    cover: '',
+    owner: profile.name || profile.username,
+    ownerId: targetId ?? 'local',
+    trackIds: local.trackIds,
+    followers: 0,
+  }));
 
-  // Get recently played tracks
-  const recentlyPlayed: Track[] = [];
+  const recentlyPlayed: never[] = [];
 
   const tabs = [
-    { id: 'playlists', label: t('common.playlists'), count: userPlaylists.length },
-    { id: 'recent', label: t('profile.noRecent').replace('No ', '').replace('Chưa có ', ''), count: recentlyPlayed.length }
+    { id: 'playlists' as const, label: t('common.playlists'), count: userPlaylists.length },
+    { id: 'recent' as const, label: i18n.language === 'vi' ? 'Gần đây' : 'Recent', count: recentlyPlayed.length },
   ];
+
+  const memberSince = profile.createdAt
+    ? new Intl.DateTimeFormat(i18n.language || 'en', { month: 'long', year: 'numeric' }).format(
+        new Date(profile.createdAt),
+      )
+    : null;
+
+  const roleLabel = profile.role ?? 'listener';
+  const email: string | undefined = isCurrentUser ? user?.email : undefined;
 
   return (
     <div className={styles.page}>
-      {/* Profile Header */}
+      {/* Profile header */}
       <header className={styles.header}>
         <div className={styles.avatarLarge}>
           {profile.avatarUrl ? (
-            <img src={profile.avatarUrl} className={styles.avatarImg} alt={profile.name} />
+            <CachedImage
+              src={profile.avatarUrl}
+              fallbackSrc={fallbackArtwork(profile.userId || profile.id || profile.username)}
+              alt={profile.name || profile.username}
+              fallbackIcon="User"
+              iconSize={72}
+              className={styles.avatarImgWrap}
+            />
           ) : (
-            profile.name?.charAt(0) || '?'
+            <span className={styles.avatarInitial} aria-hidden="true">
+              {profile.name?.charAt(0).toUpperCase() || '?'}
+            </span>
           )}
         </div>
+
         <div className={styles.profileInfo}>
-          <span className={styles.profileLabel}>{t('profile.title')}</span>
+          <p className={styles.overline}>
+            {t('profile.title')}
+            {isCurrentUser && <span className={styles.youChip}> · {i18n.language === 'vi' ? 'BẠN' : 'YOU'}</span>}
+          </p>
+
           <h1 className={styles.displayName}>{profile.name}</h1>
-          <p className={styles.username}>{profile.username}</p>
+          <p className={styles.username}>@{profile.username}</p>
+
+          {(profile.isVerified || profile.isPremium) && (
+            <div className={styles.badges}>
+              {profile.isVerified && (
+                <span className={`${styles.badge} ${styles.badgeVerified}`}>
+                  <Icon name="Check" size={13} />
+                  {t('profile.verified')}
+                </span>
+              )}
+              {profile.isPremium && (
+                <span className={`${styles.badge} ${styles.badgePremium}`}>
+                  <Icon name="Headphones" size={13} />
+                  {t('profile.premium')}
+                </span>
+              )}
+            </div>
+          )}
+
           {profile.bio && <p className={styles.bio}>{profile.bio}</p>}
 
-          {/* Stats */}
-          <div className={styles.stats}>
+          <dl className={styles.stats}>
             <div className={styles.stat}>
-              <span className={styles.statValue}>{profile.followers || 0}</span>
-              <span className={styles.statLabel}>{t('profile.followers')}</span>
+              <dt className="visually-hidden">{t('profile.followers')}</dt>
+              <dd className={styles.statValue}>{profile.followers || 0}</dd>
+              <dd className={styles.statLabel}>{t('profile.followersLabel')}</dd>
             </div>
             <div className={styles.stat}>
-              <span className={styles.statValue}>{profile.following || 0}</span>
-              <span className={styles.statLabel}>{t('profile.following')}</span>
+              <dt className="visually-hidden">{t('profile.following')}</dt>
+              <dd className={styles.statValue}>{profile.following || 0}</dd>
+              <dd className={styles.statLabel}>{t('profile.followingLabel')}</dd>
             </div>
             <div className={styles.stat}>
-              <span className={styles.statValue}>{userPlaylists.length}</span>
-              <span className={styles.statLabel}>{t('common.playlists')}</span>
+              <dt className="visually-hidden">{t('common.playlists')}</dt>
+              <dd className={styles.statValue}>{userPlaylists.length}</dd>
+              <dd className={styles.statLabel}>{t('profile.playlistsLabel')}</dd>
             </div>
-          </div>
+          </dl>
 
-          {/* Actions */}
           <div className={styles.actions}>
             {isCurrentUser ? (
               <>
                 <Button variant="outline" onClick={handleEditProfile}>
                   {t('profile.editProfile')}
                 </Button>
-                <Button variant="secondary" onClick={() => setShowLogoutModal(true)}>
+                <Button variant="ghost" onClick={() => setShowLogoutModal(true)}>
+                  <Icon name="SignIn" size={18} />
                   {t('profile.logout')}
                 </Button>
               </>
@@ -210,78 +310,137 @@ const ProfilePage = () => {
                 <Button
                   variant={isFollowing ? 'outline' : 'primary'}
                   onClick={handleFollow}
+                  disabled={isFollowPending}
+                  aria-pressed={isFollowing}
                 >
-                  {isFollowing ? 'Followed' : t('profile.follow')}
+                  {isFollowing ? t('profile.unfollow') : t('profile.follow')}
                 </Button>
-                <button className={styles.moreBtn}>
-                  <Icon name="MoreHorizontal" size={20} />
+                <Button variant="outline" onClick={handleMessage}>
+                  <Icon name="Message" size={18} />
+                  {t('profile.message')}
+                </Button>
+                <button
+                  type="button"
+                  className={styles.iconAction}
+                  onClick={handleCopyLink}
+                  aria-label={t('profile.copyLink')}
+                  title={linkCopied ? t('profile.linkCopied') : t('profile.copyLink')}
+                >
+                  <Icon name={linkCopied ? 'Check' : 'Copy'} size={20} />
                 </button>
               </>
             )}
           </div>
+
+          {actionError && (
+            <div className={styles.actionAlert}>
+              <Alert variant="error">{actionError}</Alert>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Tabs */}
-      <nav className={styles.tabs}>
-        {tabs.map(tab => (
-          <button
-            key={tab.id}
-            className={`${styles.tab} ${activeTab === tab.id ? styles.active : ''}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-            <span className={styles.tabCount}>{tab.count}</span>
-          </button>
-        ))}
-      </nav>
+      <div className={styles.bodyGrid}>
+        <div className={styles.mainCol}>
+          {/* Tabs */}
+          <div className={styles.tabs} role="tablist" aria-label={t('profile.title')}>
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`profile-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`profile-panel-${tab.id}`}
+                className={`${styles.tab} ${activeTab === tab.id ? styles.active : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {tab.label}
+                <span className={styles.tabCount}>{tab.count}</span>
+              </button>
+            ))}
+          </div>
 
-      {/* Tab Content */}
-      <div className={styles.content}>
-        {activeTab === 'playlists' && (
-          <div className={styles.playlistGrid}>
-            {userPlaylists.length > 0 ? (
-              userPlaylists.map(playlist => (
-                <PlaylistCard key={playlist.id} playlist={playlist} />
-              ))
-            ) : (
-              <div className={styles.empty}>
-                <Icon name="Playlist" size={48} />
-                <p>{t('profile.noPlaylists')}</p>
+          <div className={styles.content}>
+            {activeTab === 'playlists' && (
+              <div
+                id="profile-panel-playlists"
+                role="tabpanel"
+                aria-labelledby="profile-tab-playlists"
+              >
+                {userPlaylists.length > 0 ? (
+                  <div className={styles.playlistGrid}>
+                    {userPlaylists.map((playlist) => (
+                      <PlaylistCard key={playlist.id} playlist={playlist} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className={styles.empty}>
+                    <Icon name="Playlist" size={48} />
+                    <p>{t('profile.noPlaylists')}</p>
+                    {isCurrentUser && (
+                      <Button variant="primary" onClick={() => dispatch(createUserPlaylist({ name: 'My Playlist' }))}>
+                        <Icon name="Plus" size={18} />
+                        {i18n.language === 'vi' ? 'Tạo danh sách phát' : 'Create a playlist'}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        {activeTab === 'recent' && (
-          <div className={styles.trackList}>
-            {recentlyPlayed.length > 0 ? (
-              recentlyPlayed.map((track, index) => (
-                <div key={track.id} className={styles.trackItem}>
-                  <span className={styles.trackIndex}>{index + 1}</span>
-                  <div className={styles.trackCover}>
-                    <Icon name="Music" size={20} />
-                  </div>
-                  <div className={styles.trackInfo}>
-                    <span className={styles.trackTitle}>{track.title}</span>
-                    <span className={styles.trackArtist}>{track.artistName || 'Unknown Artist'}</span>
-                  </div>
+            {activeTab === 'recent' && (
+              <div
+                id="profile-panel-recent"
+                role="tabpanel"
+                aria-labelledby="profile-tab-recent"
+              >
+                <div className={styles.empty}>
+                  <Icon name="Clock" size={48} />
+                  <p>{t('profile.noRecent')}</p>
                 </div>
-              ))
-            ) : (
-              <div className={styles.empty}>
-                <Icon name="Clock" size={48} />
-                <p>{t('profile.noRecent')}</p>
               </div>
             )}
           </div>
+        </div>
+
+        {/* Account panel — current user only */}
+        {isCurrentUser && (
+          <aside className={styles.accountPanel} aria-labelledby="account-heading">
+            <h2 id="account-heading" className={styles.panelTitle}>
+              {t('profile.account')}
+            </h2>
+            <dl className={styles.accountList}>
+              {email && (
+                <div className={styles.accountRow}>
+                  <dt>{t('profile.email')}</dt>
+                  <dd>{email}</dd>
+                </div>
+              )}
+              <div className={styles.accountRow}>
+                <dt>{t('profile.role')}</dt>
+                <dd className={styles.roleValue}>{roleLabel}</dd>
+              </div>
+              {memberSince && (
+                <div className={styles.accountRow}>
+                  <dt>{i18n.language === 'vi' ? 'Tham gia' : 'Member since'}</dt>
+                  <dd>{memberSince}</dd>
+                </div>
+              )}
+              <div className={styles.accountRow}>
+                <dt>{i18n.language === 'vi' ? 'Xác thực' : 'Verification'}</dt>
+                <dd>{profile.isVerified ? t('profile.verified') : i18n.language === 'vi' ? 'Chưa xác thực' : 'Unverified'}</dd>
+              </div>
+              <div className={styles.accountRow}>
+                <dt>{i18n.language === 'vi' ? 'Gói' : 'Plan'}</dt>
+                <dd>{profile.isPremium ? t('profile.premium') : t('profile.notPremium')}</dd>
+              </div>
+            </dl>
+          </aside>
         )}
-
-
-
       </div>
 
-      {/* Edit Profile Modal */}
+      {/* Edit profile modal */}
       <Modal
         isOpen={showEditModal}
         onClose={() => setShowEditModal(false)}
@@ -292,24 +451,28 @@ const ProfilePage = () => {
               {t('profile.cancel')}
             </Button>
             <Button onClick={handleSaveProfile} disabled={isUpdating}>
-              {t('profile.saveChanges')}
+              {isUpdating && <span className={styles.spinner} aria-hidden="true" />}
+              {isUpdating ? 'Saving…' : t('profile.saveChanges')}
             </Button>
           </>
         }
       >
         <div className={styles.editForm}>
           <div className={styles.formGroup}>
-            <label>{t('profile.displayName')}</label>
+            <label htmlFor="edit-name">{t('profile.displayName')}</label>
             <input
+              id="edit-name"
               type="text"
               value={editingProfile.name}
               onChange={(e) => setEditingProfile({ ...editingProfile, name: e.target.value })}
               placeholder={t('profile.namePlaceholder')}
+              autoComplete="name"
             />
           </div>
           <div className={styles.formGroup}>
-            <label>{t('profile.bio')}</label>
+            <label htmlFor="edit-bio">{t('profile.bio')}</label>
             <textarea
+              id="edit-bio"
               value={editingProfile.bio}
               onChange={(e) => setEditingProfile({ ...editingProfile, bio: e.target.value })}
               placeholder={t('profile.bioPlaceholder')}
@@ -317,7 +480,7 @@ const ProfilePage = () => {
             />
           </div>
           <div className={styles.formGroup}>
-            <label>{t('profile.avatar')}</label>
+            <label htmlFor="edit-avatar">{t('profile.avatar')}</label>
             <div className={styles.avatarUpload}>
               <div className={styles.avatarPreview}>
                 {editingProfile.avatar ? (
@@ -329,6 +492,7 @@ const ProfilePage = () => {
                 )}
               </div>
               <input
+                id="edit-avatar"
                 type="file"
                 accept="image/*"
                 className={styles.fileInput}
@@ -342,7 +506,7 @@ const ProfilePage = () => {
         </div>
       </Modal>
 
-      {/* Logout Modal */}
+      {/* Logout modal */}
       <Modal
         isOpen={showLogoutModal}
         onClose={() => setShowLogoutModal(false)}
@@ -352,7 +516,9 @@ const ProfilePage = () => {
             <Button variant="ghost" onClick={() => setShowLogoutModal(false)}>
               {t('profile.cancel')}
             </Button>
-            <Button onClick={handleLogout}>{t('profile.logoutTitle')}</Button>
+            <Button variant="danger" onClick={handleLogout}>
+              {t('profile.logoutTitle')}
+            </Button>
           </>
         }
       >

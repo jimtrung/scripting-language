@@ -193,7 +193,7 @@ npm install
 
 ### Running the Server
 ```bash
-# Development mode (starts on port 5255)
+# Development mode (starts on default NestJS port 3000)
 npm run start:dev
 
 # Standard run

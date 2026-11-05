@@ -1,0 +1,19 @@
+2026/10/30 23:03:24 main.go:33: === Khởi động chương trình mock data ===
+2026/10/30 23:03:24 main.go:36: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/10/30 23:05:04 main.go:33: === Khởi động chương trình mock data ===
+2026/10/30 23:05:04 main.go:36: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/10/30 23:06:15 main.go:63: === Kết thúc chương trình mock data ===
+2026/10/30 23:34:56 main.go:33: === Khởi động chương trình mock data ===
+2026/10/30 23:34:56 main.go:36: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/10/30 23:35:49 main.go:63: === Kết thúc chương trình mock data ===
+2026/11/05 13:39:27 main.go:33: === Khởi động chương trình mock data ===
+2026/11/05 13:39:27 main.go:36: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/11/05 14:08:05 main.go:54: === Khởi động chương trình mock data ===
+2026/11/05 14:08:05 main.go:57: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/11/05 14:09:57 main.go:84: === Kết thúc chương trình mock data ===
+2026/11/05 14:24:08 main.go:54: === Khởi động chương trình mock data ===
+2026/11/05 14:24:08 main.go:57: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/11/05 14:27:21 main.go:84: === Kết thúc chương trình mock data ===
+2026/11/05 15:29:58 main.go:54: === Khởi động chương trình mock data ===
+2026/11/05 15:29:58 main.go:57: Cấu hình: APIBaseURL=http://localhost:3000 DatasetsPath=data OutputDir=output/json
+2026/11/05 15:32:49 main.go:84: === Kết thúc chương trình mock data ===

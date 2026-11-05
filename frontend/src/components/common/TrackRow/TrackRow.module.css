@@ -1,65 +1,67 @@
-/* Track Row */
+/* Track Row — flat list row; number, title, duration, menu */
 .trackRow {
   display: grid;
-  grid-template-columns: 24px 1fr auto;
-  gap: var(--space-4);
+  grid-template-columns: 44px minmax(0, 1fr) 52px 44px;
+  gap: var(--space-3);
   align-items: center;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-md);
+  min-height: 60px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
   transition: background-color var(--transition-fast);
-  cursor: pointer;
 }
 
-.trackRow:hover {
+.trackRow:hover,
+.trackRow:focus-within {
   background-color: var(--bg-hover);
 }
 
-.trackRow.playing {
+.trackRow.current {
   background-color: var(--accent-subtle);
 }
 
-.trackRow.playing .title {
-  color: var(--accent-primary);
-}
-
-/* Index Column */
-.index {
+/* Index / play control */
+.indexButton {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
 }
 
 .indexNumber {
-  font-size: 0.875rem;
-  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
-.playIcon {
+.indexIcon {
   display: none;
   color: var(--text-primary);
 }
 
-.trackRow:hover .indexNumber {
+.trackRow:hover .indexNumber,
+.trackRow:focus-within .indexNumber {
   display: none;
 }
 
-.trackRow:hover .playIcon {
+.trackRow:hover .indexIcon,
+.trackRow:focus-within .indexIcon {
   display: flex;
 }
 
-.trackRow.playing .indexNumber {
+.trackRow.current .indexNumber {
   display: none;
 }
 
-.trackRow.playing .playIcon {
+.trackRow.current .indexIcon {
   display: flex;
   color: var(--accent-primary);
 }
 
-/* Info Column */
+/* Title */
 .info {
   display: flex;
   align-items: center;
@@ -70,84 +72,103 @@
 .cover {
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
   background-color: var(--bg-tertiary);
-  color: var(--text-muted);
 }
 
-.details {
+.titleButton {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   min-width: 0;
-  flex: 1;
+  width: 100%;
+  padding: var(--space-1) 0;
+  text-align: left;
 }
 
 .title {
-  font-size: 0.9375rem;
-  font-weight: 500;
-  color: var(--text-primary);
-  white-space: nowrap;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.trackRow.current .title {
+  color: var(--accent-primary);
 }
 
 .artist {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-  white-space: nowrap;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: var(--space-1);
-}
-
-/* Actions Column */
-.actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.likeBtn {
+  white-space: nowrap;
+  font-size: 0.75rem;
   color: var(--text-muted);
-  padding: var(--space-1);
-  opacity: 0;
-  transition: all var(--transition-fast);
 }
 
-.trackRow:hover .likeBtn {
-  opacity: 1;
-}
-
-.likeBtn:hover {
-  color: var(--text-primary);
-}
-
-.likeBtn.liked {
-  color: var(--accent-primary);
-  opacity: 1;
-}
-
+/* Duration */
 .duration {
-  font-size: 0.8125rem;
-  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
-  min-width: 40px;
+  color: var(--text-muted);
   text-align: right;
 }
 
+/* Context menu */
 .moreBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
-  padding: var(--space-1);
   opacity: 0;
-  transition: all var(--transition-fast);
+  transition: opacity var(--transition-fast), color var(--transition-fast),
+    background-color var(--transition-fast);
 }
 
-.trackRow:hover .moreBtn {
+.trackRow:hover .moreBtn,
+.trackRow:focus-within .moreBtn,
+.trackRow.current .moreBtn {
   opacity: 1;
 }
 
 .moreBtn:hover {
   color: var(--text-primary);
+  background-color: var(--bg-tertiary);
+}
+
+@media (hover: none) {
+  .moreBtn {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .trackRow {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: var(--space-2);
+  }
+
+  .indexButton {
+    width: 36px;
+  }
+
+  .duration {
+    display: none;
+  }
+
+  .moreBtn {
+    width: 36px;
+  }
 }

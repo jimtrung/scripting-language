@@ -96,6 +96,10 @@ export class TrackService {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
     const artistId = isUuid(data.artist_id) ? data.artist_id : crypto.randomUUID();
 
+    if (data.artist_name && !this.artists.has(artistId)) {
+      this.artists.set(artistId, data.artist_name);
+    }
+
     const trackNumber =
       data.track_number !== undefined && data.track_number !== null
         ? parseInt(data.track_number, 10) || 1

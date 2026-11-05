@@ -9,7 +9,7 @@ type GenerationConfig struct {
 	Timeout    int // seconds
 
 	// Generation Preset
-	PresetType string // "minimal", "standard", "stress", "e2e"
+	PresetType string // "minimal", "medium", "large", "standard", "stress", "e2e"
 
 	// Data Generation Parameters
 	UserCount     int
@@ -30,7 +30,7 @@ type GenerationConfig struct {
 	PlaylistNamesFile string
 }
 
-// GetPresetConfig returns configuration for a named preset.
+// GetPresetConfig returns configuration for a named preset: "minimal", "medium", "large", etc.
 func GetPresetConfig(preset string) *GenerationConfig {
 	switch preset {
 	case "minimal":
@@ -49,13 +49,13 @@ func GetPresetConfig(preset string) *GenerationConfig {
 			TrackTitlesFile:   "./assets/track_titles.txt",
 			PlaylistNamesFile: "./assets/playlist_names.txt",
 		}
-	case "standard":
+	case "medium", "standard":
 		return &GenerationConfig{
-			PresetType:        "standard",
-			UserCount:         50,
-			ArtistCount:       15,
-			TrackCount:        100,
-			PlaylistCount:     25,
+			PresetType:        "medium",
+			UserCount:         30,
+			ArtistCount:       10,
+			TrackCount:        50,
+			PlaylistCount:     8,
 			TracksPerList:     5,
 			ExportFormat:      "json",
 			OutputDir:         "output/json",
@@ -65,13 +65,13 @@ func GetPresetConfig(preset string) *GenerationConfig {
 			TrackTitlesFile:   "./assets/track_titles.txt",
 			PlaylistNamesFile: "./assets/playlist_names.txt",
 		}
-	case "stress":
+	case "large", "stress":
 		return &GenerationConfig{
-			PresetType:        "stress",
-			UserCount:         500,
-			ArtistCount:       100,
-			TrackCount:        1000,
-			PlaylistCount:     250,
+			PresetType:        "large",
+			UserCount:         100,
+			ArtistCount:       25,
+			TrackCount:        150,
+			PlaylistCount:     20,
 			TracksPerList:     8,
 			ExportFormat:      "json",
 			OutputDir:         "output/json",
@@ -84,11 +84,11 @@ func GetPresetConfig(preset string) *GenerationConfig {
 	case "e2e":
 		return &GenerationConfig{
 			PresetType:        "e2e",
-			UserCount:         30,
-			ArtistCount:       10,
-			TrackCount:        75,
-			PlaylistCount:     20,
-			TracksPerList:     5,
+			UserCount:         20,
+			ArtistCount:       5,
+			TrackCount:        25,
+			PlaylistCount:     5,
+			TracksPerList:     4,
 			ExportFormat:      "json",
 			OutputDir:         "output/json",
 			UsernamesFile:     "./assets/usernames.txt",
@@ -98,8 +98,8 @@ func GetPresetConfig(preset string) *GenerationConfig {
 			PlaylistNamesFile: "./assets/playlist_names.txt",
 		}
 	default:
-		// Return standard config as default.
-		return GetPresetConfig("standard")
+		// Return medium config as default.
+		return GetPresetConfig("medium")
 	}
 }
 
@@ -114,7 +114,7 @@ type Config struct {
 func LoadConfig() *Config {
 	apiBaseURL := os.Getenv("MOCK_API_BASE_URL")
 	if apiBaseURL == "" {
-		apiBaseURL = "http://localhost:5255"
+		apiBaseURL = "http://localhost:3000"
 	}
 
 	datasetsPath := os.Getenv("MOCK_DATA_DIR")

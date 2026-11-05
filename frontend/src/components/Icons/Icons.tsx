@@ -14,7 +14,9 @@ export type IconName =
   | 'Users' | 'Headphones' | 'Mic' | 'MicOff' | 'Message' | 'Send' | 'Link' | 'Copy'
   | 'Music' | 'Playlist' | 'Clock'
   | 'Expand' | 'Collapse' | 'Fullscreen' | 'Queue' | 'User' | 'Settings'
-  | 'MoreHorizontal' | 'Smile' | 'AlertTriangle' | 'Bell' | 'Check' | 'CheckCheck' | 'SignIn';
+  | 'MoreHorizontal' | 'Smile' | 'AlertTriangle' | 'Bell' | 'Check' | 'CheckCheck' | 'SignIn'
+  | 'Mail' | 'Lock' | 'Eye' | 'EyeOff'
+  | 'ArrowUpRight';
 
 export const Icons: Record<IconName, FC> = {
   // Navigation
@@ -299,6 +301,36 @@ export const Icons: Record<IconName, FC> = {
       <path d="M13 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H5V5h8V3zm6 6h-6v4h-2v-4H5v2H3v-2c0-1.1.9-2 2-2h6V3l5 5-5 5v-4z" />
     </svg>
   ),
+
+  Mail: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
+    </svg>
+  ),
+
+  Lock: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM9 8V6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9z" />
+    </svg>
+  ),
+
+  Eye: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd">
+      <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-1.6a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z" />
+    </svg>
+  ),
+
+  EyeOff: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd">
+      <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-1.6a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM3.7 2.3 2.3 3.7 20.3 21.7l1.4-1.4L3.7 2.3z" />
+    </svg>
+  ),
+
+  ArrowUpRight: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M7 17.59 16.59 8H9V6h12v12h-2V9.41L8.41 19 7 17.59z" />
+    </svg>
+  ),
 };
 
 // Icon wrapper component props
@@ -317,6 +349,7 @@ export const Icon = ({ name, size = 24, className = '', ...props }: IconProps) =
     <span
       className={`icon ${className}`}
       style={{ width: size, height: size, display: 'inline-flex' }}
+      aria-hidden="true"
       {...props}
     >
       <IconComponent />

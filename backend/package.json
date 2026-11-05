@@ -12,7 +12,17 @@
     "start:dev": "nodemon",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
     "test:cov": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage",
-    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json"
+    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
+    "db:create": "node scripts/create-db.js",
+    "migrate:up": "node-pg-migrate --envPath .env up 1",
+    "migrate:down": "node-pg-migrate --envPath .env down 1",
+    "migrate:redo": "node-pg-migrate --envPath .env redo",
+    "migrate:create": "node-pg-migrate --envPath .env create",
+    "migrate:status": "node-pg-migrate --envPath .env --dry-run up",
+    "migrate:up-all": "node-pg-migrate --envPath .env up",
+    "migrate:down-all": "node-pg-migrate --envPath .env down 0",
+    "migrate:new": "node-pg-migrate --envPath .env create -j sql --migration-filename-format index",
+    "migrate:force": "node scripts/force-migration.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -20,7 +30,9 @@
     "@nestjs/observe": "^0.3.0",
     "@nestjs/platform-express": "^12.0.1",
     "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.9",
     "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.2.0"
   },
@@ -34,6 +46,7 @@
     "@nestjs/mau": "^0.2.6",
     "@nestjs/testing": "^12.0.1",
     "jest": "30.4.2",
+    "node-pg-migrate": "^9.0.0",
     "nodemon": "3.1.14",
     "prettier": "3.9.6",
     "supertest": "7.2.2"

@@ -5,6 +5,7 @@ import type { RootState } from '../../store/store';
 import { useAudioPlayer } from '../../hooks';
 import { togglePlay, setProgress } from '../../store/playerSlice';
 import Sidebar from './Sidebar';
+import MobileNav from './MobileNav';
 import PlayerBar from '../Player/PlayerBar';
 import ExpandedPlayer from '../Player/ExpandedPlayer';
 import ContextMenu from '../Shared/ContextMenu';
@@ -66,13 +67,17 @@ const Layout = () => {
 
   return (
     <div className={styles.appLayout}>
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
+
       {/* Sidebar */}
       <aside className={styles.sidebarArea}>
         <Sidebar />
       </aside>
 
       {/* Main Content */}
-      <main className={styles.mainArea}>
+      <main id="main-content" tabIndex={-1} className={styles.mainArea}>
         {location.pathname.startsWith('/messages') ? (
           <Outlet />
         ) : (
@@ -86,6 +91,11 @@ const Layout = () => {
       <footer className={styles.playerArea}>
         <PlayerBar />
       </footer>
+
+      {/* Mobile navigation — replaces the sidebar below 900px */}
+      <div className={styles.mobileNavArea}>
+        <MobileNav />
+      </div>
 
       {isExpanded && <ExpandedPlayer />}
 

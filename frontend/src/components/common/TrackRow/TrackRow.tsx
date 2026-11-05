@@ -1,11 +1,13 @@
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '@/store/store';
-import { setCurrentTrack, setIsPlaying } from '@/store/playerSlice';
-import { toggleLike, openContextMenu } from '@/store/uiSlice';
+import { setCurrentTrack, setIsPlaying, togglePlay } from '@/store/playerSlice';
+import { openContextMenu } from '@/store/uiSlice';
 import { formatDuration } from '@/utils/format';
 import { Icon } from '@/components/Icons/Icons';
 import CachedImage from '../CachedImage';
 import { getCoverUrl } from '@/utils/urlUtil';
+import { fallbackArtwork } from '@/utils/artwork';
 import type { Track } from '@/types';
 import styles from './TrackRow.module.css';
 
@@ -17,71 +19,94 @@ interface TrackRowProps {
 
 const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
   const dispatch = useDispatch();
+  const { t } = useTranslation();
   const currentTrack = useSelector((state: RootState) => state.player.currentTrack);
-  const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
+  const isPlaying = useSelector((state: RootState) => state.player.isPlaying);
 
-  const isPlaying = currentTrack?.id === track.id;
-  const isLiked = likedSongIds.includes(track.id);
+  const isCurrent = currentTrack?.id === track.id;
+  const isActive = isCurrent && isPlaying;
+  const actionLabel = isActive
+    ? `${t('common.pause')} ${track.title}`
+    : `${t('common.play')} ${track.title}`;
 
   const handlePlay = () => {
+    if (isCurrent) {
+      dispatch(togglePlay());
+      return;
+    }
     dispatch(setCurrentTrack(track));
     dispatch(setIsPlaying(true));
   };
 
-  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    dispatch(openContextMenu({
-      x: e.clientX,
-      y: e.clientY,
-      type: 'track',
-      targetId: track.id
-    }));
+  const openMenu = (x: number, y: number) => {
+    dispatch(
+      openContextMenu({
+        x,
+        y,
+        type: 'track',
+        targetId: track.id,
+      }),
+    );
+  };
+
+  const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    openMenu(event.clientX, event.clientY);
+  };
+
+  const handleMoreClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    openMenu(rect.right, rect.bottom);
   };
 
   return (
     <div
-      className={`${styles.trackRow} ${isPlaying ? styles.playing : ''}`}
-      onClick={handlePlay}
+      className={`${styles.trackRow} ${isCurrent ? styles.current : ''}`}
       onContextMenu={handleContextMenu}
     >
-      <div className={styles.index}>
-        <span className={styles.indexNumber}>{index}</span>
-        <button className={styles.playIcon} onClick={handlePlay}>
-          <Icon name="Play" size={16} />
-        </button>
-      </div>
+      <button
+        type="button"
+        className={styles.indexButton}
+        onClick={handlePlay}
+        aria-label={actionLabel}
+      >
+        <span className={styles.indexNumber} aria-hidden="true">
+          {index}
+        </span>
+        <span className={styles.indexIcon} aria-hidden="true">
+          <Icon name={isActive ? 'Pause' : 'Play'} size={14} />
+        </span>
+      </button>
 
       <div className={styles.info}>
         {showCover && (
           <div className={styles.cover}>
-            <CachedImage 
-              src={track.coverUrl ? getCoverUrl(track.coverUrl) : undefined} 
-              alt={track.title} 
-              fallbackIcon="Music" 
-              iconSize={18} 
+            <CachedImage
+              src={track.coverUrl ? getCoverUrl(track.coverUrl) : undefined}
+              fallbackSrc={fallbackArtwork(track.id)}
+              alt=""
+              fallbackIcon="Music"
+              iconSize={18}
             />
           </div>
         )}
-        <div className={styles.details}>
-          <div className={styles.title}>{track.title}</div>
-          <div className={styles.artist}>{track.artistName || 'Unknown Artist'}</div>
-        </div>
+        <button type="button" className={styles.titleButton} onClick={handlePlay} aria-label={actionLabel}>
+          <span className={styles.title}>{track.title}</span>
+          <span className={styles.artist}>{track.artistName || t('common.artists')}</span>
+        </button>
       </div>
 
-      <div className={styles.actions}>
-        {/* Temporarily disabled
-        <button
-          className={`${styles.likeBtn} ${isLiked ? styles.liked : ''}`}
-          onClick={() => dispatch(toggleLike(track.id))}
-        >
-          <Icon name={isLiked ? 'Heart' : 'HeartOutline'} size={18} />
-        </button>
-        */}
-        <span className={styles.duration}>{formatDuration(track.duration || 0)}</span>
-        <button className={styles.moreBtn}>
-          <Icon name="More" size={18} />
-        </button>
-      </div>
+      <span className={styles.duration}>{formatDuration(track.duration || 0)}</span>
+
+      <button
+        type="button"
+        className={styles.moreBtn}
+        onClick={handleMoreClick}
+        aria-label={`${t('common.moreOptions')} · ${track.title}`}
+        aria-haspopup="menu"
+      >
+        <Icon name="More" size={18} />
+      </button>
     </div>
   );
 };
