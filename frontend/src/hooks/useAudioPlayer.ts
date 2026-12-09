@@ -7,7 +7,7 @@ import { getAudioUrl, getCoverUrl } from '../utils/urlUtil';
 export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null>) {
   const isSeeking = useRef(false);
   const dispatch = useDispatch();
-  
+
   const { currentTrack, isPlaying, volume, repeat, progress } = useSelector(
     (state: RootState) => state.player
   );
@@ -23,7 +23,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   // Define handlers
   const handleTimeUpdate = useCallback(() => {
     if (isSeeking.current || !audioRef.current) return;
-    
+
     const now = Date.now();
     if (now - lastUpdate.current < 250) return;
     lastUpdate.current = now;
@@ -38,7 +38,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   const handleTrackEnd = useCallback(() => {
     if (repeatRef.current === 'one' && audioRef.current) {
       audioRef.current.currentTime = 0;
-      audioRef.current.play().catch(() => { });
+      audioRef.current.play().catch(() => {});
     } else {
       dispatch(playNext());
     }
@@ -47,7 +47,12 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   const handleAudioError = useCallback(() => {
     const audio = audioRef.current;
     if (audio?.error) {
-      console.error('Audio Playback Error:', audio.error.message, audio.src);
+      console.error(
+        'Audio Playback Error:',
+        `code=${audio.error.code}`,
+        audio.error.message,
+        audio.src
+      );
       dispatch(setIsPlaying(false));
       dispatch(setIsLoading(false));
     }
@@ -58,13 +63,16 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     const audio = audioRef.current;
     if (!audio) return;
 
-    audio.crossOrigin = 'anonymous';
+    // Do NOT force crossOrigin = 'anonymous' — RustFS/MinIO buckets without
+    // Access-Control-Allow-Origin headers will block <audio> playback otherwise.
+    audio.removeAttribute('crossorigin');
 
     const handleWaiting = () => dispatch(setIsLoading(true));
     const handlePlaying = () => dispatch(setIsLoading(false));
     const handleCanPlay = () => {
+      dispatch(setIsLoading(false));
       if (isPlayingRef.current && audio.paused) {
-        audio.play().catch(err => console.warn('Autoplay prevented:', err.message));
+        audio.play().catch((err) => console.warn('Autoplay prevented:', err.message));
       }
     };
 
@@ -90,22 +98,23 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
 
-    const audioUrl = getAudioUrl(currentTrack.audioUrl);
-    
+    const rawUrl = currentTrack.audioUrl || (currentTrack as any).audio_url;
+    const audioUrl = getAudioUrl(rawUrl);
+
     // 1. Source Sync
-    if (audioUrl && audio.src !== audioUrl) {
+    if (audioUrl && audio.getAttribute('src') !== audioUrl) {
       audio.src = audioUrl;
       audio.load();
-      
+
       if ('mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: currentTrack.title,
           artist: currentTrack.artistName || 'Unknown Artist',
           album: 'Music Streaming',
-          artwork: [{ 
-            src: getCoverUrl(currentTrack.coverUrl) || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=512&h=512&auto=format&fit=crop', 
-            sizes: '512x512', 
-            type: 'image/jpeg' 
+          artwork: [{
+            src: getCoverUrl(currentTrack.coverUrl) || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=512&h=512&auto=format&fit=crop',
+            sizes: '512x512',
+            type: 'image/jpeg'
           }]
         });
       }
@@ -113,8 +122,13 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
 
     // 2. Playback State Sync
     if (isPlaying) {
-      if (audio.paused && audio.readyState >= 2) { // HAVE_CURRENT_DATA or better
-        audio.play().catch(() => {});
+      if (audioUrl && audio.paused) {
+        audio.play().catch((err) => {
+          // Ignore AbortError caused by rapid track switching while loading
+          if (err?.name !== 'AbortError') {
+            console.warn('Playback failed:', err?.message || err);
+          }
+        });
       }
     } else {
       if (!audio.paused) audio.pause();
@@ -146,10 +160,9 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   // Cross-Tab Playback Sync
   useEffect(() => {
     const channel = new BroadcastChannel('music_streaming_player');
-    
+
     channel.onmessage = (event) => {
       if (event.data.type === 'PLAYING_START') {
-        // Another tab started playing, pause this one
         if (isPlaying) {
           dispatch(setIsPlaying(false));
         }
@@ -174,4 +187,3 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
 
   return { seekTo };
 }
-

@@ -2,11 +2,15 @@
  * Utility functions for constructing full URLs from relative paths
  */
 
-const getBackendBaseUrl = (): string => {
+const getStorageBaseUrl = (): string => {
   const ipAddress = import.meta.env.VITE_IP_ADDRESS || '127.0.0.1';
   const minioPort = import.meta.env.VITE_MINIO_PORT || '9000';
-  return `http://${ipAddress}:${minioPort}/musicstream`;
+  const bucket = import.meta.env.VITE_MINIO_BUCKET || 'musicstream';
+  return `http://${ipAddress}:${minioPort}/${bucket}`;
 };
+
+const normalizeRelativePath = (value: string): string =>
+  value.startsWith('/') ? value : `/${value}`;
 
 /**
  * Convert a relative audio URL to a full URL
@@ -16,8 +20,12 @@ const getBackendBaseUrl = (): string => {
  */
 export const getAudioUrl = (audioUrl?: string): string | undefined => {
   if (!audioUrl) return undefined;
-  if (audioUrl.startsWith('http')) return audioUrl;
-  return `${getBackendBaseUrl()}${audioUrl}`;
+  const trimmed = audioUrl.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return `${getStorageBaseUrl()}${normalizeRelativePath(trimmed)}`;
 };
 
 /**
@@ -28,8 +36,13 @@ export const getAudioUrl = (audioUrl?: string): string | undefined => {
  */
 export const getCoverUrl = (coverUrl?: string): string | undefined => {
   if (!coverUrl) return undefined;
-  if (coverUrl.startsWith('http')) return coverUrl;
-  return `${getBackendBaseUrl()}${coverUrl}`;
+  const trimmed = coverUrl.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  return `${getStorageBaseUrl()}${normalizeRelativePath(trimmed)}`;
 };
 
-export const DEFAULT_PLAYLIST_COVER = 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=1000&auto=format&fit=crop';
+export const DEFAULT_PLAYLIST_COVER =
+  'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=1000&auto=format&fit=crop';

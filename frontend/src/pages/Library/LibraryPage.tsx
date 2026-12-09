@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../store/store';
 import { Icon } from '../../components/Icons/Icons';
 import PlaylistCard from '../../components/Shared/PlaylistCard';
 import TrackRow from '../../components/Shared/TrackRow';
+import { useCatalogue } from '../../hooks/useCatalogue';
 import type { Track, Playlist } from '../../types';
 import styles from './LibraryPage.module.css';
 
@@ -19,11 +19,22 @@ const tabs: Tab[] = [
 ];
 
 const LibraryPage = () => {
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('playlists');
+  const { playlists: apiPlaylists } = useCatalogue();
   const userPlaylists = useSelector((state: RootState) => state.ui.userPlaylists);
-  const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
 
+  const localOnlyPlaylists: Playlist[] = userPlaylists
+    .filter((local) => !apiPlaylists.some((api) => api.id === local.id))
+    .map((playlist) => ({
+      ...playlist,
+      cover: 'var(--color-bg-highlight)',
+      description: `${playlist.trackIds.length} songs`,
+      owner: 'You',
+      ownerId: 'u1',
+      followers: 0,
+    }));
+
+  const allPlaylists: Playlist[] = [...apiPlaylists, ...localOnlyPlaylists];
   const likedSongs: Track[] = [];
 
   return (
@@ -70,19 +81,9 @@ const LibraryPage = () => {
           </div>
           */}
 
-          {/* User Playlists */}
-          {userPlaylists.map((playlist) => (
-            <PlaylistCard
-              key={playlist.id}
-              playlist={{
-                ...playlist,
-                cover: 'var(--color-bg-highlight)',
-                description: `${playlist.trackIds.length} songs`,
-                owner: 'You',
-                ownerId: 'u1',
-                followers: 0,
-              } as Playlist}
-            />
+          {/* Playlists from backend + locally created */}
+          {allPlaylists.map((playlist) => (
+            <PlaylistCard key={playlist.id} playlist={playlist} />
           ))}
         </div>
       )}

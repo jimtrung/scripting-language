@@ -6,7 +6,6 @@ import { playlistApi, mapPlaylistDTOToPlaylist } from '../api/playlist.api';
 import { trackApi } from '../api/track.api';
 import { artistApi } from '../api/artist.api';
 import type { Playlist, Track, UserProfile } from '../types';
-import { demoPlaylists, demoTracks, demoArtists } from '../data/dashboardFallback';
 
 export type PlaylistWithTracks = Playlist & { tracksData?: Track[] };
 
@@ -21,9 +20,8 @@ export interface Catalogue {
 /**
  * Shared catalogue loader.
  *
- * Real API data always wins. When the database is empty or the request fails
- * the local demo catalogue keeps screens complete. The first caller triggers
- * the fetch; subsequent callers consume the shared Redux cache.
+ * Loads real playlists, tracks, and artists directly from the backend API
+ * without static/demo fallbacks.
  */
 export const useCatalogue = (): Catalogue => {
   const dispatch = useDispatch();
@@ -37,34 +35,64 @@ export const useCatalogue = (): Catalogue => {
   useEffect(() => {
     if (hasLoaded) return;
 
-    Promise.all([playlistApi.getAll(), trackApi.getAll(), artistApi.getArtists()])
-      .then(([playlistDtos, trackDtos, artistDtos]) => {
-        const mappedPlaylists = playlistDtos.map(mapPlaylistDTOToPlaylist);
-        const mappedTracks = trackDtos as unknown as Track[];
-        const mappedArtists = artistDtos.map((artist) => ({
-          id: artist.id,
-          username: artist.username || artist.name.toLowerCase().replace(/\s+/g, ''),
-          name: artist.name,
-          avatar: artist.avatarUrl,
-          role: 'artist' as const,
-        }));
+    Promise.allSettled([
+      playlistApi.getAll(),
+      trackApi.getAll(),
+      artistApi.getArtists(1, 50),
+    ]).then(([playlistsRes, tracksRes, artistsRes]) => {
+      const playlistDtos =
+        playlistsRes.status === 'fulfilled' && Array.isArray(playlistsRes.value)
+          ? playlistsRes.value
+          : [];
+      const trackDtos =
+        tracksRes.status === 'fulfilled' && Array.isArray(tracksRes.value)
+          ? tracksRes.value
+          : [];
+      const rawArtists =
+        artistsRes.status === 'fulfilled' ? artistsRes.value : [];
+      const artistDtos = Array.isArray(rawArtists)
+        ? rawArtists
+        : Array.isArray((rawArtists as any)?.items)
+          ? (rawArtists as any).items
+          : [];
 
-        dispatch(
-          setHomeData({
-            playlists: mappedPlaylists,
-            tracks: mappedTracks,
-            artists: mappedArtists,
-          }),
-        );
-      })
-      .catch(console.error);
+      if (playlistsRes.status === 'rejected') {
+        console.error('Failed to load playlists:', playlistsRes.reason);
+      }
+      if (tracksRes.status === 'rejected') {
+        console.error('Failed to load tracks:', tracksRes.reason);
+      }
+      if (artistsRes.status === 'rejected') {
+        console.error('Failed to load artists:', artistsRes.reason);
+      }
+
+      const mappedPlaylists = playlistDtos.map(mapPlaylistDTOToPlaylist);
+      const mappedTracks = trackDtos as unknown as Track[];
+      const mappedArtists: UserProfile[] = artistDtos.map((artist: any) => ({
+        id: artist.id,
+        username:
+          artist.username ||
+          String(artist.name || 'artist')
+            .toLowerCase()
+            .replace(/\s+/g, ''),
+        name: artist.name,
+        avatar: artist.avatarUrl || artist.avatar_url || '',
+        role: 'artist' as const,
+      }));
+
+      dispatch(
+        setHomeData({
+          playlists: mappedPlaylists,
+          tracks: mappedTracks,
+          artists: mappedArtists,
+        }),
+      );
+    });
   }, [dispatch, hasLoaded]);
 
-  const cataloguePlaylists = (
-    dbPlaylists.length > 0 ? dbPlaylists : demoPlaylists
-  ) as PlaylistWithTracks[];
-  const catalogueTracks: Track[] = dbTracks.length > 0 ? dbTracks : demoTracks;
-  const catalogueArtists: UserProfile[] = dbArtists.length > 0 ? dbArtists : demoArtists;
+  const cataloguePlaylists = dbPlaylists as PlaylistWithTracks[];
+  const catalogueTracks: Track[] = dbTracks;
+  const catalogueArtists: UserProfile[] = dbArtists;
 
   const playlists = cataloguePlaylists.map((playlist) => ({
     ...playlist,
