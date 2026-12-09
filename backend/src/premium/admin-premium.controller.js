@@ -14,16 +14,14 @@ import {
 } from '@nestjs/common';
 import { SubscriptionService } from './subscription.service';
 import { PaymentService } from './payment.service';
-import { FamilyService } from './family.service';
 import { requireRole } from '../auth/jwt-auth.guard';
 
 @Controller('api/admin')
-@Dependencies(SubscriptionService, PaymentService, FamilyService)
+@Dependencies(SubscriptionService, PaymentService)
 export class AdminPremiumController {
-  constructor(subscriptionService, paymentService, familyService) {
+  constructor(subscriptionService, paymentService) {
     this.subscriptionService = subscriptionService;
     this.paymentService = paymentService;
-    this.familyService = familyService;
   }
 
   @Get('plans')
@@ -31,14 +29,6 @@ export class AdminPremiumController {
   async getAllPlans(req) {
     await requireRole(req, ['admin']);
     return this.subscriptionService.getPlans(true);
-  }
-
-  @Post('plans')
-  @Bind(Body(), Req())
-  @HttpCode(HttpStatus.CREATED)
-  async createPlan(body, req) {
-    const actor = await requireRole(req, ['admin']);
-    return this.subscriptionService.createPlan(body, actor);
   }
 
   @Put('plans/:id')
@@ -49,13 +39,10 @@ export class AdminPremiumController {
   }
 
   @Get('subscriptions')
-  @Bind(Query('search'), Query('status'), Req())
-  async listSubscriptions(search, status, req) {
+  @Bind(Query('search'), Query('status'), Query('page'), Query('pageSize'), Req())
+  async listSubscriptions(search, status, page, pageSize, req) {
     await requireRole(req, ['admin']);
-    return this.subscriptionService.listAllSubscriptions({
-      search: search || '',
-      status: status || '',
-    });
+    return this.subscriptionService.listAllSubscriptions({ search, status, page, pageSize });
   }
 
   @Post('subscriptions/:id/suspend')
@@ -63,7 +50,7 @@ export class AdminPremiumController {
   @HttpCode(HttpStatus.OK)
   async suspendSubscription(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    return this.subscriptionService.suspendSubscription(id, actor, body?.reason);
+    return this.subscriptionService.suspendSubscription(id, body?.reason || '', actor);
   }
 
   @Post('subscriptions/:id/reactivate')
@@ -75,16 +62,16 @@ export class AdminPremiumController {
   }
 
   @Get('payments')
-  @Bind(Query('page'), Query('pageSize'), Query('status'), Query('provider'), Query('sort'), Req())
-  async listPayments(page, pageSize, status, provider, sort, req) {
+  @Bind(Query('status'), Query('provider'), Query('page'), Query('pageSize'), Req())
+  async listPayments(status, provider, page, pageSize, req) {
     await requireRole(req, ['admin']);
-    return this.paymentService.getPaymentHistory(null, {
-      page,
-      pageSize,
+    const result = await this.paymentService.getPaymentHistory(null, {
       status,
       provider,
-      sort,
+      page,
+      pageSize,
     });
+    return result.items;
   }
 
   @Post('payments/:id/reconcile')
@@ -92,7 +79,10 @@ export class AdminPremiumController {
   @HttpCode(HttpStatus.OK)
   async reconcilePayment(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    return this.paymentService.reconcileBankTransfer(id, actor, body || {});
+    return this.paymentService.reconcileBankTransfer(id, actor, {
+      providerTransId: body?.providerTransId || null,
+      note: body?.notes || body?.note || '',
+    });
   }
 
   @Post('payments/:id/refund')
@@ -100,13 +90,9 @@ export class AdminPremiumController {
   @HttpCode(HttpStatus.OK)
   async refundPayment(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    return this.paymentService.refundPayment(id, actor, body || {});
-  }
-
-  @Get('families')
-  @Bind(Req())
-  async listFamilies(req) {
-    await requireRole(req, ['admin']);
-    return this.familyService.listAllFamilies();
+    return this.paymentService.refundPayment(id, actor, {
+      amount: body?.amount,
+      reason: body?.reason || '',
+    });
   }
 }

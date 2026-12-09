@@ -4,6 +4,34 @@ function hmacSha256Hex(secret, data) {
   return crypto.createHmac('sha256', String(secret)).update(String(data), 'utf8').digest('hex');
 }
 
+function hmacSha512Hex(secret, data) {
+  return crypto.createHmac('sha512', String(secret)).update(String(data), 'utf8').digest('hex');
+}
+
+function formatVnpDate(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  // VNPay expects GMT+7 YYYYMMDDHHmmss
+  const utcMs = date.getTime() + 7 * 60 * 60 * 1000;
+  const vn = new Date(utcMs);
+  return (
+    vn.getUTCFullYear() +
+    pad(vn.getUTCMonth() + 1) +
+    pad(vn.getUTCDate()) +
+    pad(vn.getUTCHours()) +
+    pad(vn.getUTCMinutes()) +
+    pad(vn.getUTCSeconds())
+  );
+}
+
+function sortAndEncodeVnpParams(params) {
+  const sortedKeys = Object.keys(params)
+    .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== '')
+    .sort();
+  return sortedKeys
+    .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(params[k])).replace(/%20/g, '+')}`)
+    .join('&');
+}
+
 function timingSafeHexEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const bufA = Buffer.from(a.trim().toLowerCase(), 'utf8');
@@ -257,7 +285,107 @@ export class BankTransferPaymentProvider extends PaymentProvider {
   }
 }
 
+/**
+ * VNPay QR / Gateway Payment Provider (v2.1.0, HMAC-SHA512 signing & IPN verification).
+ */
+export class VnpayPaymentProvider extends PaymentProvider {
+  get name() {
+    return 'vnpay';
+  }
+
+  _getConfig() {
+    return {
+      tmnCode: (process.env.VNPAY_TMN_CODE || '').trim(),
+      hashSecret: (process.env.VNPAY_HASH_SECRET || '').trim(),
+      vnpUrl:
+        process.env.VNPAY_URL ||
+        'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+      returnUrl:
+        process.env.VNPAY_RETURN_URL ||
+        `${process.env.FRONTEND_URL || 'http://localhost:5173'}/premium/checkout`,
+    };
+  }
+
+  buildSecureHash(params, hashSecret) {
+    const filtered = {};
+    for (const [k, v] of Object.entries(params || {})) {
+      if (k === 'vnp_SecureHash' || k === 'vnp_SecureHashType') continue;
+      if (v !== undefined && v !== null && v !== '') {
+        filtered[k] = v;
+      }
+    }
+    const signData = sortAndEncodeVnpParams(filtered);
+    return hmacSha512Hex(hashSecret, signData);
+  }
+
+  async createPayment({ referenceCode, amount, orderInfo, clientIp = '127.0.0.1' }) {
+    const cfg = this._getConfig();
+    const intAmount = Math.round(Number(amount));
+
+    if (cfg.tmnCode && cfg.hashSecret) {
+      const now = new Date();
+      const expire = new Date(now.getTime() + 15 * 60 * 1000);
+      const vnpParams = {
+        vnp_Version: '2.1.0',
+        vnp_Command: 'pay',
+        vnp_TmnCode: cfg.tmnCode,
+        vnp_Locale: 'vn',
+        vnp_CurrCode: 'VND',
+        vnp_TxnRef: referenceCode,
+        vnp_OrderInfo: orderInfo || `Resonance Premium ${referenceCode}`,
+        vnp_OrderType: 'other',
+        vnp_Amount: intAmount * 100, // VNPay uses VND * 100
+        vnp_ReturnUrl: cfg.returnUrl,
+        vnp_IpAddr: clientIp,
+        vnp_CreateDate: formatVnpDate(now),
+        vnp_ExpireDate: formatVnpDate(expire),
+      };
+
+      const secureHash = this.buildSecureHash(vnpParams, cfg.hashSecret);
+      const queryStr = `${sortAndEncodeVnpParams(vnpParams)}&vnp_SecureHash=${secureHash}`;
+      const checkoutUrl = `${cfg.vnpUrl}?${queryStr}`;
+
+      return {
+        providerOrderId: referenceCode,
+        checkoutUrl,
+        qrCodeUrl: null,
+        bankInfo: {
+          mode: 'vnpay_live',
+          instructions: 'Click Continue to VNPay QR to scan and complete your payment securely.',
+        },
+      };
+    }
+
+    // Unconfigured sandbox notice: NEVER activates Premium without verified IPN or admin reconciliation
+    return {
+      providerOrderId: referenceCode,
+      checkoutUrl: null,
+      qrCodeUrl: null,
+      bankInfo: {
+        mode: 'vnpay_unconfigured',
+        instructions:
+          'VNPay merchant credentials (VNPAY_TMN_CODE / VNPAY_HASH_SECRET) are not configured on this server. Configure VNPay sandbox credentials or use VietQR bank transfer.',
+      },
+    };
+  }
+
+  verifyCallback(params) {
+    const cfg = this._getConfig();
+    if (!cfg.hashSecret) {
+      return { valid: false, reason: 'VNPAY_HASH_SECRET not configured' };
+    }
+    const receivedHash = params?.vnp_SecureHash;
+    if (!receivedHash) {
+      return { valid: false, reason: 'Missing VNPay vnp_SecureHash' };
+    }
+    const expected = this.buildSecureHash(params, cfg.hashSecret);
+    const valid = timingSafeHexEqual(expected, receivedHash);
+    return { valid, reason: valid ? null : 'Invalid VNPay HMAC-SHA512 signature' };
+  }
+}
+
 const providers = {
+  vnpay: new VnpayPaymentProvider(),
   momo: new MomoPaymentProvider(),
   bank_transfer: new BankTransferPaymentProvider(),
 };

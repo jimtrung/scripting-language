@@ -1,26 +1,26 @@
 import { http } from './http';
 
+export type BillingInterval = 'monthly' | 'yearly';
+export type PaymentProviderType = 'vnpay' | 'bank_transfer' | 'momo';
+
 export interface PlanFeature {
   code: string;
   name: string;
   description?: string;
-  config?: Record<string, unknown>;
 }
 
-export interface SubscriptionPlan {
+export interface PremiumBillingPlan {
   id: string;
-  code: string;
+  code: 'premium_monthly' | 'premium_yearly' | string;
   name: string;
   description: string;
-  planType: 'free' | 'individual' | 'student' | 'family' | string;
-  monthlyPrice: number;
-  annualPrice: number;
+  planType: 'premium' | string;
+  price: number;
   currency: string;
-  billingInterval: string;
-  discountPercent: number;
-  maxFamilyMembers: number;
+  billingInterval: BillingInterval;
+  durationMonths: number;
   isActive: boolean;
-  displayOrder: number;
+  displayOrder?: number;
   features: PlanFeature[];
 }
 
@@ -30,9 +30,8 @@ export interface UserSubscription {
   planId: string;
   planCode: string;
   planName: string;
-  planType: string;
   status: 'Pending' | 'Active' | 'Expired' | 'Cancelled' | 'PastDue' | 'Suspended' | string;
-  billingInterval: 'monthly' | 'annual' | string;
+  billingInterval: BillingInterval | string;
   amountPaid: number;
   currency: string;
   startDate: string;
@@ -40,21 +39,22 @@ export interface UserSubscription {
   nextBillingDate?: string | null;
   cancelledAt?: string | null;
   autoRenew: boolean;
-  paymentProvider?: string | null;
   pendingPlanId?: string | null;
+  pendingBillingInterval?: string | null;
   createdAt?: string;
 }
 
 export interface EntitlementSummary {
   isPremium: boolean;
-  source: 'direct' | 'family' | 'free';
-  planCode: string;
+  planCode: 'premium' | 'free' | string;
   planName: string;
-  planType: string;
+  billingInterval: BillingInterval | null;
   status: string;
   expiresAt: string | null;
   features: string[];
-  featureConfigs: Record<string, Record<string, unknown>>;
+  maxAudioQuality: string;
+  skipLimitPerHour: number | null;
+  adsEnabled: boolean;
 }
 
 export interface MySubscriptionResponse {
@@ -63,13 +63,13 @@ export interface MySubscriptionResponse {
 }
 
 export interface BankTransferInfo {
-  bankBin: string;
-  bankName: string;
-  accountNo: string;
-  accountName: string;
-  amount: number;
-  referenceCode: string;
-  transferContent: string;
+  mode?: string;
+  bankBin?: string;
+  bankName?: string;
+  accountNo?: string;
+  accountName?: string;
+  transferContent?: string;
+  instructions?: string;
 }
 
 export interface PaymentRecord {
@@ -81,15 +81,15 @@ export interface PaymentRecord {
   planId: string;
   planCode?: string;
   planName?: string;
-  billingInterval: string;
-  provider: 'momo' | 'bank_transfer' | string;
+  billingInterval: BillingInterval | string;
+  provider: PaymentProviderType | string;
   status: 'Pending' | 'Processing' | 'Succeeded' | 'Failed' | 'Cancelled' | 'Expired' | 'Refunded' | 'PartiallyRefunded' | string;
   amount: number;
   refundedAmount?: number;
   currency: string;
   referenceCode: string;
   providerOrderId?: string | null;
-  providerTransactionId?: string | null;
+  providerTransId?: string | null;
   checkoutUrl?: string | null;
   qrCodeUrl?: string | null;
   bankInfo?: BankTransferInfo | null;
@@ -97,64 +97,15 @@ export interface PaymentRecord {
   expiresAt?: string | null;
   paidAt?: string | null;
   createdAt: string;
-  metadata?: Record<string, unknown>;
 }
 
 export interface CheckoutResponse {
   payment: PaymentRecord;
-  plan: SubscriptionPlan;
-  billingInterval: string;
+  plan: PremiumBillingPlan;
+  billingInterval: BillingInterval;
   checkoutUrl?: string | null;
   qrCodeUrl?: string | null;
   bankInfo?: BankTransferInfo | null;
-}
-
-export interface FamilyMemberRecord {
-  id: string;
-  userId: string;
-  username: string;
-  email: string;
-  avatarUrl?: string | null;
-  role: 'owner' | 'member';
-  joinedAt: string;
-}
-
-export interface FamilyInvitationRecord {
-  id: string;
-  inviteeEmail: string;
-  token?: string;
-  status: string;
-  expiresAt: string;
-  createdAt: string;
-}
-
-export interface FamilyDetails {
-  family: {
-    id: string;
-    name: string;
-    ownerId: string;
-    maxMembers: number;
-    myRole: 'owner' | 'member';
-    createdAt: string;
-  } | null;
-  members: FamilyMemberRecord[];
-  invitations: FamilyInvitationRecord[];
-}
-
-export interface StudentVerificationRecord {
-  id: string;
-  userId?: string;
-  username?: string;
-  email?: string;
-  schoolName: string;
-  studentIdNumber?: string | null;
-  studentEmail?: string | null;
-  documentUrl?: string | null;
-  status: 'Pending' | 'Verified' | 'Rejected' | 'Expired' | string;
-  rejectionReason?: string | null;
-  reviewedAt?: string | null;
-  verifiedUntil?: string | null;
-  createdAt: string;
 }
 
 export function formatVnd(amount: number | string | null | undefined): string {
@@ -163,28 +114,31 @@ export function formatVnd(amount: number | string | null | undefined): string {
   return `${Math.round(num).toLocaleString('vi-VN')} ₫`;
 }
 
-export function computeAnnualSavings(plan: Pick<SubscriptionPlan, 'monthlyPrice' | 'annualPrice'>): {
+export function computeYearlySavings(
+  monthlyPrice: number,
+  yearlyPrice: number,
+): {
   savedAmount: number;
   savedPercent: number;
   effectiveMonthly: number;
 } {
-  const yearlyIfMonthly = Number(plan.monthlyPrice || 0) * 12;
-  const annual = Number(plan.annualPrice || 0);
-  if (yearlyIfMonthly <= 0 || annual <= 0 || annual >= yearlyIfMonthly) {
-    return { savedAmount: 0, savedPercent: 0, effectiveMonthly: Math.round(annual / 12) };
+  const yearlyIfMonthly = Number(monthlyPrice || 0) * 12;
+  const yearly = Number(yearlyPrice || 0);
+  if (yearlyIfMonthly <= 0 || yearly <= 0 || yearly >= yearlyIfMonthly) {
+    return { savedAmount: 0, savedPercent: 0, effectiveMonthly: Math.round(yearly / 12) };
   }
-  const savedAmount = yearlyIfMonthly - annual;
+  const savedAmount = yearlyIfMonthly - yearly;
   const savedPercent = Math.round((savedAmount / yearlyIfMonthly) * 100);
   return {
     savedAmount,
     savedPercent,
-    effectiveMonthly: Math.round(annual / 12),
+    effectiveMonthly: Math.round(yearly / 12),
   };
 }
 
 export const premiumApi = {
   // Subscriptions
-  getPlans: async (): Promise<SubscriptionPlan[]> => {
+  getPlans: async (): Promise<PremiumBillingPlan[]> => {
     const res = await http.get('/api/subscriptions/plans');
     return Array.isArray(res.data) ? res.data : [];
   },
@@ -200,43 +154,36 @@ export const premiumApi = {
   },
 
   checkout: async (payload: {
-    planCode: string;
-    billingInterval: 'monthly' | 'annual';
-    provider: 'momo' | 'bank_transfer';
+    billingInterval: BillingInterval;
+    provider: PaymentProviderType;
     idempotencyKey?: string;
   }): Promise<CheckoutResponse> => {
     const res = await http.post('/api/subscriptions/checkout', payload);
     return res.data;
   },
 
-  upgrade: async (payload: {
-    planCode: string;
-    billingInterval: 'monthly' | 'annual';
-    provider: 'momo' | 'bank_transfer';
+  switchBillingInterval: async (payload: {
+    billingInterval: BillingInterval;
+    provider?: PaymentProviderType;
     idempotencyKey?: string;
-  }): Promise<CheckoutResponse> => {
-    const res = await http.post('/api/subscriptions/upgrade', payload);
+  }): Promise<any> => {
+    const res = await http.post('/api/subscriptions/switch-interval', payload);
     return res.data;
   },
 
-  downgrade: async (planCode: string): Promise<{ message: string; effectiveDate?: string }> => {
-    const res = await http.post('/api/subscriptions/downgrade', { planCode });
-    return res.data;
-  },
-
-  cancel: async (reason?: string): Promise<UserSubscription> => {
+  cancel: async (reason?: string): Promise<any> => {
     const res = await http.post('/api/subscriptions/cancel', { reason });
     return res.data;
   },
 
-  reactivate: async (): Promise<UserSubscription> => {
+  reactivate: async (): Promise<any> => {
     const res = await http.post('/api/subscriptions/reactivate');
     return res.data;
   },
 
   renew: async (payload: {
-    billingInterval?: 'monthly' | 'annual';
-    provider: 'momo' | 'bank_transfer';
+    billingInterval?: BillingInterval;
+    provider: PaymentProviderType;
     idempotencyKey?: string;
   }): Promise<CheckoutResponse> => {
     const res = await http.post('/api/subscriptions/renew', payload);
@@ -253,84 +200,32 @@ export const premiumApi = {
     status?: string;
     provider?: string;
     page?: number;
-    limit?: number;
-  }): Promise<{ items: PaymentRecord[]; total: number; page: number; limit: number }> => {
+    pageSize?: number;
+  }): Promise<{ items: PaymentRecord[]; total: number; page: number; pageSize: number }> => {
     const res = await http.get('/api/payments/history', { params });
     return res.data;
   },
 
-  // Family
-  createFamily: async (name?: string) => {
-    const res = await http.post('/api/families', { name });
-    return res.data;
-  },
-
-  getMyFamily: async (): Promise<FamilyDetails> => {
-    const res = await http.get('/api/families/me');
-    return res.data;
-  },
-
-  inviteFamilyMember: async (email: string): Promise<FamilyInvitationRecord> => {
-    const res = await http.post('/api/families/invitations', { email });
-    return res.data;
-  },
-
-  acceptFamilyInvitation: async (token: string) => {
-    const res = await http.post('/api/families/invitations/accept', { token });
-    return res.data;
-  },
-
-  removeFamilyMember: async (userId: string) => {
-    const res = await http.delete(`/api/families/members/${encodeURIComponent(userId)}`);
-    return res.data;
-  },
-
-  leaveFamily: async () => {
-    const res = await http.post('/api/families/leave');
-    return res.data;
-  },
-
-  // Student Verification
-  submitStudentVerification: async (formData: FormData): Promise<StudentVerificationRecord> => {
-    const res = await http.post('/api/student-verifications', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    return res.data;
-  },
-
-  getMyStudentVerification: async (): Promise<{
-    latest: StudentVerificationRecord | null;
-    history: StudentVerificationRecord[];
-  }> => {
-    const res = await http.get('/api/student-verifications/me');
-    return res.data;
-  },
-
   // Admin Premium APIs
-  adminGetPlans: async (): Promise<SubscriptionPlan[]> => {
+  adminGetPlans: async (): Promise<PremiumBillingPlan[]> => {
     const res = await http.get('/api/admin/plans');
     return Array.isArray(res.data) ? res.data : [];
   },
 
-  adminUpdatePlan: async (id: string, data: Partial<{
-    name: string;
-    description: string;
-    monthlyPrice: number;
-    annualPrice: number;
-    discountPercent: number;
-    maxFamilyMembers: number;
-    isActive: boolean;
-    displayOrder: number;
-  }>): Promise<SubscriptionPlan> => {
+  adminUpdatePlan: async (
+    id: string,
+    data: Partial<{
+      name: string;
+      description: string;
+      price: number;
+      isActive: boolean;
+    }>,
+  ): Promise<PremiumBillingPlan> => {
     const res = await http.put(`/api/admin/plans/${encodeURIComponent(id)}`, {
       name: data.name,
       description: data.description,
-      monthly_price: data.monthlyPrice,
-      annual_price: data.annualPrice,
-      discount_percent: data.discountPercent,
-      max_family_members: data.maxFamilyMembers,
+      price: data.price,
       is_active: data.isActive,
-      display_order: data.displayOrder,
     });
     return res.data;
   },
@@ -362,23 +257,6 @@ export const premiumApi = {
 
   adminRefundPayment: async (id: string, amount?: number, reason?: string) => {
     const res = await http.post(`/api/admin/payments/${encodeURIComponent(id)}/refund`, { amount, reason });
-    return res.data;
-  },
-
-  adminGetStudentVerifications: async (status?: string): Promise<StudentVerificationRecord[]> => {
-    const res = await http.get('/api/admin/student-verifications', {
-      params: status && status !== 'all' ? { status } : undefined,
-    });
-    return Array.isArray(res.data) ? res.data : [];
-  },
-
-  adminApproveStudentVerification: async (id: string, notes?: string) => {
-    const res = await http.post(`/api/admin/student-verifications/${encodeURIComponent(id)}/approve`, { notes });
-    return res.data;
-  },
-
-  adminRejectStudentVerification: async (id: string, reason: string) => {
-    const res = await http.post(`/api/admin/student-verifications/${encodeURIComponent(id)}/reject`, { reason });
     return res.data;
   },
 };

@@ -11,6 +11,7 @@ import { logSecurityEvent } from '../security/security-logger';
 import { sendEmail } from '../auth/mailer';
 
 const PAYMENT_TTL_MS = {
+  vnpay: 15 * 60 * 1000, // 15 minutes
   momo: 15 * 60 * 1000, // 15 minutes
   bank_transfer: 30 * 60 * 1000, // 30 minutes
 };
@@ -21,9 +22,10 @@ function generateReferenceCode() {
   return `RES${ts}${rand}`;
 }
 
-function computePeriodEnd(startDate, billingInterval) {
+export function computePeriodEnd(startDate, billingInterval) {
   const end = new Date(startDate.getTime());
-  if (billingInterval === 'annual') {
+  const normalized = String(billingInterval || 'monthly').toLowerCase();
+  if (normalized === 'yearly' || normalized === 'annual') {
     end.setUTCFullYear(end.getUTCFullYear() + 1);
   } else {
     end.setUTCMonth(end.getUTCMonth() + 1);
@@ -225,6 +227,56 @@ export class PaymentService {
       total: countRes.rows[0]?.total || 0,
       page: p,
       pageSize: ps,
+    };
+  }
+
+  /**
+   * Handle VNPay IPN callback with HMAC-SHA512 verification, replay protection,
+   * amount/currency validation (vnp_Amount is VND * 100), and transactional activation.
+   */
+  async handleVnpayIpn(params) {
+    const provider = getPaymentProvider('vnpay');
+    const sigCheck = provider.verifyCallback(params);
+    const eventId = `vnpay:${params?.vnp_TxnRef || 'unknown'}:${params?.vnp_TransactionNo || params?.vnp_PayDate || 'none'}`;
+
+    if (!sigCheck.valid) {
+      logSecurityEvent(
+        'payment_webhook_invalid_signature',
+        { provider: 'vnpay', eventId, reason: sigCheck.reason },
+        'high',
+      );
+      throw new BadRequestException(sigCheck.reason || 'Invalid VNPay signature');
+    }
+
+    const responseCode = String(params.vnp_ResponseCode || '');
+    const transStatus = String(params.vnp_TransactionStatus || responseCode);
+    const succeeded = responseCode === '00' && transStatus === '00';
+    const mappedStatus = succeeded
+      ? 'Succeeded'
+      : responseCode === '24'
+        ? 'Cancelled'
+        : 'Failed';
+
+    const amountVnd = Number(params.vnp_Amount || 0) / 100;
+
+    const outcome = await this._processVerifiedCallback({
+      provider: 'vnpay',
+      eventId,
+      referenceCode: params.vnp_TxnRef,
+      providerTransId: String(params.vnp_TransactionNo || ''),
+      amount: amountVnd,
+      currency: params.vnp_CurrCode || 'VND',
+      status: mappedStatus,
+      failureReason: succeeded
+        ? null
+        : `VNPay responseCode=${responseCode}`,
+      rawPayload: params,
+    });
+
+    return {
+      ...outcome,
+      RspCode: outcome.duplicate ? '02' : '00',
+      Message: outcome.duplicate ? 'Order already confirmed' : 'Confirm Success',
     };
   }
 

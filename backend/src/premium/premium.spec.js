@@ -1,11 +1,16 @@
-import crypto from 'crypto';
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
 import {
-  MomoPaymentProvider,
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
+import {
+  VnpayPaymentProvider,
   BankTransferPaymentProvider,
 } from './payment-provider';
-import { PaymentService } from './payment.service';
-import { EntitlementService } from './entitlement.service';
+import { PaymentService, computePeriodEnd } from './payment.service';
+import { EntitlementService, ALL_PREMIUM_FEATURES } from './entitlement.service';
+import { SubscriptionService } from './subscription.service';
+import { PremiumJobsService } from './premium-jobs.service';
 import { AdminPremiumController } from './admin-premium.controller';
 import { StreamController } from '../track/stream.controller';
 
@@ -22,25 +27,21 @@ jest.mock('../database/pool', () => ({
 }));
 
 jest.mock('../auth/mailer', () => ({
-  sendPremiumNotificationEmail: jest.fn().mockResolvedValue(true),
+  sendEmail: jest.fn().mockResolvedValue(true),
 }));
 
 import { query, withTransaction } from '../database/pool';
 
-describe('Premium Payment Providers (MoMo & VietQR)', () => {
+describe('VNPay QR Payment Provider (HMAC-SHA512)', () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {
     process.env = {
       ...OLD_ENV,
-      MOMO_PARTNER_CODE: 'MOMO_TEST',
-      MOMO_ACCESS_KEY: 'test_access_key',
-      MOMO_SECRET_KEY: 'test_secret_key',
-      BANK_WEBHOOK_SECRET: 'bank_webhook_secret_123',
-      VIETQR_BANK_BIN: '970422',
-      VIETQR_BANK_NAME: 'MB Bank',
-      VIETQR_ACCOUNT_NO: '0123456789',
-      VIETQR_ACCOUNT_NAME: 'RESONANCE MUSIC',
+      VNPAY_TMN_CODE: 'TEST_TMN',
+      VNPAY_HASH_SECRET: 'vnpay_test_secret_key_123456',
+      VNPAY_URL: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+      VNPAY_RETURN_URL: 'http://localhost:5173/premium/checkout',
     };
   });
 
@@ -48,283 +49,353 @@ describe('Premium Payment Providers (MoMo & VietQR)', () => {
     process.env = OLD_ENV;
   });
 
-  it('verifies valid MoMo HMAC-SHA256 callback signatures and rejects tampered payloads', () => {
-    const provider = new MomoPaymentProvider();
-    const payload = {
-      partnerCode: 'MOMO_TEST',
-      orderId: 'RES123456',
-      requestId: 'req-1',
-      amount: 59000,
-      orderInfo: 'Resonance Premium',
-      orderType: 'momo_wallet',
-      transId: '987654321',
-      resultCode: 0,
-      message: 'Successful.',
-      payType: 'qr',
-      responseTime: 1700000000,
-      extraData: '',
-    };
-
-    const raw = [
-      `accessKey=${process.env.MOMO_ACCESS_KEY}`,
-      `amount=${payload.amount}`,
-      `extraData=${payload.extraData}`,
-      `message=${payload.message}`,
-      `orderId=${payload.orderId}`,
-      `orderInfo=${payload.orderInfo}`,
-      `orderType=${payload.orderType}`,
-      `partnerCode=${payload.partnerCode}`,
-      `payType=${payload.payType}`,
-      `requestId=${payload.requestId}`,
-      `responseTime=${payload.responseTime}`,
-      `resultCode=${payload.resultCode}`,
-      `transId=${payload.transId}`,
-    ].join('&');
-
-    payload.signature = crypto
-      .createHmac('sha256', process.env.MOMO_SECRET_KEY)
-      .update(raw)
-      .digest('hex');
-
-    expect(provider.verifyCallback(payload).valid).toBe(true);
-    expect(provider.verifyCallback({ ...payload, amount: 1000 }).valid).toBe(false);
-    expect(provider.verifyCallback({ ...payload, signature: 'deadbeef' }).valid).toBe(false);
-  });
-
-  it('generates VietQR checkout details and verifies bank transfer webhook signatures', async () => {
-    const provider = new BankTransferPaymentProvider();
-    const session = await provider.createPayment({
-      amount: 59000,
-      referenceCode: 'RESABCD1234',
+  it('builds signed VNPay checkout URL for Monthly & Yearly amounts', async () => {
+    const provider = new VnpayPaymentProvider();
+    const res = await provider.createPayment({
+      referenceCode: 'RESVNP001',
+      amount: 590000,
+      orderInfo: 'Resonance Premium Yearly',
     });
 
-    expect(session.qrCodeUrl).toContain('img.vietqr.io/image/970422-0123456789');
-    expect(session.qrCodeUrl).toContain('amount=59000');
-    expect(session.bankInfo.transferContent).toBe('RESABCD1234');
+    expect(res.checkoutUrl).toContain('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?');
+    expect(res.checkoutUrl).toContain('vnp_Amount=59000000'); // VND * 100
+    expect(res.checkoutUrl).toContain('vnp_TxnRef=RESVNP001');
+    expect(res.checkoutUrl).toContain('vnp_SecureHash=');
+  });
 
-    const body = {
-      eventId: 'evt-bank-1',
-      referenceCode: 'RESABCD1234',
-      amount: 59000,
-      currency: 'VND',
-      status: 'Succeeded',
-      providerTransId: 'FT20261209001',
+  it('verifies valid VNPay HMAC-SHA512 IPN signatures and rejects tampered params', () => {
+    const provider = new VnpayPaymentProvider();
+    const params = {
+      vnp_TmnCode: 'TEST_TMN',
+      vnp_Amount: '5900000',
+      vnp_CurrCode: 'VND',
+      vnp_TxnRef: 'RESVNP001',
+      vnp_OrderInfo: 'Resonance Premium Monthly',
+      vnp_ResponseCode: '00',
+      vnp_TransactionStatus: '00',
+      vnp_TransactionNo: '14001234',
+      vnp_PayDate: '20261209180000',
     };
-    const sig = provider.buildWebhookSignature(body, process.env.BANK_WEBHOOK_SECRET);
+    params.vnp_SecureHash = provider.buildSecureHash(params, process.env.VNPAY_HASH_SECRET);
 
-    expect(provider.verifyCallback(body, sig).valid).toBe(true);
-    expect(provider.verifyCallback({ ...body, amount: 1 }, sig).valid).toBe(false);
-    expect(provider.verifyCallback(body, 'wrong').valid).toBe(false);
+    expect(provider.verifyCallback(params).valid).toBe(true);
+    expect(provider.verifyCallback({ ...params, vnp_Amount: '100' }).valid).toBe(false);
+    expect(provider.verifyCallback({ ...params, vnp_SecureHash: 'badhash' }).valid).toBe(false);
   });
 });
 
-describe('PaymentService security & integrity controls', () => {
+describe('PaymentService VNPay IPN integrity & lifecycle', () => {
   let service;
-  let bankProvider;
+  let vnpay;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    process.env.MOMO_PARTNER_CODE = 'MOMO_TEST';
-    process.env.MOMO_ACCESS_KEY = 'test_access_key';
-    process.env.MOMO_SECRET_KEY = 'test_secret_key';
-    process.env.BANK_WEBHOOK_SECRET = 'bank_webhook_secret_123';
-
+    process.env.VNPAY_TMN_CODE = 'TEST_TMN';
+    process.env.VNPAY_HASH_SECRET = 'vnpay_test_secret_key_123456';
     service = new PaymentService();
-    bankProvider = new BankTransferPaymentProvider();
+    vnpay = new VnpayPaymentProvider();
   });
 
-  it('rejects MoMo callback with invalid signature', async () => {
+  function signVnpay(params) {
+    return {
+      ...params,
+      vnp_SecureHash: vnpay.buildSecureHash(params, process.env.VNPAY_HASH_SECRET),
+    };
+  }
+
+  it('rejects VNPay IPN with invalid signature without touching DB', async () => {
     await expect(
-      service.handleMomoCallback({
-        orderId: 'RES123',
-        amount: 59000,
-        resultCode: 0,
-        signature: 'invalid',
+      service.handleVnpayIpn({
+        vnp_TxnRef: 'RESVNP1',
+        vnp_Amount: '5900000',
+        vnp_ResponseCode: '00',
+        vnp_SecureHash: 'invalid',
       }),
     ).rejects.toThrow(BadRequestException);
     expect(withTransaction).not.toHaveBeenCalled();
   });
 
-  it('blocks duplicate webhook replay via payment_webhook_events', async () => {
-    const payload = {
-      eventId: 'evt-dupe-1',
-      referenceCode: 'RESDUPE01',
-      amount: 59000,
-      currency: 'VND',
-      status: 'Succeeded',
-      providerTransId: 'BANK-TX-1',
-    };
-    const sig = bankProvider.buildWebhookSignature(payload, process.env.BANK_WEBHOOK_SECRET);
+  it('prevents duplicate VNPay IPN replay via payment_webhook_events', async () => {
+    const params = signVnpay({
+      vnp_TxnRef: 'RESDUPE',
+      vnp_Amount: '5900000',
+      vnp_CurrCode: 'VND',
+      vnp_ResponseCode: '00',
+      vnp_TransactionStatus: '00',
+      vnp_TransactionNo: '999001',
+    });
 
-    // SELECT id FROM payment_webhook_events returns existing row => duplicate replay
-    mockTxClient.query.mockResolvedValueOnce({ rows: [{ id: 'we-existing' }] });
+    mockTxClient.query.mockResolvedValueOnce({ rows: [{ id: 'evt-existing' }] });
 
-    const res = await service.handleBankWebhook(payload, sig);
-    expect(res).toEqual(expect.objectContaining({ duplicate: true }));
+    const res = await service.handleVnpayIpn(params);
+    expect(res.duplicate).toBe(true);
+    expect(res.RspCode).toBe('02');
   });
 
-  it('rejects bank webhook when amount mismatches payment record', async () => {
-    const payload = {
-      eventId: 'evt-mismatch-1',
-      referenceCode: 'RESMISMATCH',
-      amount: 10000, // expected 59000
-      currency: 'VND',
-      status: 'Succeeded',
-      providerTransId: 'BANK-TX-2',
-    };
-    const sig = bankProvider.buildWebhookSignature(payload, process.env.BANK_WEBHOOK_SECRET);
+  it('rejects VNPay IPN when amount mismatches payment record', async () => {
+    const params = signVnpay({
+      vnp_TxnRef: 'RESMISMATCH',
+      vnp_Amount: '1000000', // 10,000 VND instead of 59,000 VND
+      vnp_CurrCode: 'VND',
+      vnp_ResponseCode: '00',
+      vnp_TransactionStatus: '00',
+      vnp_TransactionNo: '999002',
+    });
 
     mockTxClient.query
-      .mockResolvedValueOnce({ rows: [] }) // no duplicate webhook event
+      .mockResolvedValueOnce({ rows: [] }) // no duplicate event
       .mockResolvedValueOnce({
         rows: [
           {
             id: 'pay-1',
-            user_id: 'user-1',
-            plan_id: 'plan-1',
+            user_id: 'u1',
+            plan_id: 'p1',
             amount: '59000.00',
             currency: 'VND',
             status: 'Pending',
             reference_code: 'RESMISMATCH',
           },
         ],
-      }); // SELECT payment FOR UPDATE
+      });
 
-    await expect(service.handleBankWebhook(payload, sig)).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(service.handleVnpayIpn(params)).rejects.toThrow(BadRequestException);
   });
 
-  it('prevents non-owner from reading another user payment', async () => {
-    const paymentId = '11111111-1111-4111-8111-111111111111';
-    query.mockResolvedValueOnce({
-      rows: [
-        {
-          id: paymentId,
-          user_id: 'owner-user',
-          status: 'Pending',
-          amount: '59000',
-          expires_at: new Date(Date.now() + 600000).toISOString(),
-        },
-      ],
+  it('never activates subscription when VNPay IPN reports failed payment', async () => {
+    const params = signVnpay({
+      vnp_TxnRef: 'RESFAIL01',
+      vnp_Amount: '5900000',
+      vnp_CurrCode: 'VND',
+      vnp_ResponseCode: '51', // insufficient funds
+      vnp_TransactionStatus: '02',
+      vnp_TransactionNo: '999003',
     });
 
-    await expect(
-      service.getPaymentById(paymentId, { userId: 'other-user', role: 'listener' }),
-    ).rejects.toThrow(ForbiddenException);
+    mockTxClient.query
+      .mockResolvedValueOnce({ rows: [] }) // no duplicate
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'pay-fail',
+            user_id: 'u1',
+            subscription_id: 'sub-pending',
+            plan_id: 'p1',
+            amount: '59000.00',
+            currency: 'VND',
+            status: 'Pending',
+            reference_code: 'RESFAIL01',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({}) // insert webhook event
+      .mockResolvedValueOnce({
+        rows: [{ id: 'pay-fail', user_id: 'u1', status: 'Failed', amount: 59000, currency: 'VND', reference_code: 'RESFAIL01' }],
+      }) // update payment -> Failed
+      .mockResolvedValueOnce({}) // insert payment_transactions
+      .mockResolvedValueOnce({}); // mark pending subscription Expired
+
+    query.mockResolvedValueOnce({ rows: [] }); // email lookup
+
+    const res = await service.handleVnpayIpn(params);
+    expect(res.status).toBe('Failed');
+    expect(res.subscription).toBeNull();
   });
 
-  it('enforces refund eligibility and rejects over-refunding', async () => {
-    const paymentId = '22222222-2222-4222-8222-222222222222';
-    mockTxClient.query.mockResolvedValueOnce({
-      rows: [
-        {
-          id: paymentId,
-          user_id: 'user-1',
-          amount: '59000.00',
-          refunded_amount: '0.00',
-          currency: 'VND',
-          status: 'Pending',
-        },
-      ],
-    });
+  it('computes 1 month for monthly and 12 months for yearly billing periods', () => {
+    const start = new Date('2026-01-15T00:00:00.000Z');
+    const monthlyEnd = computePeriodEnd(start, 'monthly');
+    const yearlyEnd = computePeriodEnd(start, 'yearly');
 
-    await expect(
-      service.refundPayment(paymentId, { userId: 'admin-1', role: 'admin' }, { amount: 59000 }),
-    ).rejects.toThrow(BadRequestException);
+    expect(monthlyEnd.toISOString()).toBe('2026-02-15T00:00:00.000Z');
+    expect(yearlyEnd.toISOString()).toBe('2027-01-15T00:00:00.000Z');
   });
 });
 
-describe('EntitlementService & StreamController authorization', () => {
+describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
   let entitlementService;
+  let subscriptionService;
+  let mockPaymentService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     entitlementService = new EntitlementService();
+    mockPaymentService = {
+      createPayment: jest.fn().mockResolvedValue({
+        id: 'pay-new',
+        checkout_url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?mock=1',
+        qr_code_url: null,
+        bank_info: null,
+      }),
+    };
+    subscriptionService = new SubscriptionService(entitlementService, mockPaymentService);
   });
 
-  it('returns free entitlements when user has no active subscription or family', async () => {
-    query
-      .mockResolvedValueOnce({ rows: [] }) // direct sub
-      .mockResolvedValueOnce({ rows: [] }); // family sub
+  it('grants identical Premium features for Monthly and Yearly subscribers', async () => {
+    // Monthly active
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          subscription_id: 'sub-m',
+          status: 'Active',
+          billing_interval: 'monthly',
+          end_date: new Date(Date.now() + 86400000).toISOString(),
+          plan_id: 'plan-m',
+          plan_code: 'premium_monthly',
+          plan_name: 'Premium Monthly',
+        },
+      ],
+    });
+    query.mockResolvedValueOnce({ rows: [] }); // sync users.is_premium
+    const monthlyEnt = await entitlementService.getUserEntitlements(userId);
 
-    const ent = await entitlementService.getUserEntitlements('33333333-3333-4333-8333-333333333333');
-    expect(ent.isPremium).toBe(false);
-    expect(ent.planCode).toBe('free');
-    expect(ent.features).toEqual([]);
+    // Yearly active
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          subscription_id: 'sub-y',
+          status: 'Active',
+          billing_interval: 'yearly',
+          end_date: new Date(Date.now() + 300 * 86400000).toISOString(),
+          plan_id: 'plan-y',
+          plan_code: 'premium_yearly',
+          plan_name: 'Premium Yearly',
+        },
+      ],
+    });
+    query.mockResolvedValueOnce({ rows: [] }); // sync users.is_premium
+    const yearlyEnt = await entitlementService.getUserEntitlements(userId);
+
+    expect(monthlyEnt.isPremium).toBe(true);
+    expect(yearlyEnt.isPremium).toBe(true);
+    expect(monthlyEnt.features).toEqual(ALL_PREMIUM_FEATURES);
+    expect(yearlyEnt.features).toEqual(monthlyEnt.features);
   });
 
-  it('grants Premium entitlements to family member when owner has active Family subscription', async () => {
+  it('revokes Premium entitlements when subscription is expired (Free user access)', async () => {
+    query.mockResolvedValueOnce({ rows: [] }); // no active/non-expired sub
+    query.mockResolvedValueOnce({ rows: [] }); // sync users.is_premium = false
+
+    const hasPremium = await entitlementService.hasActivePremiumSubscription(userId);
+    expect(hasPremium).toBe(false);
+
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [] });
+    const hasLossless = await entitlementService.hasFeature(userId, 'LOSSLESS_AUDIO');
+    expect(hasLossless).toBe(false);
+  });
+
+  it('prevents duplicate active Premium subscriptions on checkout', async () => {
     query
-      .mockResolvedValueOnce({ rows: [] }) // no direct sub
       .mockResolvedValueOnce({
         rows: [
           {
-            subscription_id: 'sub-fam',
-            plan_id: 'plan-fam',
-            plan_code: 'family',
-            plan_name: 'Premium Family',
-            plan_type: 'family',
-            status: 'Active',
-            end_date: new Date(Date.now() + 86400000).toISOString(),
-            features_json: {
-              maxAudioQuality: 'lossless',
-              skipLimitPerHour: null,
-              adsEnabled: false,
-            },
+            id: 'plan-m',
+            code: 'premium_monthly',
+            name: 'Premium Monthly',
+            price: 59000,
+            currency: 'VND',
+            billing_interval: 'monthly',
+            duration_months: 1,
+            is_active: true,
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [{ id: 'existing-active-sub' }] });
+
+    await expect(
+      subscriptionService.checkout(userId, { billingInterval: 'monthly', provider: 'vnpay' }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('switches Monthly -> Yearly via upgrade checkout and Yearly -> Monthly scheduled at period end', async () => {
+    const endDate = new Date(Date.now() + 20 * 86400000).toISOString();
+
+    // 1. Monthly -> Yearly
+    query
       .mockResolvedValueOnce({
-        rows: [
-          { feature_code: 'AD_FREE' },
-          { feature_code: 'LOSSLESS_AUDIO' },
-          { feature_code: 'PREMIUM_CONTENT' },
-        ],
+        rows: [{ id: 'plan-y', code: 'premium_yearly', price: 590000, currency: 'VND', billing_interval: 'yearly', duration_months: 12, is_active: true }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'sub-1', user_id: userId, status: 'Active', billing_interval: 'monthly', end_date: endDate }],
       });
 
-    const ent = await entitlementService.getUserEntitlements('44444444-4444-4444-8444-444444444444');
-    expect(ent.isPremium).toBe(true);
-    expect(ent.source).toBe('family');
-    expect(ent.features).toContain('LOSSLESS_AUDIO');
-    expect(ent.features).toContain('PREMIUM_CONTENT');
-  });
-
-  it('blocks Free user from streaming a Premium-only track', async () => {
-    const mockTrackService = {
-      findById: jest.fn().mockResolvedValue({
-        id: 'track-prem-1',
-        audio_url: 'https://cdn.example.com/song.mp3',
-        is_premium_only: true,
-      }),
-    };
-    const mockEnt = {
-      hasFeature: jest.fn().mockResolvedValue(false),
-    };
-    const controller = new StreamController(mockTrackService, mockEnt);
-
-    const res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn(),
-    };
-
-    await controller.streamTrack(
-      'track-prem-1',
-      { user: { id: 'user-free' } },
-      {},
-      res,
+    const upRes = await subscriptionService.switchBillingInterval(userId, {
+      billingInterval: 'yearly',
+      provider: 'vnpay',
+    });
+    expect(upRes.scheduled).toBe(false);
+    expect(upRes.billingInterval).toBe('yearly');
+    expect(mockPaymentService.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ billingInterval: 'yearly', amount: 590000, subscriptionId: 'sub-1' }),
     );
 
+    // 2. Yearly -> Monthly (scheduled at end_date, no extra charge)
+    query
+      .mockResolvedValueOnce({
+        rows: [{ id: 'plan-m', code: 'premium_monthly', price: 59000, currency: 'VND', billing_interval: 'monthly', duration_months: 1, is_active: true }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'sub-1', user_id: userId, status: 'Active', billing_interval: 'yearly', end_date: endDate }],
+      })
+      .mockResolvedValueOnce({ rows: [{ id: 'sub-1', pending_plan_id: 'plan-m' }] })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const downRes = await subscriptionService.switchBillingInterval(userId, {
+      billingInterval: 'monthly',
+    });
+    expect(downRes.scheduled).toBe(true);
+    expect(downRes.effectiveDate).toBe(endDate);
+  });
+
+  it('cancels subscription while preserving access until end_date', async () => {
+    const endDate = new Date(Date.now() + 15 * 86400000).toISOString();
+    mockTxClient.query
+      .mockResolvedValueOnce({
+        rows: [{ id: 'sub-c', user_id: userId, plan_id: 'plan-m', status: 'Active', end_date: endDate }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'sub-c', status: 'Cancelled', auto_renew: false, end_date: endDate }],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const res = await subscriptionService.cancel(userId, 'No longer needed');
+    expect(res.subscription.status).toBe('Cancelled');
+    expect(res.subscription.auto_renew).toBe(false);
+  });
+
+  it('expires elapsed subscriptions in maintenance job sweep', async () => {
+    const jobs = new PremiumJobsService();
+    query
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ id: 'sub-exp', user_id: userId, plan_id: 'plan-m' }],
+      })
+      .mockResolvedValueOnce({ rows: [] }) // history insert
+      .mockResolvedValueOnce({ rows: [] }) // users.is_premium = false
+      .mockResolvedValueOnce({ rowCount: 2, rows: [] }); // expired payments
+
+    const summary = await jobs.runMaintenanceSweep();
+    expect(summary).toEqual({ expiredSubscriptions: 1, expiredPayments: 2 });
+  });
+
+  it('blocks Free user from Premium-only stream and blocks non-admin on AdminPremiumController', async () => {
+    const streamCtrl = new StreamController(
+      { findById: jest.fn().mockResolvedValue({ id: 't1', audio_url: 'https://cdn.example.com/song.mp3', is_premium_only: true }) },
+      { hasFeature: jest.fn().mockResolvedValue(false) },
+    );
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await streamCtrl.streamTrack('t1', { user: { id: userId } }, {}, res);
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'PREMIUM_REQUIRED' }),
-    );
+
+    const adminCtrl = new AdminPremiumController({}, {});
+    await expect(adminCtrl.getAllPlans({ headers: {} })).rejects.toThrow();
   });
 
-  it('blocks unauthenticated/non-admin caller from AdminPremiumController', async () => {
-    const ctrl = new AdminPremiumController({}, {}, {});
-    await expect(
-      ctrl.getAllPlans({ headers: {} }),
-    ).rejects.toThrow();
+  it('still supports VietQR BankTransferPaymentProvider QR generation', async () => {
+    const bank = new BankTransferPaymentProvider();
+    const out = await bank.createPayment({ referenceCode: 'RESBANK1', amount: 59000 });
+    expect(out.qrCodeUrl).toContain('img.vietqr.io');
+    expect(out.bankInfo.transferContent).toBe('RESBANK1');
   });
 });

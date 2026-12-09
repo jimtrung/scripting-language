@@ -7,8 +7,6 @@ const SWEEP_INTERVAL_MS = 10 * 60 * 1000; // every 10 minutes
  * Idempotent background maintenance jobs for:
  * - Subscription expiration & users.is_premium sync
  * - Pending payment expiration
- * - Family invitation expiration
- * - Student verification expiration
  */
 @Injectable()
 export class PremiumJobsService {
@@ -36,7 +34,7 @@ export class PremiumJobsService {
   }
 
   async runMaintenanceSweep() {
-    // 1. Expire elapsed Active/Cancelled subscriptions
+    // 1. Expire elapsed Active/Cancelled subscriptions & revoke is_premium
     const expiredSubs = await query(
       `UPDATE user_subscriptions
        SET status = 'Expired', auto_renew = FALSE, updated_at = now()
@@ -64,27 +62,9 @@ export class PremiumJobsService {
        RETURNING id`,
     );
 
-    // 3. Expire stale Family invitations
-    const expiredInvites = await query(
-      `UPDATE family_invitations
-       SET status = 'Expired'
-       WHERE status = 'Pending' AND expires_at <= now()
-       RETURNING id`,
-    );
-
-    // 4. Expire Student verifications past revalidation date
-    const expiredStudents = await query(
-      `UPDATE student_verifications
-       SET status = 'Expired', updated_at = now()
-       WHERE status = 'Verified' AND expires_at <= now()
-       RETURNING id`,
-    );
-
     return {
       expiredSubscriptions: expiredSubs.rowCount || 0,
       expiredPayments: expiredPayments.rowCount || 0,
-      expiredInvitations: expiredInvites.rowCount || 0,
-      expiredStudentVerifications: expiredStudents.rowCount || 0,
     };
   }
 }

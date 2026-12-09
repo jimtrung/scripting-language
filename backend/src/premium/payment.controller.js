@@ -50,6 +50,26 @@ export class PaymentController {
   }
 
   /**
+   * Public VNPay IPN callback (authenticated strictly via HMAC-SHA512 signature).
+   * Supports both GET query parameters (official VNPay IPN spec) and POST body.
+   */
+  @Get('vnpay/ipn')
+  @Bind(Query())
+  @HttpCode(HttpStatus.OK)
+  async vnpayIpnGet(queryParams) {
+    return this.paymentService.handleVnpayIpn(queryParams || {});
+  }
+
+  @Post('vnpay/ipn')
+  @Bind(Body(), Query())
+  @HttpCode(HttpStatus.OK)
+  async vnpayIpnPost(body, queryParams) {
+    const payload =
+      body && Object.keys(body).length > 0 ? body : queryParams || {};
+    return this.paymentService.handleVnpayIpn(payload);
+  }
+
+  /**
    * Public MoMo IPN callback (authenticated strictly via HMAC-SHA256 signature).
    */
   @Post('momo/callback')

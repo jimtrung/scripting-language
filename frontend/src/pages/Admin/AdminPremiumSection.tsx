@@ -2,25 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   premiumApi,
   formatVnd,
-  type SubscriptionPlan,
+  type PremiumBillingPlan,
   type PaymentRecord,
-  type StudentVerificationRecord,
 } from '../../api/premium.api';
 import styles from './AdminPage.module.css';
 
-type SubTab = 'plans' | 'subscriptions' | 'payments' | 'students';
+type SubTab = 'plans' | 'subscriptions' | 'payments';
 
 const AdminPremiumSection = () => {
   const [subTab, setSubTab] = useState<SubTab>('plans');
-  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [verifications, setVerifications] = useState<StudentVerificationRecord[]>([]);
 
   const [subSearch, setSubSearch] = useState('');
   const [payStatusFilter, setPayStatusFilter] = useState('');
   const [payProviderFilter, setPayProviderFilter] = useState('');
-  const [studentStatusFilter, setStudentStatusFilter] = useState('Pending');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -28,7 +25,7 @@ const AdminPremiumSection = () => {
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
-      const [plansData, subsData, paymentsData, studentsData] = await Promise.all([
+      const [plansData, subsData, paymentsData] = await Promise.all([
         premiumApi.adminGetPlans().catch(() => []),
         premiumApi.adminGetSubscriptions({ search: subSearch || undefined }).catch(() => []),
         premiumApi
@@ -37,53 +34,48 @@ const AdminPremiumSection = () => {
             provider: payProviderFilter || undefined,
           })
           .catch(() => []),
-        premiumApi.adminGetStudentVerifications(studentStatusFilter).catch(() => []),
       ]);
       setPlans(plansData);
       setSubscriptions(subsData);
       setPayments(paymentsData);
-      setVerifications(studentsData);
     } finally {
       setLoading(false);
     }
-  }, [subSearch, payStatusFilter, payProviderFilter, studentStatusFilter]);
+  }, [subSearch, payStatusFilter, payProviderFilter]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  const handleTogglePlanActive = async (plan: SubscriptionPlan) => {
+  const handleTogglePlanActive = async (plan: PremiumBillingPlan) => {
     setBusyId(plan.id);
     setMessage(null);
     try {
       await premiumApi.adminUpdatePlan(plan.id, { isActive: !plan.isActive });
-      setMessage(`Updated plan "${plan.name}".`);
+      setMessage(`Updated "${plan.name}".`);
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to update plan.');
+      setMessage(err?.response?.data?.message || 'Failed to update billing option.');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleEditPlanPrice = async (plan: SubscriptionPlan) => {
-    const monthlyInput = window.prompt(`Monthly price (VND) for ${plan.name}:`, String(plan.monthlyPrice));
-    if (monthlyInput === null) return;
-    const annualInput = window.prompt(`Annual price (VND) for ${plan.name}:`, String(plan.annualPrice));
-    if (annualInput === null) return;
-    const monthlyPrice = Number(monthlyInput);
-    const annualPrice = Number(annualInput);
-    if (!Number.isFinite(monthlyPrice) || !Number.isFinite(annualPrice) || monthlyPrice < 0 || annualPrice < 0) {
-      setMessage('Invalid price entered.');
+  const handleEditPlanPrice = async (plan: PremiumBillingPlan) => {
+    const input = window.prompt(`New price (VND) for ${plan.name}:`, String(plan.price));
+    if (input === null) return;
+    const price = Number(input);
+    if (!Number.isFinite(price) || price <= 0) {
+      setMessage('Price must be a positive number.');
       return;
     }
     setBusyId(plan.id);
     try {
-      await premiumApi.adminUpdatePlan(plan.id, { monthlyPrice, annualPrice });
-      setMessage(`Updated pricing for "${plan.name}".`);
+      await premiumApi.adminUpdatePlan(plan.id, { price });
+      setMessage(`Updated price for "${plan.name}" to ${formatVnd(price)}.`);
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to update plan pricing.');
+      setMessage(err?.response?.data?.message || 'Failed to update price.');
     } finally {
       setBusyId(null);
     }
@@ -119,14 +111,14 @@ const AdminPremiumSection = () => {
 
   const handleReconcile = async (payment: PaymentRecord) => {
     const notes = window.prompt(
-      `Confirm bank transfer received for ${payment.referenceCode} (${formatVnd(payment.amount)})? Optional reconciliation note:`,
-      'Verified against bank statement',
+      `Confirm payment received for ${payment.referenceCode} (${formatVnd(payment.amount)})? Optional note:`,
+      'Verified against statement',
     );
     if (notes === null) return;
     setBusyId(payment.id);
     try {
       await premiumApi.adminReconcilePayment(payment.id, notes);
-      setMessage(`Payment ${payment.referenceCode} reconciled and subscription activated.`);
+      setMessage(`Payment ${payment.referenceCode} reconciled and Premium activated.`);
       await loadAll();
     } catch (err: any) {
       setMessage(err?.response?.data?.message || 'Failed to reconcile payment.');
@@ -150,34 +142,6 @@ const AdminPremiumSection = () => {
     }
   };
 
-  const handleApproveStudent = async (id: string) => {
-    setBusyId(id);
-    try {
-      await premiumApi.adminApproveStudentVerification(id, 'Approved by admin');
-      setMessage('Student verification approved.');
-      await loadAll();
-    } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to approve verification.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleRejectStudent = async (id: string) => {
-    const reason = window.prompt('Rejection reason:', 'Document unclear or expired');
-    if (!reason) return;
-    setBusyId(id);
-    try {
-      await premiumApi.adminRejectStudentVerification(id, reason);
-      setMessage('Student verification rejected.');
-      await loadAll();
-    } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to reject verification.');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className={styles.management}>
       <header className={styles.viewHeader}>
@@ -185,10 +149,9 @@ const AdminPremiumSection = () => {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {(
             [
-              ['plans', 'Plans'],
+              ['plans', 'Premium Pricing'],
               ['subscriptions', 'Subscriptions'],
               ['payments', 'Payments'],
-              ['students', 'Student Verifications'],
             ] as [SubTab, string][]
           ).map(([key, label]) => (
             <button
@@ -210,8 +173,8 @@ const AdminPremiumSection = () => {
             padding: '10px 14px',
             borderRadius: 8,
             marginBottom: 14,
-            background: 'rgba(216, 255, 79, 0.1)',
-            border: '1px solid rgba(216, 255, 79, 0.35)',
+            background: 'var(--accent-muted)',
+            border: '1px solid var(--border-accent)',
             fontSize: 13,
           }}
         >
@@ -225,11 +188,10 @@ const AdminPremiumSection = () => {
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Monthly</th>
-              <th>Annual</th>
-              <th>Max Family</th>
+              <th>Billing Option</th>
+              <th>Interval</th>
+              <th>Duration</th>
+              <th>Price</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -237,11 +199,10 @@ const AdminPremiumSection = () => {
           <tbody>
             {plans.map((p) => (
               <tr key={p.id}>
-                <td>{p.code}</td>
                 <td>{p.name}</td>
-                <td>{formatVnd(p.monthlyPrice)}</td>
-                <td>{formatVnd(p.annualPrice)}</td>
-                <td>{p.maxFamilyMembers}</td>
+                <td>{p.billingInterval}</td>
+                <td>{p.durationMonths} {p.durationMonths === 1 ? 'month' : 'months'}</td>
+                <td>{formatVnd(p.price)}</td>
                 <td>{p.isActive ? 'Active' : 'Inactive'}</td>
                 <td style={{ display: 'flex', gap: 8 }}>
                   <button
@@ -282,9 +243,8 @@ const AdminPremiumSection = () => {
             <thead>
               <tr>
                 <th>User</th>
-                <th>Plan</th>
-                <th>Status</th>
                 <th>Billing</th>
+                <th>Status</th>
                 <th>Expires</th>
                 <th>Actions</th>
               </tr>
@@ -293,9 +253,8 @@ const AdminPremiumSection = () => {
               {subscriptions.map((s) => (
                 <tr key={s.id}>
                   <td>{s.username} ({s.email})</td>
-                  <td>{s.planName}</td>
+                  <td>Premium ({s.billingInterval === 'yearly' ? 'Yearly' : 'Monthly'})</td>
                   <td>{s.status}</td>
-                  <td>{s.billingInterval}</td>
                   <td>{s.endDate ? new Date(s.endDate).toLocaleDateString() : '—'}</td>
                   <td>
                     {s.status === 'Suspended' ? (
@@ -325,7 +284,7 @@ const AdminPremiumSection = () => {
             </tbody>
           </table>
         </>
-      ) : subTab === 'payments' ? (
+      ) : (
         <>
           <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
             <select
@@ -348,8 +307,9 @@ const AdminPremiumSection = () => {
               onChange={(e) => setPayProviderFilter(e.target.value)}
             >
               <option value="">All Providers</option>
-              <option value="momo">MoMo</option>
+              <option value="vnpay">VNPay QR</option>
               <option value="bank_transfer">VietQR</option>
+              <option value="momo">MoMo</option>
             </select>
           </div>
           <table className={styles.table}>
@@ -372,18 +332,17 @@ const AdminPremiumSection = () => {
                   <td>{formatVnd(p.amount)}</td>
                   <td>{p.status}</td>
                   <td style={{ display: 'flex', gap: 8 }}>
-                    {p.provider === 'bank_transfer' &&
-                      (p.status === 'Pending' || p.status === 'Processing') && (
-                        <button
-                          type="button"
-                          className={styles.searchBox}
-                          style={{ width: 'auto', cursor: 'pointer' }}
-                          disabled={busyId === p.id}
-                          onClick={() => handleReconcile(p)}
-                        >
-                          Reconcile
-                        </button>
-                      )}
+                    {(p.status === 'Pending' || p.status === 'Processing') && (
+                      <button
+                        type="button"
+                        className={styles.searchBox}
+                        style={{ width: 'auto', cursor: 'pointer' }}
+                        disabled={busyId === p.id}
+                        onClick={() => handleReconcile(p)}
+                      >
+                        Reconcile
+                      </button>
+                    )}
                     {p.status === 'Succeeded' && (
                       <button
                         type="button"
@@ -394,77 +353,6 @@ const AdminPremiumSection = () => {
                       >
                         Refund
                       </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      ) : (
-        <>
-          <div style={{ marginBottom: 12 }}>
-            <select
-              className={styles.searchBox}
-              style={{ width: 'auto' }}
-              value={studentStatusFilter}
-              onChange={(e) => setStudentStatusFilter(e.target.value)}
-            >
-              <option value="Pending">Pending</option>
-              <option value="Verified">Verified</option>
-              <option value="Rejected">Rejected</option>
-              <option value="all">All</option>
-            </select>
-          </div>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>School</th>
-                <th>Student ID</th>
-                <th>Status</th>
-                <th>Document</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {verifications.map((v) => (
-                <tr key={v.id}>
-                  <td>{v.username || v.userId}</td>
-                  <td>{v.schoolName}</td>
-                  <td>{v.studentIdNumber || '—'}</td>
-                  <td>{v.status}</td>
-                  <td>
-                    {v.documentUrl ? (
-                      <a href={v.documentUrl} target="_blank" rel="noopener noreferrer">
-                        View Document
-                      </a>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td style={{ display: 'flex', gap: 8 }}>
-                    {v.status === 'Pending' && (
-                      <>
-                        <button
-                          type="button"
-                          className={styles.searchBox}
-                          style={{ width: 'auto', cursor: 'pointer' }}
-                          disabled={busyId === v.id}
-                          onClick={() => handleApproveStudent(v.id)}
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.searchBox}
-                          style={{ width: 'auto', cursor: 'pointer' }}
-                          disabled={busyId === v.id}
-                          onClick={() => handleRejectStudent(v.id)}
-                        >
-                          Reject
-                        </button>
-                      </>
                     )}
                   </td>
                 </tr>

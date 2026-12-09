@@ -61,7 +61,7 @@ const Sidebar = () => {
           <li>
             <NavLink to="/premium" className={navItemClass}>
               <Icon name="Headphones" size={20} />
-              <span>Premium</span>
+              <span>{t('premium.navPremium')}</span>
               {(profile as any)?.isPremium && (
                 <span
                   style={{
@@ -82,7 +82,7 @@ const Sidebar = () => {
           <li>
             <NavLink to="/subscription" className={navItemClass}>
               <Icon name="User" size={20} />
-              <span>Subscription</span>
+              <span>{t('premium.navSubscription')}</span>
             </NavLink>
           </li>
           {profile?.role === 'admin' && (

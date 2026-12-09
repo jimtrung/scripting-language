@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icons/Icons';
 import {
   premiumApi,
   formatVnd,
-  computeAnnualSavings,
-  type SubscriptionPlan,
+  computeYearlySavings,
+  type BillingInterval,
+  type PaymentProviderType,
+  type PremiumBillingPlan,
   type PaymentRecord,
 } from '../../api/premium.api';
 import styles from './CheckoutPage.module.css';
 
-function formatCountdown(expiresAt?: string | null): string {
+function formatCountdown(expiresAt: string | null | undefined, expiredLabel: string): string {
   if (!expiresAt) return '--:--';
   const diffMs = new Date(expiresAt).getTime() - Date.now();
-  if (diffMs <= 0) return '00:00 (Expired)';
+  if (diffMs <= 0) return expiredLabel;
   const totalSec = Math.floor(diffMs / 1000);
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
@@ -28,16 +31,18 @@ function createIdempotencyKey(): string {
 }
 
 const CheckoutPage = () => {
+  const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialPlanCode = searchParams.get('plan') || 'individual';
-  const initialInterval = searchParams.get('interval') === 'annual' ? 'annual' : 'monthly';
+  const initialInterval: BillingInterval =
+    searchParams.get('interval') === 'yearly' || searchParams.get('interval') === 'annual'
+      ? 'yearly'
+      : 'monthly';
   const existingPaymentId = searchParams.get('paymentId');
-  const mode = searchParams.get('mode') || 'checkout'; // checkout | upgrade | renew
+  const mode = searchParams.get('mode') || 'checkout';
 
-  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
-  const [selectedPlanCode, setSelectedPlanCode] = useState(initialPlanCode);
-  const [billingInterval, setBillingInterval] = useState<'monthly' | 'annual'>(initialInterval);
-  const [provider, setProvider] = useState<'bank_transfer' | 'momo'>('bank_transfer');
+  const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>(initialInterval);
+  const [provider, setProvider] = useState<PaymentProviderType>('vnpay');
   const [payment, setPayment] = useState<PaymentRecord | null>(null);
   const [countdown, setCountdown] = useState('');
   const [loading, setLoading] = useState(true);
@@ -48,10 +53,9 @@ const CheckoutPage = () => {
 
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
 
-  // Regenerate idempotency key when user changes plan/interval/provider before submitting
   useEffect(() => {
     idempotencyKeyRef.current = createIdempotencyKey();
-  }, [selectedPlanCode, billingInterval, provider]);
+  }, [billingInterval, provider]);
 
   useEffect(() => {
     let active = true;
@@ -60,11 +64,7 @@ const CheckoutPage = () => {
         setLoading(true);
         const plansData = await premiumApi.getPlans();
         if (!active) return;
-        const paid = plansData.filter((p) => p.planType !== 'free');
-        setPlans(paid);
-        if (!paid.some((p) => p.code === selectedPlanCode) && paid.length > 0) {
-          setSelectedPlanCode(paid[0].code);
-        }
+        setPlans(plansData);
 
         if (existingPaymentId) {
           const existing = await premiumApi.getPayment(existingPaymentId);
@@ -72,7 +72,7 @@ const CheckoutPage = () => {
         }
       } catch (err: any) {
         if (active) {
-          setError(err?.response?.data?.message || 'Unable to load checkout information.');
+          setError(err?.response?.data?.message || t('checkout.loadError'));
         }
       } finally {
         if (active) setLoading(false);
@@ -82,22 +82,24 @@ const CheckoutPage = () => {
     return () => {
       active = false;
     };
-  }, [existingPaymentId]);
+  }, [existingPaymentId, t]);
 
-  const selectedPlan = useMemo(
-    () => plans.find((p) => p.code === selectedPlanCode) || plans[0] || null,
-    [plans, selectedPlanCode],
+  const monthlyPlan = useMemo(
+    () => plans.find((p) => p.billingInterval === 'monthly') || null,
+    [plans],
   );
-
-  const amount = useMemo(() => {
-    if (!selectedPlan) return 0;
-    return billingInterval === 'annual' ? selectedPlan.annualPrice : selectedPlan.monthlyPrice;
-  }, [selectedPlan, billingInterval]);
-
-  const savings = useMemo(
-    () => (selectedPlan ? computeAnnualSavings(selectedPlan) : { savedAmount: 0, savedPercent: 0, effectiveMonthly: 0 }),
-    [selectedPlan],
+  const yearlyPlan = useMemo(
+    () => plans.find((p) => p.billingInterval === 'yearly') || null,
+    [plans],
   );
+  const selectedPlan = billingInterval === 'yearly' ? yearlyPlan || monthlyPlan : monthlyPlan || yearlyPlan;
+
+  const savings = useMemo(() => {
+    if (!monthlyPlan || !yearlyPlan) {
+      return { savedAmount: 0, savedPercent: 0, effectiveMonthly: 0 };
+    }
+    return computeYearlySavings(monthlyPlan.price, yearlyPlan.price);
+  }, [monthlyPlan, yearlyPlan]);
 
   const refreshStatus = useCallback(async () => {
     if (!payment?.id) return;
@@ -106,22 +108,22 @@ const CheckoutPage = () => {
       const updated = await premiumApi.getPayment(payment.id);
       setPayment(updated);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to refresh payment status.');
+      setError(err?.response?.data?.message || t('checkout.refreshError'));
     } finally {
       setRefreshing(false);
     }
-  }, [payment?.id]);
+  }, [payment?.id, t]);
 
-  // Live countdown + automatic status polling while Pending / Processing
   useEffect(() => {
     if (!payment) return;
-    setCountdown(formatCountdown(payment.expiresAt));
+    const expiredLabel = t('checkout.expiredCountdown');
+    setCountdown(formatCountdown(payment.expiresAt, expiredLabel));
 
     const isPending = payment.status === 'Pending' || payment.status === 'Processing';
     if (!isPending) return;
 
     const tick = setInterval(() => {
-      setCountdown(formatCountdown(payment.expiresAt));
+      setCountdown(formatCountdown(payment.expiresAt, expiredLabel));
     }, 1000);
 
     const poll = setInterval(() => {
@@ -132,7 +134,7 @@ const CheckoutPage = () => {
       clearInterval(tick);
       clearInterval(poll);
     };
-  }, [payment, refreshStatus]);
+  }, [payment, refreshStatus, t]);
 
   const handleSubmit = async () => {
     if (!selectedPlan || submitting) return;
@@ -140,30 +142,26 @@ const CheckoutPage = () => {
     setError(null);
     try {
       const payload = {
-        planCode: selectedPlan.code,
         billingInterval,
         provider,
         idempotencyKey: idempotencyKeyRef.current,
       };
       const res =
-        mode === 'upgrade'
-          ? await premiumApi.upgrade(payload)
+        mode === 'switch'
+          ? await premiumApi.switchBillingInterval(payload)
           : mode === 'renew'
-          ? await premiumApi.renew({
-              billingInterval,
-              provider,
-              idempotencyKey: idempotencyKeyRef.current,
-            })
+          ? await premiumApi.renew(payload)
           : await premiumApi.checkout(payload);
 
-      setPayment(res.payment);
-      setSearchParams({
-        plan: selectedPlan.code,
-        interval: billingInterval,
-        paymentId: res.payment.id,
-      });
+      if (res?.payment) {
+        setPayment(res.payment);
+        setSearchParams({
+          interval: billingInterval,
+          paymentId: res.payment.id,
+        });
+      }
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Unable to create payment session.');
+      setError(err?.response?.data?.message || t('checkout.createError'));
     } finally {
       setSubmitting(false);
     }
@@ -186,10 +184,16 @@ const CheckoutPage = () => {
       ? styles.statusPending
       : styles.statusFailed;
 
+  const providerLabel = (p: string) =>
+    p === 'vnpay' ? t('checkout.vnpayTitle') : p === 'momo' ? t('checkout.momoTitle') : t('checkout.vietqrTitle');
+
+  const statusLabel = (s?: string) =>
+    s ? t(`subscription.statuses.${s}`, { defaultValue: s }) : '—';
+
   if (loading) {
     return (
       <div className={styles.page}>
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading checkout...</p>
+        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>{t('checkout.loading')}</p>
       </div>
     );
   }
@@ -198,16 +202,14 @@ const CheckoutPage = () => {
     <div className={styles.page}>
       <Link to="/premium" className={styles.backLink}>
         <Icon name="ChevronLeft" size={16} />
-        <span>Back to Premium Plans</span>
+        <span>{t('checkout.backToPremium')}</span>
       </Link>
 
       <h1 className={styles.title}>
-        {payment ? 'Complete Your Payment' : 'Premium Checkout'}
+        {payment ? t('checkout.completeTitle') : t('checkout.title')}
       </h1>
       <p className={styles.subtitle}>
-        {payment
-          ? 'Your subscription will activate automatically once our server verifies your payment.'
-          : 'Review your plan, choose a billing cycle, and select MoMo or VietQR bank transfer.'}
+        {payment ? t('checkout.completeSubtitle') : t('checkout.subtitle')}
       </p>
 
       {error && <div className={styles.errorBox}>{error}</div>}
@@ -215,102 +217,100 @@ const CheckoutPage = () => {
       {!payment ? (
         <div className={styles.grid}>
           <div className={styles.card}>
-            <h2 className={styles.cardTitle}>1. Plan & Billing Cycle</h2>
+            <h2 className={styles.cardTitle}>{t('checkout.stepTitle')}</h2>
 
             <div className={styles.fieldGroup}>
-              <span className={styles.label}>Subscription Plan</span>
+              <span className={styles.label}>{t('checkout.intervalLabel')}</span>
               <div className={styles.optionRow}>
-                {plans.map((plan) => (
+                {monthlyPlan && (
                   <button
-                    key={plan.id}
                     type="button"
-                    className={`${styles.optionBtn} ${selectedPlanCode === plan.code ? styles.optionBtnActive : ''}`}
-                    onClick={() => setSelectedPlanCode(plan.code)}
+                    className={`${styles.optionBtn} ${billingInterval === 'monthly' ? styles.optionBtnActive : ''}`}
+                    onClick={() => setBillingInterval('monthly')}
                   >
-                    <span className={styles.optionTitle}>{plan.name}</span>
+                    <span className={styles.optionTitle}>{t('checkout.monthlyOption')}</span>
                     <span className={styles.optionMeta}>
-                      {formatVnd(billingInterval === 'annual' ? plan.annualPrice : plan.monthlyPrice)}
-                      /{billingInterval === 'annual' ? 'yr' : 'mo'}
+                      {formatVnd(monthlyPlan.price)}{t('premium.perMonth')}
                     </span>
                   </button>
-                ))}
-              </div>
-            </div>
-
-            <div className={styles.fieldGroup}>
-              <span className={styles.label}>Billing Period</span>
-              <div className={styles.optionRow}>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${billingInterval === 'monthly' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setBillingInterval('monthly')}
-                >
-                  <span className={styles.optionTitle}>Monthly</span>
-                  <span className={styles.optionMeta}>
-                    {selectedPlan ? formatVnd(selectedPlan.monthlyPrice) : '—'}/month
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${billingInterval === 'annual' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setBillingInterval('annual')}
-                >
-                  <span className={styles.optionTitle}>Annual</span>
-                  <span className={styles.optionMeta}>
-                    {selectedPlan ? formatVnd(selectedPlan.annualPrice) : '—'}/year
-                    {savings.savedPercent > 0 ? ` · Save ${savings.savedPercent}%` : ''}
-                  </span>
-                </button>
+                )}
+                {yearlyPlan && (
+                  <button
+                    type="button"
+                    className={`${styles.optionBtn} ${billingInterval === 'yearly' ? styles.optionBtnActive : ''}`}
+                    onClick={() => setBillingInterval('yearly')}
+                  >
+                    <span className={styles.optionTitle}>{t('checkout.yearlyOption')}</span>
+                    <span className={styles.optionMeta}>
+                      {formatVnd(yearlyPlan.price)}{t('premium.perYear')}
+                      {savings.savedPercent > 0
+                        ? ` · ${t('premium.savePercent', { percent: savings.savedPercent })}`
+                        : ''}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
             <div className={styles.fieldGroup} style={{ marginBottom: 0 }}>
-              <span className={styles.label}>Payment Method</span>
+              <span className={styles.label}>{t('checkout.paymentMethodLabel')}</span>
               <div className={styles.optionRow}>
+                <button
+                  type="button"
+                  className={`${styles.optionBtn} ${provider === 'vnpay' ? styles.optionBtnActive : ''}`}
+                  onClick={() => setProvider('vnpay')}
+                >
+                  <span className={styles.optionTitle}>{t('checkout.vnpayTitle')}</span>
+                  <span className={styles.optionMeta}>{t('checkout.vnpayDesc')}</span>
+                </button>
                 <button
                   type="button"
                   className={`${styles.optionBtn} ${provider === 'bank_transfer' ? styles.optionBtnActive : ''}`}
                   onClick={() => setProvider('bank_transfer')}
                 >
-                  <span className={styles.optionTitle}>VietQR / Bank Transfer</span>
-                  <span className={styles.optionMeta}>Scan QR via any Vietnamese banking app</span>
+                  <span className={styles.optionTitle}>{t('checkout.vietqrTitle')}</span>
+                  <span className={styles.optionMeta}>{t('checkout.vietqrDesc')}</span>
                 </button>
                 <button
                   type="button"
                   className={`${styles.optionBtn} ${provider === 'momo' ? styles.optionBtnActive : ''}`}
                   onClick={() => setProvider('momo')}
                 >
-                  <span className={styles.optionTitle}>MoMo E-Wallet</span>
-                  <span className={styles.optionMeta}>Redirect or scan with MoMo app</span>
+                  <span className={styles.optionTitle}>{t('checkout.momoTitle')}</span>
+                  <span className={styles.optionMeta}>{t('checkout.momoDesc')}</span>
                 </button>
               </div>
             </div>
           </div>
 
           <aside className={styles.card}>
-            <h2 className={styles.cardTitle}>Order Summary</h2>
+            <h2 className={styles.cardTitle}>{t('checkout.orderSummary')}</h2>
             <div className={styles.summaryLine}>
-              <span>Plan</span>
-              <strong>{selectedPlan?.name || '—'}</strong>
+              <span>{t('checkout.subscriptionLabel')}</span>
+              <strong>{t('premium.badge')}</strong>
             </div>
             <div className={styles.summaryLine}>
-              <span>Billing Cycle</span>
-              <strong>{billingInterval === 'annual' ? 'Annual (12 months)' : 'Monthly (1 month)'}</strong>
+              <span>{t('checkout.billingIntervalLabel')}</span>
+              <strong>
+                {billingInterval === 'yearly'
+                  ? t('checkout.yearlyDuration')
+                  : t('checkout.monthlyDuration')}
+              </strong>
             </div>
             <div className={styles.summaryLine}>
-              <span>Payment Method</span>
-              <strong>{provider === 'momo' ? 'MoMo E-Wallet' : 'VietQR Bank Transfer'}</strong>
+              <span>{t('checkout.paymentMethodLabel')}</span>
+              <strong>{providerLabel(provider)}</strong>
             </div>
-            {billingInterval === 'annual' && savings.savedAmount > 0 && (
+            {billingInterval === 'yearly' && savings.savedAmount > 0 && (
               <div className={styles.summaryLine} style={{ color: 'var(--accent-primary)' }}>
-                <span>Annual Savings</span>
+                <span>{t('checkout.annualSavings')}</span>
                 <strong>-{formatVnd(savings.savedAmount)}</strong>
               </div>
             )}
 
             <div className={styles.summaryTotal}>
-              <span>Total Due</span>
-              <span>{formatVnd(amount)}</span>
+              <span>{t('checkout.totalDue')}</span>
+              <span>{selectedPlan ? formatVnd(selectedPlan.price) : '—'}</span>
             </div>
 
             <button
@@ -319,47 +319,52 @@ const CheckoutPage = () => {
               onClick={handleSubmit}
               disabled={submitting || !selectedPlan}
             >
-              {submitting ? 'Creating Payment Session...' : `Proceed to ${provider === 'momo' ? 'MoMo' : 'VietQR'} Payment`}
+              {submitting
+                ? t('checkout.creatingSession')
+                : t('checkout.proceedTo', { provider: providerLabel(provider) })}
             </button>
 
-            <div className={styles.noticeBox}>
-              Student plan requires an approved student verification before checkout.
-              All payments are verified server-side before activating entitlements.
-            </div>
+            <div className={styles.noticeBox}>{t('checkout.summaryNotice')}</div>
           </aside>
         </div>
       ) : (
         <div className={styles.card}>
           <div className={styles.statusRow}>
             <span className={`${styles.statusBadge} ${statusClass}`}>
-              {payment.status}
+              {statusLabel(payment.status)}
             </span>
             {(payment.status === 'Pending' || payment.status === 'Processing') && (
-              <span className={styles.countdown}>Expires in: {countdown}</span>
+              <span className={styles.countdown}>
+                {t('checkout.expiresIn', { time: countdown })}
+              </span>
             )}
           </div>
 
           {payment.status === 'Succeeded' ? (
             <div>
-              <h2 className={styles.cardTitle}>Payment Confirmed — Welcome to Premium!</h2>
+              <h2 className={styles.cardTitle}>{t('checkout.confirmedTitle')}</h2>
               <p className={styles.subtitle}>
-                Your payment ({payment.referenceCode}) of {formatVnd(payment.amount)} has been verified
-                and your subscription is now active.
+                {t('checkout.confirmedDesc', {
+                  ref: payment.referenceCode,
+                  amount: formatVnd(payment.amount),
+                })}
               </p>
               <div className={styles.actionRow}>
                 <Link to="/subscription" className={styles.primaryBtn} style={{ width: 'auto' }}>
-                  Go to Subscription Dashboard
+                  {t('checkout.goToDashboard')}
                 </Link>
                 <Link to="/" className={styles.secondaryBtn}>
-                  Start Listening
+                  {t('checkout.startListening')}
                 </Link>
               </div>
             </div>
           ) : payment.status === 'Failed' || payment.status === 'Expired' || payment.status === 'Cancelled' ? (
             <div>
-              <h2 className={styles.cardTitle}>Payment {payment.status}</h2>
+              <h2 className={styles.cardTitle}>
+                {t('checkout.paymentStatusTitle', { status: statusLabel(payment.status) })}
+              </h2>
               <p className={styles.subtitle}>
-                {payment.failureReason || 'This payment session is no longer active. No Premium access was granted.'}
+                {payment.failureReason || t('checkout.failedFallback')}
               </p>
               <div className={styles.actionRow}>
                 <button
@@ -368,13 +373,13 @@ const CheckoutPage = () => {
                   style={{ width: 'auto' }}
                   onClick={() => {
                     setPayment(null);
-                    setSearchParams({ plan: selectedPlanCode, interval: billingInterval });
+                    setSearchParams({ interval: billingInterval });
                   }}
                 >
-                  Start New Payment
+                  {t('checkout.startNewPayment')}
                 </button>
                 <Link to="/subscription" className={styles.secondaryBtn}>
-                  View Payment History
+                  {t('checkout.viewPaymentHistory')}
                 </Link>
               </div>
             </div>
@@ -389,23 +394,29 @@ const CheckoutPage = () => {
                   />
                 ) : (
                   <div style={{ padding: 24, color: '#222', fontSize: 12, textAlign: 'center' }}>
-                    Use the MoMo checkout button to complete payment.
+                    {payment.checkoutUrl
+                      ? t('checkout.qrGatewayHint')
+                      : payment.bankInfo?.instructions || t('checkout.awaitingConfig')}
                   </div>
                 )}
               </div>
 
               <div>
                 <h2 className={styles.cardTitle}>
-                  {payment.provider === 'momo' ? 'MoMo Payment Details' : 'VietQR Bank Transfer Instructions'}
+                  {payment.provider === 'vnpay'
+                    ? t('checkout.vnpayHeading')
+                    : payment.provider === 'momo'
+                    ? t('checkout.momoHeading')
+                    : t('checkout.vietqrHeading')}
                 </h2>
 
                 <div className={styles.detailList}>
                   <div className={styles.detailItem}>
-                    <span className={styles.detailKey}>Amount</span>
+                    <span className={styles.detailKey}>{t('checkout.amountLabel')}</span>
                     <span className={styles.detailVal}>{formatVnd(payment.amount)}</span>
                   </div>
                   <div className={styles.detailItem}>
-                    <span className={styles.detailKey}>Payment Reference</span>
+                    <span className={styles.detailKey}>{t('checkout.referenceLabel')}</span>
                     <span className={styles.detailVal}>
                       {payment.referenceCode}
                       <button
@@ -413,44 +424,44 @@ const CheckoutPage = () => {
                         className={styles.copyBtn}
                         onClick={() => handleCopy('ref', payment.referenceCode)}
                       >
-                        {copiedField === 'ref' ? 'Copied' : 'Copy'}
+                        {copiedField === 'ref' ? t('checkout.copied') : t('checkout.copy')}
                       </button>
                     </span>
                   </div>
 
-                  {payment.bankInfo && (
+                  {payment.bankInfo?.bankName && (
                     <>
                       <div className={styles.detailItem}>
-                        <span className={styles.detailKey}>Bank</span>
+                        <span className={styles.detailKey}>{t('checkout.bankLabel')}</span>
                         <span className={styles.detailVal}>{payment.bankInfo.bankName}</span>
                       </div>
                       <div className={styles.detailItem}>
-                        <span className={styles.detailKey}>Account Number</span>
+                        <span className={styles.detailKey}>{t('checkout.accountNoLabel')}</span>
                         <span className={styles.detailVal}>
                           {payment.bankInfo.accountNo}
                           <button
                             type="button"
                             className={styles.copyBtn}
-                            onClick={() => handleCopy('acct', payment.bankInfo!.accountNo)}
+                            onClick={() => handleCopy('acct', payment.bankInfo!.accountNo || '')}
                           >
-                            {copiedField === 'acct' ? 'Copied' : 'Copy'}
+                            {copiedField === 'acct' ? t('checkout.copied') : t('checkout.copy')}
                           </button>
                         </span>
                       </div>
                       <div className={styles.detailItem}>
-                        <span className={styles.detailKey}>Account Holder</span>
+                        <span className={styles.detailKey}>{t('checkout.accountHolderLabel')}</span>
                         <span className={styles.detailVal}>{payment.bankInfo.accountName}</span>
                       </div>
                       <div className={styles.detailItem}>
-                        <span className={styles.detailKey}>Transfer Content</span>
+                        <span className={styles.detailKey}>{t('checkout.transferContentLabel')}</span>
                         <span className={styles.detailVal}>
                           {payment.bankInfo.transferContent}
                           <button
                             type="button"
                             className={styles.copyBtn}
-                            onClick={() => handleCopy('content', payment.bankInfo!.transferContent)}
+                            onClick={() => handleCopy('content', payment.bankInfo!.transferContent || '')}
                           >
-                            {copiedField === 'content' ? 'Copied' : 'Copy'}
+                            {copiedField === 'content' ? t('checkout.copied') : t('checkout.copy')}
                           </button>
                         </span>
                       </div>
@@ -459,7 +470,7 @@ const CheckoutPage = () => {
                 </div>
 
                 <div className={styles.actionRow}>
-                  {payment.provider === 'momo' && payment.checkoutUrl && (
+                  {payment.checkoutUrl && (
                     <a
                       href={payment.checkoutUrl}
                       target="_blank"
@@ -467,7 +478,7 @@ const CheckoutPage = () => {
                       className={styles.primaryBtn}
                       style={{ width: 'auto', marginTop: 0 }}
                     >
-                      Open MoMo Checkout
+                      {t('checkout.continueTo', { provider: providerLabel(payment.provider) })}
                       <Icon name="ArrowUpRight" size={14} />
                     </a>
                   )}
@@ -477,24 +488,22 @@ const CheckoutPage = () => {
                     onClick={refreshStatus}
                     disabled={refreshing}
                   >
-                    {refreshing ? 'Checking...' : 'Refresh Payment Status'}
+                    {refreshing ? t('checkout.checking') : t('checkout.refreshStatus')}
                   </button>
                   <button
                     type="button"
                     className={styles.secondaryBtn}
                     onClick={() => {
                       setPayment(null);
-                      setSearchParams({ plan: selectedPlanCode, interval: billingInterval });
+                      setSearchParams({ interval: billingInterval });
                     }}
                   >
-                    Change Method
+                    {t('checkout.changeMethod')}
                   </button>
                 </div>
 
                 <div className={styles.noticeBox}>
-                  <strong>Important:</strong> Keep the exact transfer content ({payment.referenceCode}).
-                  Generating a QR code does not activate Premium until our backend verifies the received payment.
-                  This page automatically checks every 5 seconds.
+                  {t('checkout.importantNotice', { ref: payment.referenceCode })}
                 </div>
               </div>
             </div>

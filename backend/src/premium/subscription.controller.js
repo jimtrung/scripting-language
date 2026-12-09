@@ -46,20 +46,12 @@ export class SubscriptionController {
     return this.subscriptionService.checkout(userId, body || {});
   }
 
-  @Post('upgrade')
-  @Bind(Body(), Req())
-  @HttpCode(HttpStatus.CREATED)
-  async upgrade(body, req) {
-    const { userId } = requireAuth(req);
-    return this.subscriptionService.upgrade(userId, body || {});
-  }
-
-  @Post('downgrade')
+  @Post('switch-interval')
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.OK)
-  async downgrade(body, req) {
+  async switchInterval(body, req) {
     const { userId } = requireAuth(req);
-    return this.subscriptionService.downgrade(userId, body || {});
+    return this.subscriptionService.switchBillingInterval(userId, body || {});
   }
 
   @Post('cancel')
@@ -67,7 +59,7 @@ export class SubscriptionController {
   @HttpCode(HttpStatus.OK)
   async cancel(body, req) {
     const { userId } = requireAuth(req);
-    return this.subscriptionService.cancel(userId, body || {});
+    return this.subscriptionService.cancel(userId, body?.reason || '');
   }
 
   @Post('reactivate')
