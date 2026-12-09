@@ -1,6 +1,12 @@
 # Automatic Let's Encrypt HTTPS reverse proxy for odersport.click
 # Place at /etc/caddy/Caddyfile on your VPS (with HTTP_PORT=8080 in .env.production)
 
+# Allow direct global IP access over HTTP before DNS is bound
+http://180.93.43.29 {
+    encode gzip zstd
+    reverse_proxy 127.0.0.1:8080
+}
+
 www.odersport.click {
     redir https://odersport.click{uri} permanent
 }

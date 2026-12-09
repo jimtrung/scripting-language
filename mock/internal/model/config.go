@@ -113,19 +113,81 @@ type Config struct {
 	OutputDir    string
 }
 
-// LoadConfig reads runtime configuration from environment variables.
+// loadDotEnv loads key=value pairs from a .env file into the process environment
+// without overriding variables that are already set.
+func loadDotEnv(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.IndexByte(line, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:idx])
+		val := strings.TrimSpace(line[idx+1:])
+		val = strings.Trim(val, `"'`)
+		if key != "" && os.Getenv(key) == "" {
+			_ = os.Setenv(key, val)
+		}
+	}
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// LoadConfig reads runtime configuration from environment variables (and optional .env file).
+// Priority for API URL:
+//  1. MOCK_API_BASE_URL (full URL, e.g. https://odersport.click/backend)
+//  2. Composed from MOCK_API_SCHEME (default "http"), MOCK_IP_ADDRESS / IP_ADDRESS (default "localhost"),
+//     MOCK_API_PORT / API_PORT (default "3000"), and optional MOCK_API_PATH (e.g. "/backend").
 func LoadConfig() *Config {
-	apiBaseURL := os.Getenv("MOCK_API_BASE_URL")
+	loadDotEnv(".env")
+
+	apiBaseURL := strings.TrimRight(firstNonEmptyEnv("MOCK_API_BASE_URL"), "/")
 	if apiBaseURL == "" {
-		apiBaseURL = "http://localhost:3000"
+		scheme := firstNonEmptyEnv("MOCK_API_SCHEME", "API_SCHEME")
+		if scheme == "" {
+			scheme = "http"
+		}
+		host := firstNonEmptyEnv("MOCK_IP_ADDRESS", "IP_ADDRESS", "MOCK_API_HOST", "API_HOST")
+		if host == "" {
+			host = "localhost"
+		}
+		port := firstNonEmptyEnv("MOCK_API_PORT", "API_PORT")
+		if port == "" && os.Getenv("MOCK_API_PORT") == "" && os.Getenv("API_PORT") == "" && scheme == "http" {
+			port = "3000"
+		}
+		apiPath := strings.TrimSpace(firstNonEmptyEnv("MOCK_API_PATH", "API_PATH"))
+		if apiPath != "" && !strings.HasPrefix(apiPath, "/") {
+			apiPath = "/" + apiPath
+		}
+		apiPath = strings.TrimRight(apiPath, "/")
+
+		if port != "" {
+			apiBaseURL = scheme + "://" + host + ":" + port + apiPath
+		} else {
+			apiBaseURL = scheme + "://" + host + apiPath
+		}
 	}
 
-	datasetsPath := os.Getenv("MOCK_DATA_DIR")
+	datasetsPath := firstNonEmptyEnv("MOCK_DATA_DIR")
 	if datasetsPath == "" {
 		datasetsPath = "data"
 	}
 
-	outputDir := os.Getenv("MOCK_OUTPUT_DIR")
+	outputDir := firstNonEmptyEnv("MOCK_OUTPUT_DIR")
 	if outputDir == "" {
 		outputDir = "output/json"
 	}

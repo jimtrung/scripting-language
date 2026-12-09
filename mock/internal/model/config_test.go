@@ -39,3 +39,26 @@ func TestGetPresetConfig(t *testing.T) {
 	}
 }
 
+func TestLoadConfigWithIPAddress(t *testing.T) {
+	t.Setenv("MOCK_API_BASE_URL", "")
+	t.Setenv("MOCK_API_SCHEME", "")
+	t.Setenv("MOCK_IP_ADDRESS", "180.93.43.29")
+	t.Setenv("MOCK_API_PORT", "8080")
+	t.Setenv("MOCK_API_PATH", "/backend")
+
+	cfg := LoadConfig()
+	if cfg.APIBaseURL != "http://180.93.43.29:8080/backend" {
+		t.Fatalf("expected http://180.93.43.29:8080/backend, got %s", cfg.APIBaseURL)
+	}
+}
+
+func TestLoadConfigExplicitBaseURLTakesPrecedence(t *testing.T) {
+	t.Setenv("MOCK_API_BASE_URL", "https://odersport.click/backend/")
+	t.Setenv("MOCK_IP_ADDRESS", "180.93.43.29")
+
+	cfg := LoadConfig()
+	if cfg.APIBaseURL != "https://odersport.click/backend" {
+		t.Fatalf("expected https://odersport.click/backend, got %s", cfg.APIBaseURL)
+	}
+}
+
