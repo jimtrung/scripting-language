@@ -88,6 +88,7 @@ export async function sendEmail({ to, subject, html, text }) {
       html,
       text: text || String(html || '').replace(/<[^>]+>/g, ' ').trim(),
     });
+    console.info(`[Mailer] Email sent to ${to} (subject: "${subject}", messageId: ${info.messageId})`);
     return { delivered: true, messageId: info.messageId };
   } catch (err) {
     console.error('[Mailer] Failed to send email:', err.message);

@@ -608,7 +608,9 @@ export class PaymentService {
     });
 
     if (!result.duplicate && result.payment) {
-      this._notifyPaymentOutcome(result.payment).catch(() => {});
+      this._notifyPaymentOutcome(result.payment).catch((err) => {
+        console.error('[PaymentService] Failed to send payment email:', err?.message || err);
+      });
     }
 
     return result;
