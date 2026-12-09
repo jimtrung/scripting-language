@@ -12,6 +12,13 @@ const ENDPOINT =
   process.env.RUSTFS_ENDPOINT ||
   process.env.STORAGE_ENDPOINT ||
   'http://127.0.0.1:9000';
+const PUBLIC_BASE_URL = (
+  process.env.RUSTFS_PUBLIC_URL ||
+  process.env.STORAGE_PUBLIC_URL ||
+  ''
+)
+  .trim()
+  .replace(/\/+$/, '');
 const ACCESS_KEY =
   process.env.RUSTFS_ACCESS_KEY || process.env.STORAGE_ACCESS_KEY || '';
 const SECRET_KEY =
@@ -260,7 +267,9 @@ export async function uploadToRustFS(
         res.on('data', (chunk) => (responseBody += chunk));
         res.on('end', () => {
           if (res.statusCode >= 200 && res.statusCode < 300) {
-            const publicUrl = `${ENDPOINT}/${bucket}/${cleanKey}`;
+            const publicUrl = PUBLIC_BASE_URL
+              ? `${PUBLIC_BASE_URL}/${cleanKey}`
+              : `${ENDPOINT}/${bucket}/${cleanKey}`;
             resolve({
               key: cleanKey,
               url: publicUrl,
