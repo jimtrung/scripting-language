@@ -246,7 +246,11 @@ const ProfilePage = () => {
               fallbackSrc={fallbackArtwork(profile.userId || profile.id || profile.username)}
               alt={profile.name || profile.username}
               fallbackIcon="User"
-              iconSize={72}
+              iconSize={48}
+              width={112}
+              height={112}
+              sizes="112px"
+              priority
               className={styles.avatarImgWrap}
             />
           ) : (

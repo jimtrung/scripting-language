@@ -87,6 +87,9 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
               alt=""
               fallbackIcon="Music"
               iconSize={18}
+              width={44}
+              height={44}
+              sizes="44px"
             />
           </div>
         )}

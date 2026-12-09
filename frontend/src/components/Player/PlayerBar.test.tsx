@@ -45,11 +45,11 @@ afterEach(() => {
 });
 
 describe('PlayerBar - Play/Pause UI', () => {
-  it('should render empty player when no track is selected', () => {
+  it('should render nothing when no track is selected', () => {
     const store = createTestStore();
-    renderWithProviders(<PlayerBar />, store);
+    const { container } = renderWithProviders(<PlayerBar />, store);
 
-    expect(screen.getByText(/Select a song to start playing/i)).toBeTruthy();
+    expect(container.firstChild).toBeNull();
   });
 
   it('should render play button when not playing', () => {

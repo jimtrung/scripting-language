@@ -15,7 +15,7 @@ const REFRESH_TOKEN_EXPIRES_IN = '168h';
 const ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const REFRESH_TOKEN_TTL_MS = 168 * 60 * 60 * 1000; // 168 hours = 7 days
 const DEMO_AVATAR_URL =
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb';
+  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80';
 
 function hashResetToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');

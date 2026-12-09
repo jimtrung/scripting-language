@@ -17,7 +17,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { AuthService } from './auth.service';
 import { extractUserId, requireAuth } from './jwt-auth.guard';
-import { uploadToRustFS } from '../storage/rustfs';
+import { ImageOptimizationService } from '../storage/image-optimization.service';
 import { validateImageUpload } from '../security/file-validation';
 
 const ACCESS_TOKEN_MAX_AGE = 2 * 60 * 60 * 1000; // 2 hours
@@ -53,10 +53,12 @@ function clearAuthCookies(res) {
 }
 
 @Controller('auth')
-@Dependencies(AuthService)
+@Dependencies(AuthService, ImageOptimizationService)
 export class AuthController {
-  constructor(authService) {
+  constructor(authService, imageOptimizationService) {
     this.authService = authService;
+    this.imageOptimizationService =
+      imageOptimizationService || new ImageOptimizationService();
   }
 
   /**
@@ -303,20 +305,31 @@ export class AuthController {
     if (req && req.files && Array.isArray(req.files)) {
       const avatarFile = req.files.find((f) => f.fieldname === 'avatar');
       if (avatarFile) {
-        const { ext: fileExt, contentType } = validateImageUpload(
-          avatarFile,
-          'avatar',
-        );
+        const { ext: fileExt } = validateImageUpload(avatarFile, 'avatar');
         if (avatarFile.buffer) {
-          const avatarKey = `images/avatars/${userId}${fileExt}`;
+          let previousAvatarUrl = null;
           try {
-            const res = await uploadToRustFS(
-              avatarFile.buffer,
-              avatarKey,
-              contentType,
-            );
-            avatar = res.url;
+            const current = await this.authService.getProfile(userId);
+            previousAvatarUrl = current?.avatar_url || null;
+          } catch (_) {}
+
+          try {
+            const optimized =
+              await this.imageOptimizationService.processAndUpload(
+                avatarFile.buffer,
+                {
+                  category: 'user-avatar',
+                  entityId: userId,
+                },
+              );
+            avatar = optimized.primaryUrl;
+            if (previousAvatarUrl && previousAvatarUrl !== avatar) {
+              this.imageOptimizationService
+                .deleteVariantsByUrl(previousAvatarUrl)
+                .catch(() => {});
+            }
           } catch (err) {
+            if (err?.status === 400) throw err;
             console.warn('[RustFS] Avatar upload fallback:', err.message);
             avatar = `/avatars/${userId}${fileExt}`;
           }

@@ -15,6 +15,7 @@
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
     "db:create": "node scripts/create-db.js",
     "artists:avatars": "node scripts/backfill-artist-avatars.js",
+    "images:migrate": "node scripts/migrate-images.js",
     "migrate:up": "node-pg-migrate --envPath .env up 1",
     "migrate:down": "node-pg-migrate --envPath .env down 1",
     "migrate:redo": "node-pg-migrate --envPath .env redo",
@@ -35,7 +36,8 @@
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.0",
-    "rxjs": "^7.2.0"
+    "rxjs": "^7.2.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@babel/core": "8.0.1",

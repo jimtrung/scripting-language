@@ -8,7 +8,10 @@
  * gets a distinct, stable image.
  */
 
-import { getStorageBaseUrl, uploadToRustFS } from '../storage/rustfs.js';
+import { getStorageBaseUrl } from '../storage/rustfs.js';
+import { ImageOptimizationService } from '../storage/image-optimization.service.js';
+
+const artistImageOptimizer = new ImageOptimizationService();
 
 const DEEZER_SEARCH_URL = 'https://api.deezer.com/search/artist';
 const LOOKUP_TIMEOUT_MS = 3000;
@@ -180,8 +183,10 @@ export async function uploadArtistAvatar(artistId, sourceUrl) {
   }
 
   const buffer = Buffer.from(await response.arrayBuffer());
-  const key = `images/avatars/${artistId}${extensionForContentType(contentType)}`;
-  const result = await uploadToRustFS(buffer, key, contentType);
+  const result = await artistImageOptimizer.processAndUpload(buffer, {
+    category: 'artist-avatar',
+    entityId: artistId,
+  });
 
-  return result.url;
+  return result.primaryUrl;
 }

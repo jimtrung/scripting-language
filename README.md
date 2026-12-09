@@ -436,6 +436,7 @@ npm run preview
 | **Root (`Makefile`)** | `make help` | Xem danh sách lệnh migration |
 | **Root (`Makefile`)** | `make db-create` / `make up-all` / `make down` / `make status` | Tạo DB, chạy toàn bộ migration, rollback 1 bước, xem trạng thái |
 | **Backend** | `npm run artists:avatars` | Tải và backfill ảnh đại diện cho nghệ sĩ từ Deezer/Unsplash lên RustFS (`--force`, `--limit=N`) |
+| **Backend** | `npm run images:migrate` | Chuyển đổi ảnh cũ sang các biến thể WebP tối ưu hóa (`--dry-run`, `--entity=...`, `--limit=N`); xem [`docs/IMAGE_OPTIMIZATION.md`](docs/IMAGE_OPTIMIZATION.md) & [`docs/IMAGE_MIGRATION.md`](docs/IMAGE_MIGRATION.md) |
 | **Backend** | `npm run format` | Định dạng mã nguồn bằng Prettier |
 | **Frontend** | `npm run lint` / `npm run type-check` | Kiểm tra ESLint và kiểu TypeScript |
 | **Mock** | `go run . export -dataset <name>` | Xuất dataset cục bộ ra tệp JSON |

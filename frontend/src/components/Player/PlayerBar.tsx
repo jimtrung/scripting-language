@@ -160,14 +160,7 @@ const PlayerBar = () => {
   };
 
   if (!currentTrack) {
-    return (
-      <div className={styles.playerBar}>
-        <div className={styles.emptyPlayer}>
-          <Icon name="Headphones" size={20} />
-          <span>Select a song to start playing</span>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   const duration = currentTrack.duration || 0;
@@ -189,6 +182,10 @@ const PlayerBar = () => {
               alt=""
               fallbackIcon="Music"
               iconSize={22}
+              width={44}
+              height={44}
+              sizes="44px"
+              priority
             />
           ) : (
             <Icon name="Music" size={22} />

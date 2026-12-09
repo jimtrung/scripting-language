@@ -266,18 +266,6 @@
   background-color: var(--bg-hover);
 }
 
-/* Empty state — an invitation, not a dead strip */
-.emptyPlayer {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  height: 100%;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
 /* Condensed desktop */
 @media (max-width: 1180px) {
   .playerBar {

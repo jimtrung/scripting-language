@@ -10,10 +10,15 @@ import {
   isTokenExpired,
 } from '../utils/cookie';
 
+// Shared in-memory session cache so navigating to /profile/me renders instantly
+// instead of waiting for redundant /auth/profile + /auth/me round-trips.
+let cachedUser: any = null;
+let cachedProfile: Profile | null = null;
+
 export const useAuth = () => {
-  const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<any>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(!cachedProfile);
+  const [user, setUser] = useState<any>(cachedUser);
+  const [profile, setProfile] = useState<Profile | null>(cachedProfile);
 
   const signup = async (username: string, email: string, password: string) => {
     const res = await authApi.signup({ username, email, password });
@@ -50,6 +55,8 @@ export const useAuth = () => {
       deleteCookie('refresh_token');
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
+      cachedUser = null;
+      cachedProfile = null;
       setUser(null);
       setProfile(null);
     }
@@ -73,6 +80,7 @@ export const useAuth = () => {
     const profileData = await authApi.profile();
     const normalized = resolveProfileAvatar(profileData, bustCache);
     if (normalized) {
+      cachedProfile = normalized;
       setProfile(normalized);
       return normalized;
     }
@@ -83,6 +91,7 @@ export const useAuth = () => {
     const profileData = await authApi.updateProfile({ name, avatar });
     const normalized = resolveProfileAvatar(profileData, true);
     if (normalized) {
+      cachedProfile = normalized;
       setProfile(normalized);
     }
     return normalized;
@@ -90,6 +99,7 @@ export const useAuth = () => {
 
   const getMe = async () => {
     const userData = await authApi.me();
+    cachedUser = userData;
     setUser(userData);
   };
 

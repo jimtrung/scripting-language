@@ -88,9 +88,11 @@ const Layout = () => {
       </main>
 
       {/* Player Bar */}
-      <footer className={styles.playerArea}>
-        <PlayerBar />
-      </footer>
+      {currentTrack && (
+        <footer className={styles.playerArea}>
+          <PlayerBar />
+        </footer>
+      )}
 
       {/* Mobile navigation — replaces the sidebar below 900px */}
       <div className={styles.mobileNavArea}>

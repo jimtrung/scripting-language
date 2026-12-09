@@ -86,6 +86,9 @@ const HomePage = () => {
         alt={artist.name}
         fallbackIcon="User"
         iconSize={20}
+        width={48}
+        height={48}
+        sizes="48px"
       />
     );
   };
@@ -138,6 +141,10 @@ const HomePage = () => {
                   alt=""
                   fallbackIcon="User"
                   iconSize={18}
+                  width={36}
+                  height={36}
+                  sizes="36px"
+                  priority
                 />
               ) : (
                 <Icon name="User" size={20} />
@@ -169,6 +176,10 @@ const HomePage = () => {
                   alt=""
                   fallbackIcon="Playlist"
                   iconSize={56}
+                  width={600}
+                  height={600}
+                  sizes="(max-width: 900px) 100vw, 600px"
+                  priority
                 />
               </div>
               <div className={styles.featuredScrim} aria-hidden="true" />
@@ -236,6 +247,9 @@ const HomePage = () => {
                       alt=""
                       fallbackIcon="Music"
                       iconSize={16}
+                      width={48}
+                      height={48}
+                      sizes="48px"
                     />
                   </span>
                   <span className={styles.rotationInfo}>
@@ -312,6 +326,9 @@ const HomePage = () => {
                     alt=""
                     fallbackIcon="Playlist"
                     iconSize={18}
+                    width={64}
+                    height={64}
+                    sizes="64px"
                   />
                 </div>
                 <div className={styles.quickInfo}>

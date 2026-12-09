@@ -17,6 +17,7 @@ import {
 import crypto from 'crypto';
 import { TrackService } from './track.service';
 import { uploadToRustFS } from '../storage/rustfs';
+import { ImageOptimizationService } from '../storage/image-optimization.service';
 import { requireAuth } from '../auth/jwt-auth.guard';
 import { query, isUuid } from '../database/pool';
 import {
@@ -54,10 +55,12 @@ async function assertArtistOwnerOrAdmin(artistId, actor) {
 }
 
 @Controller('track')
-@Dependencies(TrackService)
+@Dependencies(TrackService, ImageOptimizationService)
 export class TrackController {
-  constructor(trackService) {
+  constructor(trackService, imageOptimizationService) {
     this.trackService = trackService;
+    this.imageOptimizationService =
+      imageOptimizationService || new ImageOptimizationService();
   }
 
   /**
@@ -108,20 +111,20 @@ export class TrackController {
       }
 
       if (coverFile) {
-        const { ext: fileExt, contentType } = validateImageUpload(
-          coverFile,
-          'cover',
-        );
+        const { ext: fileExt } = validateImageUpload(coverFile, 'cover');
         if (coverFile.buffer) {
-          const coverKey = `images/covers/${trackId}${fileExt}`;
           try {
-            const res = await uploadToRustFS(
-              coverFile.buffer,
-              coverKey,
-              contentType,
-            );
-            data.cover_url = res.url;
+            const optimized =
+              await this.imageOptimizationService.processAndUpload(
+                coverFile.buffer,
+                {
+                  category: 'track-cover',
+                  entityId: trackId,
+                },
+              );
+            data.cover_url = optimized.primaryUrl;
           } catch (err) {
+            if (err?.status === 400) throw err;
             console.warn('[RustFS] Cover upload fallback:', err.message);
             if (!data.cover_url) {
               data.cover_url = `/covers/${trackId}${fileExt}`;
@@ -172,7 +175,17 @@ export class TrackController {
   async remove(id, req) {
     const actor = requireAuth(req);
     await assertTrackOwnerOrAdmin(id, actor);
+    let existingCoverUrl = null;
+    try {
+      const existing = await this.trackService.findById(id);
+      existingCoverUrl = existing?.cover_url || null;
+    } catch (_) {}
     await this.trackService.delete(id);
+    if (existingCoverUrl) {
+      this.imageOptimizationService
+        .deleteVariantsByUrl(existingCoverUrl)
+        .catch(() => {});
+    }
     return { message: 'deleted' };
   }
 }

@@ -2,7 +2,7 @@
 .appLayout {
   display: grid;
   grid-template-columns: var(--sidebar-width) 1fr;
-  grid-template-rows: minmax(0, 1fr) var(--player-height) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   height: 100vh;
   height: 100dvh;
   width: 100%;
@@ -51,6 +51,7 @@
 .playerArea {
   grid-column: 1 / -1;
   grid-row: 2;
+  height: var(--player-height);
   z-index: var(--z-player);
   border-top: 1px solid var(--border-subtle);
   background-color: var(--bg-secondary);
@@ -74,7 +75,7 @@
 @media (max-width: 900px) {
   .appLayout {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr) var(--player-height) auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
     --player-height: 76px;
   }
 

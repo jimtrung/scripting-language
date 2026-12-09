@@ -49,6 +49,9 @@ const PlaylistCard = ({ playlist }: PlaylistCardProps) => {
               alt=""
               fallbackIcon="Playlist"
               iconSize={40}
+              width={180}
+              height={180}
+              sizes="(max-width: 640px) 50vw, 180px"
             />
           </span>
         </Link>

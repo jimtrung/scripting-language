@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../../store/store';
 import { setQueue, setIsPlaying, toggleShuffle } from '../../store/playerSlice';
 import { getCoverUrl } from '../../utils/urlUtil';
+import { getImageVariantUrl } from '../../utils/imageVariants';
 import { Icon } from '../../components/Icons/Icons';
 import TrackRow from '../../components/Shared/TrackRow';
 import type { Track, Playlist } from '../../types';
@@ -100,9 +101,10 @@ const PlaylistPage = () => {
   const tracks: Track[] = (playlist as any)?.tracksData || [];
 
   // Use playlist cover from database (which is first track's cover), or calculate from first track
-  const coverUrl = playlist.cover && playlist.cover.startsWith('http') 
+  const rawCoverUrl = playlist.cover && playlist.cover.startsWith('http') 
     ? playlist.cover 
     : (playlist.cover ? getCoverUrl(playlist.cover) : (tracks.length > 0 ? getCoverUrl(tracks[0]?.coverUrl) : undefined));
+  const coverUrl = getImageVariantUrl(rawCoverUrl, 300);
   
   const coverStyle = coverUrl 
     ? { backgroundImage: `url(${coverUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
