@@ -1,22 +1,14 @@
+import { STORAGE_BASE_URL } from '../constants/env';
+
 /**
  * Utility functions for constructing full URLs from relative paths
  */
-
-const getStorageBaseUrl = (): string => {
-  const ipAddress = import.meta.env.VITE_IP_ADDRESS || '127.0.0.1';
-  const minioPort = import.meta.env.VITE_MINIO_PORT || '9000';
-  const bucket = import.meta.env.VITE_MINIO_BUCKET || 'musicstream';
-  return `http://${ipAddress}:${minioPort}/${bucket}`;
-};
 
 const normalizeRelativePath = (value: string): string =>
   value.startsWith('/') ? value : `/${value}`;
 
 /**
- * Convert a relative audio URL to a full URL
- * @example
- * getAudioUrl('/audio/tracks/01110c3c-33b2-4f4b-8ec2-43c7e261c599.mp3')
- * // Returns: http://127.0.0.1:9000/musicstream/audio/tracks/01110c3c-33b2-4f4b-8ec2-43c7e261c599.mp3
+ * Convert a relative audio URL to a full URL (supports HTTPS / reverse-proxy via VITE_STORAGE_PUBLIC_URL).
  */
 export const getAudioUrl = (audioUrl?: string): string | undefined => {
   if (!audioUrl) return undefined;
@@ -25,14 +17,11 @@ export const getAudioUrl = (audioUrl?: string): string | undefined => {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     return trimmed;
   }
-  return `${getStorageBaseUrl()}${normalizeRelativePath(trimmed)}`;
+  return `${STORAGE_BASE_URL}${normalizeRelativePath(trimmed)}`;
 };
 
 /**
- * Convert a relative cover URL to a full URL
- * @example
- * getCoverUrl('/images/covers/0d711029-b882-472c-930b-773ef3f1227d.jpg')
- * // Returns: http://127.0.0.1:9000/musicstream/images/covers/0d711029-b882-472c-930b-773ef3f1227d.jpg
+ * Convert a relative cover URL to a full URL (supports HTTPS / reverse-proxy via VITE_STORAGE_PUBLIC_URL).
  */
 export const getCoverUrl = (coverUrl?: string): string | undefined => {
   if (!coverUrl) return undefined;
@@ -41,7 +30,7 @@ export const getCoverUrl = (coverUrl?: string): string | undefined => {
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     return trimmed;
   }
-  return `${getStorageBaseUrl()}${normalizeRelativePath(trimmed)}`;
+  return `${STORAGE_BASE_URL}${normalizeRelativePath(trimmed)}`;
 };
 
 export const DEFAULT_PLAYLIST_COVER =

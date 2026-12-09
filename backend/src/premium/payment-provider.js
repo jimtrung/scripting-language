@@ -299,7 +299,7 @@ export class VnpayPaymentProvider extends PaymentProvider {
       hashSecret: (process.env.VNPAY_HASH_SECRET || '').trim(),
       vnpUrl:
         process.env.VNPAY_URL ||
-        'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+        'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
       returnUrl:
         process.env.VNPAY_RETURN_URL ||
         `${process.env.FRONTEND_URL || 'http://localhost:5173'}/premium/checkout`,
@@ -325,6 +325,10 @@ export class VnpayPaymentProvider extends PaymentProvider {
     if (cfg.tmnCode && cfg.hashSecret) {
       const now = new Date();
       const expire = new Date(now.getTime() + 15 * 60 * 1000);
+      const ipv4 =
+        typeof clientIp === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(clientIp.trim())
+          ? clientIp.trim()
+          : '127.0.0.1';
       const vnpParams = {
         vnp_Version: '2.1.0',
         vnp_Command: 'pay',
@@ -336,7 +340,7 @@ export class VnpayPaymentProvider extends PaymentProvider {
         vnp_OrderType: 'other',
         vnp_Amount: intAmount * 100, // VNPay uses VND * 100
         vnp_ReturnUrl: cfg.returnUrl,
-        vnp_IpAddr: clientIp,
+        vnp_IpAddr: ipv4,
         vnp_CreateDate: formatVnpDate(now),
         vnp_ExpireDate: formatVnpDate(expire),
       };

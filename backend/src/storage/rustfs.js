@@ -3,7 +3,7 @@ import http from 'http';
 import https from 'https';
 
 /**
- * RustFS / MinIO S3-compatible Object Storage Client for NestJS backend.
+ * RustFS S3-compatible Object Storage Client for NestJS backend.
  * Implements AWS Signature Version 4 (SigV4) for zero-dependency S3 operations
  * (PUT with Cache-Control, DELETE, HEAD, and health check).
  */
@@ -85,16 +85,21 @@ function signS3Request({ method, bucket, cleanKey, payloadHash, url }) {
 export async function isRustFSAvailable() {
   return new Promise((resolve) => {
     try {
-      const url = new URL(`${ENDPOINT}/minio/health/live`);
+      const url = new URL(`${ENDPOINT}/${DEFAULT_BUCKET}`);
       const transport = getTransport(url);
-      const req = transport.get(url, { timeout: 3000 }, (res) => {
-        resolve(res.statusCode >= 200 && res.statusCode < 400);
-      });
+      const req = transport.request(
+        url,
+        { method: 'HEAD', timeout: 3000 },
+        (res) => {
+          resolve(res.statusCode >= 200 && res.statusCode < 500);
+        },
+      );
       req.on('error', () => resolve(false));
       req.on('timeout', () => {
         req.destroy();
         resolve(false);
       });
+      req.end();
     } catch {
       resolve(false);
     }

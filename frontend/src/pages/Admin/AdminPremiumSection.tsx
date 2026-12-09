@@ -308,8 +308,6 @@ const AdminPremiumSection = () => {
             >
               <option value="">All Providers</option>
               <option value="vnpay">VNPay QR</option>
-              <option value="bank_transfer">VietQR</option>
-              <option value="momo">MoMo</option>
             </select>
           </div>
           <table className={styles.table}>

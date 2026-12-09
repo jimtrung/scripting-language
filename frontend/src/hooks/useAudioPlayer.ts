@@ -63,7 +63,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     const audio = audioRef.current;
     if (!audio) return;
 
-    // Do NOT force crossOrigin = 'anonymous' — RustFS/MinIO buckets without
+    // Do NOT force crossOrigin = 'anonymous' — RustFS buckets without
     // Access-Control-Allow-Origin headers will block <audio> playback otherwise.
     audio.removeAttribute('crossorigin');
 

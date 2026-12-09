@@ -43,7 +43,7 @@ export class PaymentService {
     subscriptionId = null,
     planId = null,
     billingInterval = 'monthly',
-    provider = 'bank_transfer',
+    provider = 'vnpay',
     amount,
     currency = 'VND',
     description = 'Resonance Premium Subscription',
@@ -52,8 +52,8 @@ export class PaymentService {
     if (!isUuid(userId)) {
       throw new BadRequestException('Valid userId is required');
     }
-    if (!['momo', 'bank_transfer'].includes(provider)) {
-      throw new BadRequestException('Payment provider must be "momo" or "bank_transfer"');
+    if (provider !== 'vnpay') {
+      throw new BadRequestException('Only "vnpay" payment provider is currently supported');
     }
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {

@@ -1,5 +1,5 @@
 /**
- * Responsive image variant helpers for optimized WebP assets stored in RustFS/MinIO.
+ * Responsive image variant helpers for optimized WebP assets stored in RustFS.
  *
  * Optimized URLs follow the predictable structure:
  *   .../images/{users|artists}/{id}/avatar/{version}/{64|128|256}.webp

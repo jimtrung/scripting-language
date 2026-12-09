@@ -34,14 +34,21 @@ async function bootstrap() {
     instrument: ObserveInstrument,
   });
 
-  // Hide Express framework fingerprint
+  // Hide Express framework fingerprint & trust reverse proxy (Nginx/Caddy/Cloudflare)
   const httpAdapter = app.getHttpAdapter();
   if (httpAdapter && typeof httpAdapter.getInstance === 'function') {
     const expressApp = httpAdapter.getInstance();
     if (expressApp && typeof expressApp.disable === 'function') {
       expressApp.disable('x-powered-by');
     }
+    if (expressApp && typeof expressApp.set === 'function') {
+      const trustProxy = process.env.TRUST_PROXY ?? '1';
+      expressApp.set('trust proxy', trustProxy === 'true' ? true : Number(trustProxy) || 1);
+    }
   }
+
+  // Graceful shutdown for SIGTERM/SIGINT on VPS/Docker restarts
+  app.enableShutdownHooks();
 
   // Centralized exception handling (prevents stack trace / internal error leaks)
   app.useGlobalFilters(new AllExceptionsFilter());
@@ -162,8 +169,9 @@ async function bootstrap() {
     }
   });
 
-  const port = process.env.PORT ?? 3000;
-  await app.listen(port);
-  console.log(`Backend server is running on port ${port}`);
+  const port = Number(process.env.PORT ?? 3000);
+  const host = process.env.HOST || '0.0.0.0';
+  await app.listen(port, host);
+  console.log(`Backend server is running on http://${host}:${port}`);
 }
 bootstrap();

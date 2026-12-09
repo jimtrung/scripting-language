@@ -191,6 +191,15 @@ export const premiumApi = {
   },
 
   // Payments
+  verifyVnpayReturn: async (params: Record<string, string>): Promise<{
+    duplicate?: boolean;
+    status?: string;
+    payment?: PaymentRecord;
+  }> => {
+    const res = await http.post('/api/payments/vnpay/ipn', params);
+    return res.data;
+  },
+
   getPayment: async (id: string): Promise<PaymentRecord> => {
     const res = await http.get(`/api/payments/${encodeURIComponent(id)}`);
     return res.data;

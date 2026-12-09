@@ -38,11 +38,13 @@ const CheckoutPage = () => {
       ? 'yearly'
       : 'monthly';
   const existingPaymentId = searchParams.get('paymentId');
+  const vnpTxnRef = searchParams.get('vnp_TxnRef');
+  const vnpSecureHash = searchParams.get('vnp_SecureHash');
   const mode = searchParams.get('mode') || 'checkout';
 
   const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>(initialInterval);
-  const [provider, setProvider] = useState<PaymentProviderType>('vnpay');
+  const provider: PaymentProviderType = 'vnpay';
   const [payment, setPayment] = useState<PaymentRecord | null>(null);
   const [countdown, setCountdown] = useState('');
   const [loading, setLoading] = useState(true);
@@ -66,7 +68,22 @@ const CheckoutPage = () => {
         if (!active) return;
         setPlans(plansData);
 
-        if (existingPaymentId) {
+        if (vnpTxnRef && vnpSecureHash) {
+          const vnpParams: Record<string, string> = {};
+          searchParams.forEach((value, key) => {
+            if (key.startsWith('vnp_')) {
+              vnpParams[key] = value;
+            }
+          });
+          const verified = await premiumApi.verifyVnpayReturn(vnpParams);
+          if (active && verified?.payment) {
+            setPayment(verified.payment);
+            setSearchParams({
+              interval: verified.payment.billingInterval === 'yearly' ? 'yearly' : 'monthly',
+              paymentId: verified.payment.id,
+            });
+          }
+        } else if (existingPaymentId) {
           const existing = await premiumApi.getPayment(existingPaymentId);
           if (active) setPayment(existing);
         }
@@ -82,7 +99,7 @@ const CheckoutPage = () => {
     return () => {
       active = false;
     };
-  }, [existingPaymentId, t]);
+  }, [existingPaymentId, vnpTxnRef, vnpSecureHash, t]);
 
   const monthlyPlan = useMemo(
     () => plans.find((p) => p.billingInterval === 'monthly') || null,
@@ -257,27 +274,10 @@ const CheckoutPage = () => {
               <div className={styles.optionRow}>
                 <button
                   type="button"
-                  className={`${styles.optionBtn} ${provider === 'vnpay' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setProvider('vnpay')}
+                  className={`${styles.optionBtn} ${styles.optionBtnActive}`}
                 >
                   <span className={styles.optionTitle}>{t('checkout.vnpayTitle')}</span>
                   <span className={styles.optionMeta}>{t('checkout.vnpayDesc')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${provider === 'bank_transfer' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setProvider('bank_transfer')}
-                >
-                  <span className={styles.optionTitle}>{t('checkout.vietqrTitle')}</span>
-                  <span className={styles.optionMeta}>{t('checkout.vietqrDesc')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${provider === 'momo' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setProvider('momo')}
-                >
-                  <span className={styles.optionTitle}>{t('checkout.momoTitle')}</span>
-                  <span className={styles.optionMeta}>{t('checkout.momoDesc')}</span>
                 </button>
               </div>
             </div>

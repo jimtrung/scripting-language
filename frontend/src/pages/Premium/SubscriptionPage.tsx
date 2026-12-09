@@ -414,8 +414,6 @@ const SubscriptionPage = () => {
             >
               <option value="">{t('subscription.allProviders')}</option>
               <option value="vnpay">{t('checkout.vnpayTitle')}</option>
-              <option value="bank_transfer">{t('checkout.vietqrTitle')}</option>
-              <option value="momo">{t('checkout.momoTitle')}</option>
             </select>
 
             <select
