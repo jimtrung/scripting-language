@@ -1,0 +1,411 @@
+{
+  "metadata": {
+    "version": "1.0",
+    "generatedAt": "2026-11-06T03:12:25Z",
+    "datasetName": "minimal",
+    "totalUsers": 10,
+    "totalArtists": 3,
+    "totalTracks": 10,
+    "totalPlaylists": 2
+  },
+  "users": [
+    {
+      "id": "66fc7f08-efea-4fb5-b884-e477021933a1",
+      "username": "tobi",
+      "email": "tobi@example.com",
+      "password": "$2a$10$QWnJ0c1/.28lIWOUMgsrju1VTlFu3Qamw.2IFEy16LeN/wVMwBsPS",
+      "plainPassword": "Administrative",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": true,
+      "createdAt": "2026-11-06T03:12:17Z",
+      "updatedAt": "2026-11-06T03:12:17Z"
+    },
+    {
+      "id": "8ebb480c-1d14-4f3b-ad6c-a86c4da1de2a",
+      "username": "dorthy",
+      "email": "dorthy@example.com",
+      "password": "$2a$10$d5rRtWXpQYo5sxmY1w1E0eeBJbd3quJM5MD1NDN2qqWUt1JFo5Ldu",
+      "plainPassword": "ACCESS",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:17Z",
+      "updatedAt": "2026-11-06T03:12:17Z"
+    },
+    {
+      "id": "71bf6b3c-aa1a-4e26-bd40-8db1a4c27051",
+      "username": "patsy",
+      "email": "patsy@example.com",
+      "password": "$2a$10$5mffmV9sS/bwojRIvGOB/.3wuR5qBgL2aVg0vvL1V67N2zsDTTc0O",
+      "plainPassword": "ADMINISTRATOR",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:17Z",
+      "updatedAt": "2026-11-06T03:12:17Z"
+    },
+    {
+      "id": "e9022c59-e019-4642-b6bc-940b234b99ef",
+      "username": "iteke",
+      "email": "iteke@example.com",
+      "password": "$2a$10$BDQTesF.lq0I0rmCulhjgech.dBH0kkelHxWMeT2EPiBb3ntre4yG",
+      "plainPassword": "PORTAL30_SSO",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    },
+    {
+      "id": "914e6c3e-c23d-4fae-a576-f78394163d72",
+      "username": "alaina",
+      "email": "alaina@example.com",
+      "password": "$2a$10$zRZ5AQV4bHQo1osN4bPKQu2ekC5J8wvWnPFT5YaByk4kLpcwUDaC6",
+      "plainPassword": "poll",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    },
+    {
+      "id": "9d9d5d32-251f-4465-924c-c52394b8bc6d",
+      "username": "marya",
+      "email": "marya@example.com",
+      "password": "$2a$10$b0JF3kPM/eIK3KmVFIeHzewxGFtHv5kjDFg7evy1g6SA8Hzv7SDLK",
+      "plainPassword": "HPONLY",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    },
+    {
+      "id": "3b719439-ef1a-48e6-bd60-f4a3046c9e51",
+      "username": "bendite",
+      "email": "bendite@example.com",
+      "password": "$2a$10$wQ7aPuFvR2qI0ialQfZmDeBrkEdAr/vQhU1woQgF9XIeTu8Rm7zfW",
+      "plainPassword": "BRIDGE",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    },
+    {
+      "id": "666a06df-af28-4be6-9090-d4d217e3021c",
+      "username": "norbert",
+      "email": "norbert@example.com",
+      "password": "$2a$10$uLWQb8AtOMt./9GMHw2KZO./X5RYxQk4PRcWj3k75J8GQE09C1yfm",
+      "plainPassword": "nsi",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    },
+    {
+      "id": "96e31270-2bdf-4581-b809-96e6758aec7a",
+      "username": "nyles",
+      "email": "nyles@example.com",
+      "password": "$2a$10$cy8/eXMvoWxcD91cbPQJ5uYlna0Y5zZBN97WYB9EYZW5lD09s6CUO",
+      "plainPassword": "clickshare",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    },
+    {
+      "id": "ca85073b-aa2c-4f93-b3b1-733abfb869f9",
+      "username": "charlton",
+      "email": "charlton@example.com",
+      "password": "$2a$10$oXwjWJ9Kj2Y6QCwJspW2heZmfFdS5rIMIAeGmf33kc2MhdZxyVepi",
+      "plainPassword": "P@55w0rd!",
+      "role": "listener",
+      "provider": "local",
+      "isVerified": true,
+      "isPremium": false,
+      "createdAt": "2026-11-06T03:12:18Z",
+      "updatedAt": "2026-11-06T03:12:18Z"
+    }
+  ],
+  "profiles": [
+    {
+      "userId": "66fc7f08-efea-4fb5-b884-e477021933a1",
+      "name": "tobi Profile",
+      "bio": "This is the profile of tobi"
+    },
+    {
+      "userId": "8ebb480c-1d14-4f3b-ad6c-a86c4da1de2a",
+      "name": "dorthy Profile",
+      "bio": "This is the profile of dorthy"
+    },
+    {
+      "userId": "71bf6b3c-aa1a-4e26-bd40-8db1a4c27051",
+      "name": "patsy Profile",
+      "bio": "This is the profile of patsy"
+    },
+    {
+      "userId": "e9022c59-e019-4642-b6bc-940b234b99ef",
+      "name": "iteke Profile",
+      "bio": "This is the profile of iteke"
+    },
+    {
+      "userId": "914e6c3e-c23d-4fae-a576-f78394163d72",
+      "name": "alaina Profile",
+      "bio": "This is the profile of alaina"
+    },
+    {
+      "userId": "9d9d5d32-251f-4465-924c-c52394b8bc6d",
+      "name": "marya Profile",
+      "bio": "This is the profile of marya"
+    },
+    {
+      "userId": "3b719439-ef1a-48e6-bd60-f4a3046c9e51",
+      "name": "bendite Profile",
+      "bio": "This is the profile of bendite"
+    },
+    {
+      "userId": "666a06df-af28-4be6-9090-d4d217e3021c",
+      "name": "norbert Profile",
+      "bio": "This is the profile of norbert"
+    },
+    {
+      "userId": "96e31270-2bdf-4581-b809-96e6758aec7a",
+      "name": "nyles Profile",
+      "bio": "This is the profile of nyles"
+    },
+    {
+      "userId": "ca85073b-aa2c-4f93-b3b1-733abfb869f9",
+      "name": "charlton Profile",
+      "bio": "This is the profile of charlton"
+    }
+  ],
+  "artists": [
+    {
+      "id": "796883ae-2763-4913-9b36-6d35e3e22e94",
+      "userId": "66fc7f08-efea-4fb5-b884-e477021933a1",
+      "name": "Daniel Vuletic",
+      "isVerified": true,
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "eadc0751-b649-42f2-bda0-a93a1d5a38e3",
+      "userId": "8ebb480c-1d14-4f3b-ad6c-a86c4da1de2a",
+      "name": "R.E.M.",
+      "isVerified": false,
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "1200acb2-f5f5-41e4-bfbd-3a49f21efa18",
+      "userId": "71bf6b3c-aa1a-4e26-bd40-8db1a4c27051",
+      "name": "Action Bronson",
+      "isVerified": false,
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    }
+  ],
+  "tracks": [
+    {
+      "id": "5749c4eb-5f3c-4e9c-a881-a3197e8a73d0",
+      "artistId": "796883ae-2763-4913-9b36-6d35e3e22e94",
+      "title": "Make It Hot",
+      "audioUrl": "assets\\songs\\BÍCH PHƯƠNG - Nâng Chén Tiêu Sầu (Official MV).mp3",
+      "coverUrl": "assets\\covers\\ai-generated-7847782_1280.jpg",
+      "trackNumber": 1,
+      "duration": 180,
+      "genre": "Pop",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "00702b3f-4e01-466c-b99c-38e23969fa48",
+      "artistId": "eadc0751-b649-42f2-bda0-a93a1d5a38e3",
+      "title": "Pagode Russo",
+      "audioUrl": "assets\\songs\\Bầu Trời Mới - Da LAB  ft. Minh Tốc \u0026 Lam (Official MV).mp3",
+      "coverUrl": "assets\\covers\\ai-generated-7920003_1280.jpg",
+      "trackNumber": 2,
+      "duration": 185,
+      "genre": "Rock",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "2ed787cb-2075-4dee-a140-994d250cd37a",
+      "artistId": "1200acb2-f5f5-41e4-bfbd-3a49f21efa18",
+      "title": "#1",
+      "audioUrl": "assets\\songs\\CHẲNG HỢP NHAU ĐÂU  OFFICIAL MV  LÊ BẢO BÌNH ft THANH HƯNG.mp3",
+      "coverUrl": "assets\\covers\\ai-generated-8865407_1280.jpg",
+      "trackNumber": 3,
+      "duration": 190,
+      "genre": "Hip-Hop",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "c6c33757-3176-444e-8625-dd7048420d54",
+      "artistId": "796883ae-2763-4913-9b36-6d35e3e22e94",
+      "title": "Totalmente Demais",
+      "audioUrl": "assets\\songs\\Dương Domic - Mất Kết Nối  EP 'Dữ Liệu Quý'.mp3",
+      "coverUrl": "assets\\covers\\apothecary-7499481_1280.jpg",
+      "trackNumber": 4,
+      "duration": 195,
+      "genre": "Jazz",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "b0b6cf0d-7b4b-48e4-ad9e-66121653a6d5",
+      "artistId": "eadc0751-b649-42f2-bda0-a93a1d5a38e3",
+      "title": "Best Of Me (New Version)",
+      "audioUrl": "assets\\songs\\ERIK - 'Dù cho tận thế (vẫn yêu em)'  Official MV  Valentine 2025.mp3",
+      "coverUrl": "assets\\covers\\background-4514414_1280.jpg",
+      "trackNumber": 5,
+      "duration": 200,
+      "genre": "Classical",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "4aad4a40-01a3-4aa3-9dca-3988465783db",
+      "artistId": "1200acb2-f5f5-41e4-bfbd-3a49f21efa18",
+      "title": "Moon River(Original Main Title)",
+      "audioUrl": "assets\\songs\\JACK - J97  THIÊN LÝ ƠI  Official Music Video.mp3",
+      "coverUrl": "assets\\covers\\background-6782458_1280.jpg",
+      "trackNumber": 6,
+      "duration": 205,
+      "genre": "Electronic",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "c80e4a34-c63d-4317-8ecf-10e6b449bbc8",
+      "artistId": "796883ae-2763-4913-9b36-6d35e3e22e94",
+      "title": "She's Great (Interlude)",
+      "audioUrl": "assets\\songs\\MONO - 'Chăm Hoa' (Official Music Video).mp3",
+      "coverUrl": "assets\\covers\\boat-7538132_1280.jpg",
+      "trackNumber": 7,
+      "duration": 210,
+      "genre": "Country",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "0e7d9de7-1e60-4399-8b2c-5e42759c566f",
+      "artistId": "eadc0751-b649-42f2-bda0-a93a1d5a38e3",
+      "title": "Jungles",
+      "audioUrl": "assets\\songs\\MONO - 'Ôm Em Thật Lâu' (Official Music Video).mp3",
+      "coverUrl": "assets\\covers\\bottle-caps-3762866_1280.jpg",
+      "trackNumber": 8,
+      "duration": 215,
+      "genre": "Reggae",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "8e2824a2-a2a0-4c54-b5f4-0669d960a038",
+      "artistId": "1200acb2-f5f5-41e4-bfbd-3a49f21efa18",
+      "title": "Caramelo",
+      "audioUrl": "assets\\songs\\MỘNG YU - AMEE x MCK  Official Music Video (from MỘNGMEE album).mp3",
+      "coverUrl": "assets\\covers\\cabin-7676642_1280.jpg",
+      "trackNumber": 9,
+      "duration": 220,
+      "genre": "Pop",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    },
+    {
+      "id": "88669cb9-1836-477d-985c-9dd6f2ed8f35",
+      "artistId": "796883ae-2763-4913-9b36-6d35e3e22e94",
+      "title": "Heaven",
+      "audioUrl": "assets\\songs\\ORANGE - 'CHÚNG TA CÒN Ở ĐÓ KHÔNG_'  Official Visualizer  OST BỘ TỨ BÁO THỦ (Prod. SIVEN).mp3",
+      "coverUrl": "assets\\covers\\cd-cover-2993231_1280.jpg",
+      "trackNumber": 10,
+      "duration": 225,
+      "genre": "Rock",
+      "createdAt": "2026-11-06T03:12:21Z",
+      "updatedAt": "2026-11-06T03:12:21Z"
+    }
+  ],
+  "playlists": [
+    {
+      "id": "3dc62c98-f3f0-4c19-b7d0-7a104ba7bef5",
+      "ownerId": "66fc7f08-efea-4fb5-b884-e477021933a1",
+      "name": "Low Battery Feelings",
+      "isPublic": true,
+      "description": "A great playlist with 3 tracks",
+      "trackIds": [
+        "2ed787cb-2075-4dee-a140-994d250cd37a",
+        "8e2824a2-a2a0-4c54-b5f4-0669d960a038",
+        "b0b6cf0d-7b4b-48e4-ad9e-66121653a6d5"
+      ],
+      "createdAt": "2026-11-06T03:12:25Z",
+      "updatedAt": "2026-11-06T03:12:25Z"
+    },
+    {
+      "id": "e193f36f-b616-4f46-9ed7-980e2a2f2c5e",
+      "ownerId": "8ebb480c-1d14-4f3b-ad6c-a86c4da1de2a",
+      "name": "Almost Fine, Actually Not",
+      "isPublic": false,
+      "description": "A great playlist with 3 tracks",
+      "trackIds": [
+        "c6c33757-3176-444e-8625-dd7048420d54",
+        "00702b3f-4e01-466c-b99c-38e23969fa48",
+        "5749c4eb-5f3c-4e9c-a881-a3197e8a73d0"
+      ],
+      "createdAt": "2026-11-06T03:12:25Z",
+      "updatedAt": "2026-11-06T03:12:25Z"
+    }
+  ],
+  "playlistTracks": [
+    {
+      "playlistId": "a3176275-5282-458e-99a5-88c214821798",
+      "trackId": "2ed787cb-2075-4dee-a140-994d250cd37a",
+      "position": 1,
+      "addedAt": "2026-11-06T03:12:25Z"
+    },
+    {
+      "playlistId": "a3176275-5282-458e-99a5-88c214821798",
+      "trackId": "8e2824a2-a2a0-4c54-b5f4-0669d960a038",
+      "position": 2,
+      "addedAt": "2026-11-06T03:12:25Z"
+    },
+    {
+      "playlistId": "a3176275-5282-458e-99a5-88c214821798",
+      "trackId": "b0b6cf0d-7b4b-48e4-ad9e-66121653a6d5",
+      "position": 3,
+      "addedAt": "2026-11-06T03:12:25Z"
+    },
+    {
+      "playlistId": "cead92d2-afe7-44f2-b75e-f442c7eb5876",
+      "trackId": "c6c33757-3176-444e-8625-dd7048420d54",
+      "position": 1,
+      "addedAt": "2026-11-06T03:12:25Z"
+    },
+    {
+      "playlistId": "cead92d2-afe7-44f2-b75e-f442c7eb5876",
+      "trackId": "00702b3f-4e01-466c-b99c-38e23969fa48",
+      "position": 2,
+      "addedAt": "2026-11-06T03:12:25Z"
+    },
+    {
+      "playlistId": "cead92d2-afe7-44f2-b75e-f442c7eb5876",
+      "trackId": "5749c4eb-5f3c-4e9c-a881-a3197e8a73d0",
+      "position": 3,
+      "addedAt": "2026-11-06T03:12:25Z"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-.PHONY: help up up-all down down-all new force status db-create migrate-up migrate-up-all migrate-down migrate-down-all migrate-new migrate-force migrate-status mock-docs mock-run swagger
+.PHONY: help up up-all down down-all new force status db-create migrate-up migrate-up-all migrate-down migrate-down-all migrate-new migrate-force migrate-status
 
 NAME ?= migration
 VERSION ?= $(version)
@@ -14,8 +14,6 @@ help:
 	@echo make force version=0018 - Mark or force a migration version
 	@echo make status             - Check migration status (dry-run)
 	@echo make db-create          - Create PostgreSQL database if not exists
-	@echo make mock-docs          - Launch Swagger API documentation server for mock/
-	@echo make mock-run           - Run the interactive mock data generator TUI
 
 up:
 	npm --prefix backend run migrate:up
@@ -40,15 +38,6 @@ status:
 
 db-create:
 	npm --prefix backend run db:create
-
-# Mock & Documentation Commands
-mock-docs:
-	cd mock && go run . -swagger
-
-swagger: mock-docs
-
-mock-run:
-	cd mock && go run .
 
 # Aliases with migrate- prefix
 migrate-up: up

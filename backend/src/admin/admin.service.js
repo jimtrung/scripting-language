@@ -12,48 +12,23 @@ const USER_FIELDS = `
   is_verified, is_premium, created_at, updated_at
 `;
 
+function toUsername(name) {
+  return (name || 'artist').toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist';
+}
+
 @Injectable()
 export class AdminService {
-  constructor() {
-    this.artists = new Map([
-      [
-        'a-1',
-        {
-          id: 'a-1',
-          name: 'The Sonic Waves',
-          username: 'sonicwaves',
-          avatar_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4',
-          is_verified: true,
-          followers_count: 1420,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-      ],
-      [
-        'a-2',
-        {
-          id: 'a-2',
-          name: 'Echo Horizon',
-          username: 'echohorizon',
-          avatar_url: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745',
-          is_verified: true,
-          followers_count: 980,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-      ],
+  async getStats() {
+    const [users, artists, tracks] = await Promise.all([
+      query('SELECT count(*)::int AS count FROM users'),
+      query('SELECT count(*)::int AS count FROM artists'),
+      query('SELECT count(*)::int AS count FROM tracks'),
     ]);
 
-    this.tracks = new Map();
-  }
-
-  async getStats() {
-    const usersCount = await query('SELECT count(*)::int AS count FROM users');
-
     return {
-      total_users: usersCount.rows[0].count,
-      total_artists: this.artists.size + 24,
-      total_tracks: 1250,
+      total_users: users.rows[0].count,
+      total_artists: artists.rows[0].count,
+      total_tracks: tracks.rows[0].count,
       total_revenue: 84500,
       revenue_growth: 14.8,
       user_growth: 9.2,
@@ -76,7 +51,22 @@ export class AdminService {
   }
 
   async getArtists() {
-    return Array.from(this.artists.values());
+    const result = await query(
+      `SELECT a.id, a.name, a.avatar_url, a.is_verified,
+              a.user_id, a.created_at, a.updated_at,
+              count(f.user_id)::int AS followers
+       FROM artists a
+       LEFT JOIN user_follow_artists f ON f.artist_id = a.id
+       GROUP BY a.id
+       ORDER BY a.created_at DESC, a.id ASC`,
+    );
+
+    return result.rows.map((artist) => ({
+      ...artist,
+      username: toUsername(artist.name),
+      followers: artist.followers,
+      followers_count: artist.followers,
+    }));
   }
 
   async deleteUser(id) {
@@ -127,12 +117,30 @@ export class AdminService {
   }
 
   async deleteArtist(id) {
-    this.artists.delete(id);
+    if (!isUuid(id)) {
+      throw new NotFoundException(`Artist with id "${id}" not found`);
+    }
+
+    const result = await query('DELETE FROM artists WHERE id = $1', [id]);
+
+    if (!result.rowCount) {
+      throw new NotFoundException(`Artist with id "${id}" not found`);
+    }
+
     return { success: true, message: 'Artist deleted' };
   }
 
   async deleteTrack(id) {
-    this.tracks.delete(id);
+    if (!isUuid(id)) {
+      throw new NotFoundException(`Track with id "${id}" not found`);
+    }
+
+    const result = await query('DELETE FROM tracks WHERE id = $1', [id]);
+
+    if (!result.rowCount) {
+      throw new NotFoundException(`Track with id "${id}" not found`);
+    }
+
     return { success: true, message: 'Track deleted' };
   }
 
@@ -158,11 +166,18 @@ export class AdminService {
   }
 
   async getCatalog() {
+    const [users, artists, tracks, albums] = await Promise.all([
+      this.getUsers(),
+      this.getArtists(),
+      query('SELECT count(*)::int AS count FROM tracks'),
+      query('SELECT count(*)::int AS count FROM albums'),
+    ]);
+
     return {
-      users: await this.getUsers(),
-      artists: Array.from(this.artists.values()),
-      tracks_count: 1250,
-      albums_count: 310,
+      users,
+      artists,
+      tracks_count: tracks.rows[0].count,
+      albums_count: albums.rows[0].count,
     };
   }
 }

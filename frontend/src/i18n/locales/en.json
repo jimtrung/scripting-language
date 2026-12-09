@@ -214,6 +214,15 @@
       "FAIR": "Fair",
       "STRONG": "Strong",
       "EXCELLENT": "Excellent"
-    }
+    },
+    "resetPasswordOverline": "New password",
+    "resetPasswordTitle": "Set a new password",
+    "resetPasswordSubtitle": "Enter your new password below.",
+    "newPassword": "New Password",
+    "newPasswordPlaceholder": "Enter new password",
+    "resetPasswordSuccess": "Password reset successfully! You can now log in.",
+    "resetPasswordButton": "Reset password",
+    "resettingPassword": "Resetting...",
+    "missingResetToken": "No reset token provided. Please request a new password reset link."
   }
 }

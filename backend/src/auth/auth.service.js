@@ -3,10 +3,14 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { query, withTransaction, isUuid } from '../database/pool';
+import { sendEmail } from './mailer';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 const SALT_ROUNDS = 10;
-const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const ACCESS_TOKEN_EXPIRES_IN = '2h';
+const REFRESH_TOKEN_EXPIRES_IN = '168h';
+const ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const REFRESH_TOKEN_TTL_MS = 168 * 60 * 60 * 1000; // 168 hours = 7 days
 const DEMO_AVATAR_URL =
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb';
 
@@ -101,7 +105,17 @@ export class AuthService {
       this._handleDuplicateKey(err);
     }
 
-    return { access_token: this._generateToken(user) };
+    return {
+      access_token: this._generateToken(user),
+      refresh_token: await this._generateRefreshToken(user),
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        role: user.role,
+        is_premium: user.is_premium,
+      },
+    };
   }
 
   /**
@@ -135,15 +149,235 @@ export class AuthService {
       throw new HttpException('Invalid credentials', HttpStatus.UNAUTHORIZED);
     }
 
-    return { access_token: this._generateToken(foundUser) };
+    const access_token = this._generateToken(foundUser);
+    const refresh_token = await this._generateRefreshToken(foundUser);
+
+    return {
+      access_token,
+      refresh_token,
+      user: {
+        id: foundUser.id,
+        username: foundUser.username,
+        email: foundUser.email,
+        role: foundUser.role,
+        is_premium: foundUser.is_premium,
+      },
+    };
   }
 
   /**
-   * Issue a fresh access_token for an already-authenticated user.
+   * Issue a fresh access_token given a valid refresh token (or userId for backward compatibility).
    */
-  async refresh(userId) {
+  async refresh(refreshTokenOrUserId) {
+    if (!refreshTokenOrUserId) {
+      throw new HttpException('Refresh token is required', HttpStatus.BAD_REQUEST);
+    }
+
+    // Backward compatibility if called directly with a UUID userId
+    if (isUuid(refreshTokenOrUserId)) {
+      const user = await this._findUserById(refreshTokenOrUserId);
+      const access_token = this._generateToken(user);
+      const refresh_token = await this._generateRefreshToken(user);
+      return { access_token, refresh_token, user };
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(refreshTokenOrUserId, JWT_SECRET);
+    } catch {
+      throw new HttpException('Invalid or expired refresh token', HttpStatus.UNAUTHORIZED);
+    }
+
+    const userId = payload.sub;
+    const jti = payload.jti;
+
+    const tokenQuery = jti
+      ? 'SELECT * FROM refresh_tokens WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()'
+      : 'SELECT * FROM refresh_tokens WHERE token = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()';
+    const params = jti ? [jti, userId] : [refreshTokenOrUserId, userId];
+
+    const tokenRes = await query(tokenQuery, params);
+    if (!tokenRes.rows[0]) {
+      throw new HttpException('Invalid or revoked refresh token', HttpStatus.UNAUTHORIZED);
+    }
+
     const user = await this._findUserById(userId);
-    return { access_token: this._generateToken(user) };
+    const access_token = this._generateToken(user);
+
+    return {
+      access_token,
+      refresh_token: refreshTokenOrUserId,
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        role: user.role,
+        is_premium: user.is_premium,
+      },
+    };
+  }
+
+  /**
+   * Revoke refresh tokens on logout.
+   */
+  async logout(refreshToken, userId) {
+    if (refreshToken) {
+      try {
+        const payload = jwt.decode(refreshToken);
+        if (payload && payload.jti) {
+          await query(
+            'UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1',
+            [payload.jti],
+          );
+        } else {
+          await query(
+            'UPDATE refresh_tokens SET revoked_at = now() WHERE token = $1',
+            [refreshToken],
+          );
+        }
+      } catch (_) {}
+    }
+    if (userId && isUuid(userId)) {
+      await query(
+        'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+        [userId],
+      );
+    }
+    return { message: 'Logged out successfully' };
+  }
+
+  /**
+   * Request a password reset link for the provided email.
+   */
+  async forgotPassword(email) {
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const result = await query(
+      'SELECT id, username, email FROM users WHERE LOWER(email) = $1',
+      [normalizedEmail],
+    );
+    const user = result.rows[0];
+
+    // Generic safe response to protect account enumeration
+    if (!user) {
+      return {
+        message: 'If that email address is in our database, we will send you an email to reset your password.',
+      };
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+    // Invalidate previous pending tokens for this user
+    await query(
+      'UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+      [user.id],
+    );
+
+    await query(
+      `INSERT INTO password_resets (user_id, email, token, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [user.id, user.email, resetToken, expiresAt],
+    );
+
+    const frontendUrl =
+      process.env.FRONTEND_URL ||
+      process.env.APP_BASE_URL ||
+      'http://localhost:5173';
+    const resetUrl = `${frontendUrl.replace(/\/$/, '')}/reset-password?token=${resetToken}`;
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #222; background: #fff; border-radius: 8px; border: 1px solid #eaeaea;">
+        <h2 style="color: #10b981; margin-top: 0;">Reset Your Password</h2>
+        <p>Hello <strong>${user.username}</strong>,</p>
+        <p>We received a request to reset the password for your account. You can reset your password by clicking the button below:</p>
+        <p style="margin: 28px 0; text-align: center;">
+          <a href="${resetUrl}" style="background-color: #10b981; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 9999px; font-weight: bold; display: inline-block;">
+            Reset Password
+          </a>
+        </p>
+        <p style="color: #666; font-size: 14px;">Or copy and paste this link into your browser:</p>
+        <p style="word-break: break-all; font-size: 13px; color: #10b981;">
+          <a href="${resetUrl}" style="color: #10b981;">${resetUrl}</a>
+        </p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;" />
+        <p style="color: #999; font-size: 12px; margin-bottom: 0;">
+          This link will expire in 1 hour. If you did not make this request, you can safely ignore this email.
+        </p>
+      </div>
+    `;
+
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: 'Reset your password',
+        html,
+      });
+    } catch (err) {
+      console.warn('[AuthService] Could not send reset email:', err.message);
+    }
+
+    return {
+      message: 'If that email address is in our database, we will send you an email to reset your password.',
+      resetToken,
+      resetUrl,
+    };
+  }
+
+  /**
+   * Reset user password using the token sent via email.
+   */
+  async resetPassword(token, newPassword) {
+    if (!token || typeof token !== 'string' || !token.trim()) {
+      throw new HttpException('Reset token is required', HttpStatus.BAD_REQUEST);
+    }
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+      throw new HttpException(
+        'Password must be at least 6 characters long',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const result = await query(
+      `SELECT * FROM password_resets
+       WHERE token = $1 AND used_at IS NULL AND expires_at > now()
+       ORDER BY created_at DESC LIMIT 1`,
+      [token.trim()],
+    );
+
+    const resetRecord = result.rows[0];
+    if (!resetRecord) {
+      throw new HttpException(
+        'Invalid or expired password reset token',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
+
+    await withTransaction(async (client) => {
+      await client.query(
+        'UPDATE users SET password = $1, updated_at = now() WHERE id = $2',
+        [hashedPassword, resetRecord.user_id],
+      );
+
+      await client.query(
+        'UPDATE password_resets SET used_at = now() WHERE id = $1',
+        [resetRecord.id],
+      );
+
+      await client.query(
+        'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+        [resetRecord.user_id],
+      );
+    });
+
+    return {
+      message: 'Password has been reset successfully. Please sign in with your new password.',
+    };
   }
 
   // -----------------------------------------------------------------------
@@ -438,18 +672,18 @@ export class AuthService {
 
   _generateToken(user) {
     return jwt.sign(
-      { sub: user.id, role: user.role },
+      { sub: user.id, role: user.role, username: user.username, email: user.email },
       JWT_SECRET,
-      { expiresIn: '7d' },
+      { expiresIn: ACCESS_TOKEN_EXPIRES_IN },
     );
   }
 
   async _generateRefreshToken(user) {
     const id = crypto.randomUUID();
     const token = jwt.sign(
-      { sub: user.id, jti: id },
+      { sub: user.id, jti: id, type: 'refresh' },
       JWT_SECRET,
-      { expiresIn: '30d' },
+      { expiresIn: REFRESH_TOKEN_EXPIRES_IN },
     );
 
     await query(

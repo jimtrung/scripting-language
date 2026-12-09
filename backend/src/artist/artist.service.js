@@ -1,94 +1,95 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import crypto from 'crypto';
+import { query, isUuid } from '../database/pool';
+import {
+  resolveArtistAvatar,
+  resolveStoredAvatar,
+  uploadArtistAvatar,
+} from './artist-image';
 
-const artists = new Map();
-const userFollowArtist = new Map(); // key: `${userId}:${artistId}`
+const ARTIST_FIELDS = `
+  id, name, avatar_url, is_verified, user_id, created_at, updated_at
+`;
 
-// Seed sample artists
-const seedArtists = [
-  {
-    id: crypto.randomUUID(),
-    name: 'Taylor Swift',
-    username: 'taylorswift',
-    avatar_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4',
-    is_verified: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: crypto.randomUUID(),
-    name: 'The Weeknd',
-    username: 'theweeknd',
-    avatar_url: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f',
-    is_verified: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: crypto.randomUUID(),
-    name: 'Billie Eilish',
-    username: 'billieeilish',
-    avatar_url: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819',
-    is_verified: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: crypto.randomUUID(),
-    name: 'Kendrick Lamar',
-    username: 'kendricklamar',
-    avatar_url: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745',
-    is_verified: true,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: crypto.randomUUID(),
-    name: 'Indie Rising',
-    username: 'indierising',
-    avatar_url: 'https://images.unsplash.com/photo-1487180144351-b8472da7d491',
-    is_verified: false,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-];
+function toUsername(name) {
+  return (name || 'artist').toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist';
+}
 
-for (const artist of seedArtists) {
-  artists.set(artist.id, artist);
+function toArtistDTO(row) {
+  const name = row.name || 'Artist';
+
+  return {
+    id: row.id,
+    name,
+    username: toUsername(name),
+    avatar_url: resolveStoredAvatar(name, row.avatar_url),
+    is_verified: row.is_verified,
+    user_id: row.user_id || null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
 }
 
 @Injectable()
 export class ArtistService {
-  createArtist(name, userId) {
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const artist = {
-      id,
-      name: name || 'Artist',
-      username: (name || 'artist').toLowerCase().replace(/\s+/g, ''),
-      avatar_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4',
-      is_verified: false,
-      user_id: userId || null,
-      created_at: now,
-      updated_at: now,
-    };
-    artists.set(id, artist);
-    return artist;
+  async createArtist(name, userId) {
+    const artistId = crypto.randomUUID();
+    const artistName = name || 'Artist';
+    const ownerId = isUuid(userId) ? userId : null;
+    const sourceAvatar = await resolveArtistAvatar(artistName);
+
+    let avatarUrl = sourceAvatar;
+    try {
+      avatarUrl = await uploadArtistAvatar(artistId, sourceAvatar);
+    } catch (err) {
+      console.warn('[artist] Avatar upload fallback:', err.message);
+    }
+
+    const result = await query(
+      `INSERT INTO artists (id, name, avatar_url, is_verified, user_id)
+       VALUES ($1, $2, $3, FALSE, $4)
+       RETURNING ${ARTIST_FIELDS}`,
+      [artistId, artistName, avatarUrl, ownerId],
+    );
+
+    return toArtistDTO(result.rows[0]);
   }
 
-  findAll(page = 1, pageSize = 20) {
-    const allArtists = Array.from(artists.values());
-    const start = (page - 1) * pageSize;
-    const end = start + pageSize;
-    return allArtists.slice(start, end);
+  async findAll(page = 1, pageSize = 20) {
+    const p = Math.max(parseInt(page, 10) || 1, 1);
+    const ps = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), 100);
+
+    const result = await query(
+      `SELECT ${ARTIST_FIELDS}
+       FROM artists
+       ORDER BY created_at ASC, id ASC
+       LIMIT $1 OFFSET $2`,
+      [ps, (p - 1) * ps],
+    );
+
+    return result.rows.map(toArtistDTO);
   }
 
-  findById(id) {
-    const artist = artists.get(id);
-    if (!artist) {
+  async findById(id) {
+    if (!isUuid(id)) {
       throw new NotFoundException('Artist not found');
     }
-    return artist;
+
+    const result = await query(
+      `SELECT ${ARTIST_FIELDS} FROM artists WHERE id = $1`,
+      [id],
+    );
+
+    if (!result.rows[0]) {
+      throw new NotFoundException('Artist not found');
+    }
+
+    return toArtistDTO(result.rows[0]);
   }
 
   getArtistTracks(artistId) {
@@ -169,44 +170,68 @@ export class ArtistService {
     };
   }
 
-  follow(userId, artistId) {
-    const artist = artists.get(artistId);
-    if (!artist) {
+  async follow(userId, artistId) {
+    if (!isUuid(userId)) {
+      throw new UnauthorizedException('Authentication is required');
+    }
+    if (!isUuid(artistId)) {
       throw new NotFoundException('Artist not found');
     }
 
-    const key = `${userId}:${artistId}`;
-    if (userFollowArtist.has(key)) {
-      throw new ConflictException('Already following this artist');
+    const artist = await query('SELECT 1 FROM artists WHERE id = $1', [
+      artistId,
+    ]);
+    if (!artist.rowCount) {
+      throw new NotFoundException('Artist not found');
     }
 
-    userFollowArtist.set(key, {
-      user_id: userId,
-      artist_id: artistId,
-      created_at: new Date().toISOString(),
-    });
+    try {
+      await query(
+        `INSERT INTO user_follow_artists (user_id, artist_id)
+         VALUES ($1, $2)`,
+        [userId, artistId],
+      );
+    } catch (err) {
+      if (err && err.code === '23505') {
+        throw new ConflictException('Already following this artist');
+      }
+      throw err;
+    }
 
     return { message: 'Successfully followed artist', artist_id: artistId };
   }
 
-  unfollow(userId, artistId) {
-    const artist = artists.get(artistId);
-    if (!artist) {
+  async unfollow(userId, artistId) {
+    if (!isUuid(userId)) {
+      throw new UnauthorizedException('Authentication is required');
+    }
+    if (!isUuid(artistId)) {
       throw new NotFoundException('Artist not found');
     }
 
-    const key = `${userId}:${artistId}`;
-    if (!userFollowArtist.has(key)) {
+    const result = await query(
+      'DELETE FROM user_follow_artists WHERE user_id = $1 AND artist_id = $2',
+      [userId, artistId],
+    );
+
+    if (!result.rowCount) {
       throw new NotFoundException('Not following this artist');
     }
-
-    userFollowArtist.delete(key);
 
     return { message: 'Successfully unfollowed artist', artist_id: artistId };
   }
 
-  checkFollowStatus(userId, artistId) {
-    const key = `${userId}:${artistId}`;
-    return { is_following: userFollowArtist.has(key) };
+  async checkFollowStatus(userId, artistId) {
+    if (!isUuid(userId) || !isUuid(artistId)) {
+      return { is_following: false };
+    }
+
+    const result = await query(
+      `SELECT 1 FROM user_follow_artists
+       WHERE user_id = $1 AND artist_id = $2`,
+      [userId, artistId],
+    );
+
+    return { is_following: result.rowCount > 0 };
   }
 }

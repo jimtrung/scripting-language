@@ -88,20 +88,19 @@ func (ctx *GeneratorContext) SetDataset(datasetName string) error {
 	}
 
 	if ctx.Repository != nil {
-		if _, exists := ctx.Repository.GetDatasetMetadata(datasetName); exists {
+		if meta, exists := ctx.Repository.GetDatasetMetadata(datasetName); exists {
 			mockData, err := ctx.Repository.LoadAllData(datasetName)
-			if err != nil {
-				return fmt.Errorf("failed to load dataset %s: %w", datasetName, err)
+			if err == nil && mockData != nil {
+				ctx.Mutex.Lock()
+				ctx.Users = mockData.Users
+				ctx.Profiles = mockData.Profiles
+				ctx.Artists = mockData.Artists
+				ctx.Tracks = mockData.Tracks
+				ctx.Playlists = mockData.Playlists
+				ctx.PlaylistTracks = mockData.PlaylistTracks
+				ctx.Mutex.Unlock()
 			}
-			ctx.Mutex.Lock()
-			ctx.Users = mockData.Users
-			ctx.Profiles = mockData.Profiles
-			ctx.Artists = mockData.Artists
-			ctx.Tracks = mockData.Tracks
-			ctx.Playlists = mockData.Playlists
-			ctx.PlaylistTracks = mockData.PlaylistTracks
-			ctx.Mutex.Unlock()
-			ctx.Status = "complete"
+			ctx.Status = meta.Status
 		} else {
 			ctx.Status = "in-progress"
 		}

@@ -1,6 +1,9 @@
 package model
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 // GenerationConfig defines configuration for mock data generation.
 type GenerationConfig struct {
@@ -32,7 +35,7 @@ type GenerationConfig struct {
 
 // GetPresetConfig returns configuration for a named preset: "minimal", "medium", "large", etc.
 func GetPresetConfig(preset string) *GenerationConfig {
-	switch preset {
+	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "minimal":
 		return &GenerationConfig{
 			PresetType:        "minimal",
@@ -98,8 +101,8 @@ func GetPresetConfig(preset string) *GenerationConfig {
 			PlaylistNamesFile: "./assets/playlist_names.txt",
 		}
 	default:
-		// Return medium config as default.
-		return GetPresetConfig("medium")
+		// Return minimal config as default.
+		return GetPresetConfig("minimal")
 	}
 }
 

@@ -1,127 +1,99 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import crypto from 'crypto';
+import { query, isUuid } from '../database/pool';
+
+const DEFAULT_TRACK_COVER =
+  'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4';
+
+const TRACK_FIELDS = `
+  id, album_id, artist_id, title, audio_url, cover_url,
+  track_number, duration, created_at, updated_at
+`;
+
+function toTrackDTO(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    artist_name: row.artist_name || 'Unknown Artist',
+    audio_url: row.audio_url,
+    cover_url: row.cover_url,
+    track_number: row.track_number,
+    duration: row.duration,
+  };
+}
+
+function toTrack(row) {
+  return {
+    id: row.id,
+    artist_id: row.artist_id,
+    album_id: row.album_id,
+    title: row.title,
+    audio_url: row.audio_url,
+    cover_url: row.cover_url,
+    track_number: row.track_number,
+    duration: row.duration,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
 
 @Injectable()
 export class TrackService {
-  constructor() {
-    /** @type {Map<string, object>} */
-    this.tracks = new Map();
-
-    // Favorites: Set of `${userId}:${trackId}`
-    this.favorites = new Set();
-
-    // Placeholder artist lookup
-    this.artists = new Map([
-      ['artist-1', 'The Weeknd'],
-      ['artist-2', 'Taylor Swift'],
-      ['artist-3', 'Billie Eilish'],
-      ['artist-4', 'Kendrick Lamar'],
-      ['artist-5', 'Dua Lipa'],
-    ]);
-
-    this._seed();
-  }
-
-  _seed() {
-    const seedData = [
-      {
-        id: crypto.randomUUID(),
-        artist_id: 'artist-1',
-        title: 'Blinding Lights',
-        audio_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-        cover_url: 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17',
-        track_number: 1,
-        duration: 200,
-      },
-      {
-        id: crypto.randomUUID(),
-        artist_id: 'artist-1',
-        title: 'Starboy',
-        audio_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
-        cover_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4',
-        track_number: 2,
-        duration: 230,
-      },
-      {
-        id: crypto.randomUUID(),
-        artist_id: 'artist-2',
-        title: 'Anti-Hero',
-        audio_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
-        cover_url: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f',
-        track_number: 1,
-        duration: 201,
-      },
-      {
-        id: crypto.randomUUID(),
-        artist_id: 'artist-3',
-        title: 'Bad Guy',
-        audio_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3',
-        cover_url: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819',
-        track_number: 1,
-        duration: 194,
-      },
-      {
-        id: crypto.randomUUID(),
-        artist_id: 'artist-5',
-        title: 'Levitating',
-        audio_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3',
-        cover_url: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745',
-        track_number: 1,
-        duration: 203,
-      },
-    ];
-
-    const now = new Date().toISOString();
-    for (const item of seedData) {
-      this.tracks.set(item.id, {
-        ...item,
-        album_id: null,
-        created_at: now,
-        updated_at: now,
-      });
-    }
-  }
-
   /**
    * Create a new track.
-   * @param {object} data - { artist_id, album_id?, title, audio_url, cover_url?, track_number, duration? }
+   * @param {object} data - { id?, artist_id, album_id?, title, audio_url, cover_url?, track_number, duration? }
    * @returns {object} The created track
    */
-  async create(data) {
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
+  async create(data = {}) {
+    const id = isUuid(data.id) ? data.id : crypto.randomUUID();
 
-    const isUuid = (str) =>
-      typeof str === 'string' &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
-    const artistId = isUuid(data.artist_id) ? data.artist_id : crypto.randomUUID();
-
-    if (data.artist_name && !this.artists.has(artistId)) {
-      this.artists.set(artistId, data.artist_name);
+    if (!isUuid(data.artist_id)) {
+      throw new BadRequestException(
+        'artist_id must reference an existing artist',
+      );
     }
 
+    const albumId = isUuid(data.album_id) ? data.album_id : null;
     const trackNumber =
       data.track_number !== undefined && data.track_number !== null
         ? parseInt(data.track_number, 10) || 1
         : 1;
+    const duration =
+      data.duration !== undefined && data.duration !== null
+        ? parseInt(data.duration, 10) || 0
+        : 210;
 
-    const track = {
-      id,
-      artist_id: artistId,
-      album_id: data.album_id || null,
-      title: data.title || 'Untitled Track',
-      audio_url: data.audio_url || `/audio/${id}.mp3`,
-      cover_url:
-        data.cover_url ||
-        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4',
-      track_number: trackNumber,
-      duration: data.duration ? parseInt(data.duration, 10) : 210,
-      created_at: now,
-      updated_at: now,
-    };
+    try {
+      const result = await query(
+        `INSERT INTO tracks
+           (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING ${TRACK_FIELDS}`,
+        [
+          id,
+          albumId,
+          data.artist_id,
+          data.title || 'Untitled Track',
+          data.audio_url || `/audio/${id}.mp3`,
+          data.cover_url || DEFAULT_TRACK_COVER,
+          trackNumber,
+          duration,
+        ],
+      );
 
-    this.tracks.set(id, track);
-    return track;
+      return toTrack(result.rows[0]);
+    } catch (err) {
+      if (err && err.code === '23503') {
+        throw new BadRequestException(
+          'artist_id or album_id does not reference an existing record',
+        );
+      }
+      throw err;
+    }
   }
 
   /**
@@ -129,19 +101,15 @@ export class TrackService {
    * @returns {object[]}
    */
   async findAll() {
-    const results = [];
-    for (const track of this.tracks.values()) {
-      results.push({
-        id: track.id,
-        title: track.title,
-        artist_name: this.artists.get(track.artist_id) || 'Unknown Artist',
-        audio_url: track.audio_url,
-        cover_url: track.cover_url,
-        track_number: track.track_number,
-        duration: track.duration,
-      });
-    }
-    return results;
+    const result = await query(
+      `SELECT t.id, t.title, a.name AS artist_name,
+              t.audio_url, t.cover_url, t.track_number, t.duration
+       FROM tracks t
+       LEFT JOIN artists a ON a.id = t.artist_id
+       ORDER BY t.created_at DESC, t.id ASC`,
+    );
+
+    return result.rows.map(toTrackDTO);
   }
 
   /**
@@ -150,35 +118,56 @@ export class TrackService {
    * @returns {object}
    */
   async findById(id) {
-    const track = this.tracks.get(id);
-    if (!track) {
+    if (!isUuid(id)) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
-    return { ...track };
+
+    const result = await query(
+      `SELECT ${TRACK_FIELDS} FROM tracks WHERE id = $1`,
+      [id],
+    );
+
+    if (!result.rows[0]) {
+      throw new NotFoundException(`Track with id "${id}" not found`);
+    }
+
+    return toTrack(result.rows[0]);
   }
 
   /**
    * Update track metadata.
    * @param {string} id
-   * @param {object} data - { title?, track_number? }
+   * @param {object} data - { title?, track_number?, duration? }
    * @returns {object} The updated track
    */
-  async update(id, data) {
-    const track = this.tracks.get(id);
-    if (!track) {
+  async update(id, data = {}) {
+    if (!isUuid(id)) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    if (data.title !== undefined) {
-      track.title = data.title;
-    }
-    if (data.track_number !== undefined) {
-      track.track_number = data.track_number;
+    const result = await query(
+      `UPDATE tracks
+       SET title = COALESCE($2, title),
+           track_number = COALESCE($3, track_number),
+           duration = COALESCE($4, duration),
+           updated_at = now()
+       WHERE id = $1
+       RETURNING ${TRACK_FIELDS}`,
+      [
+        id,
+        data.title !== undefined ? data.title : null,
+        data.track_number !== undefined
+          ? parseInt(data.track_number, 10) || 0
+          : null,
+        data.duration !== undefined ? parseInt(data.duration, 10) || 0 : null,
+      ],
+    );
+
+    if (!result.rows[0]) {
+      throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    track.updated_at = new Date().toISOString();
-    this.tracks.set(id, track);
-    return { ...track };
+    return toTrack(result.rows[0]);
   }
 
   /**
@@ -186,43 +175,72 @@ export class TrackService {
    * @param {string} id
    */
   async delete(id) {
-    const track = this.tracks.get(id);
-    if (!track) {
+    if (!isUuid(id)) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
-    this.tracks.delete(id);
+
+    const result = await query('DELETE FROM tracks WHERE id = $1', [id]);
+
+    if (!result.rowCount) {
+      throw new NotFoundException(`Track with id "${id}" not found`);
+    }
   }
 
   async addFavorite(userId, trackId) {
-    const key = `${userId}:${trackId}`;
-    this.favorites.add(key);
-    return { success: true, message: 'Track added to favorites', track_id: trackId };
+    if (!isUuid(userId)) {
+      throw new BadRequestException('A valid user is required');
+    }
+    if (!isUuid(trackId)) {
+      throw new NotFoundException(`Track with id "${trackId}" not found`);
+    }
+
+    await query(
+      `INSERT INTO user_likes_tracks (user_id, track_id)
+       VALUES ($1, $2)
+       ON CONFLICT DO NOTHING`,
+      [userId, trackId],
+    );
+
+    return {
+      success: true,
+      message: 'Track added to favorites',
+      track_id: trackId,
+    };
   }
 
   async removeFavorite(userId, trackId) {
-    const key = `${userId}:${trackId}`;
-    this.favorites.delete(key);
-    return { success: true, message: 'Track removed from favorites', track_id: trackId };
+    if (!isUuid(userId)) {
+      throw new BadRequestException('A valid user is required');
+    }
+    if (!isUuid(trackId)) {
+      throw new NotFoundException(`Track with id "${trackId}" not found`);
+    }
+
+    await query(
+      'DELETE FROM user_likes_tracks WHERE user_id = $1 AND track_id = $2',
+      [userId, trackId],
+    );
+
+    return {
+      success: true,
+      message: 'Track removed from favorites',
+      track_id: trackId,
+    };
   }
 
-  async search(query) {
-    if (!query) return [];
-    const q = query.toLowerCase();
-    const results = [];
-    for (const track of this.tracks.values()) {
-      const artistName = this.artists.get(track.artist_id) || '';
-      if (track.title.toLowerCase().includes(q) || artistName.toLowerCase().includes(q)) {
-        results.push({
-          id: track.id,
-          title: track.title,
-          artist_name: artistName,
-          audio_url: track.audio_url,
-          cover_url: track.cover_url,
-          track_number: track.track_number,
-          duration: track.duration,
-        });
-      }
-    }
-    return results;
+  async search(queryText) {
+    if (!queryText) return [];
+
+    const result = await query(
+      `SELECT t.id, t.title, a.name AS artist_name,
+              t.audio_url, t.cover_url, t.track_number, t.duration
+       FROM tracks t
+       LEFT JOIN artists a ON a.id = t.artist_id
+       WHERE t.title ILIKE $1 OR a.name ILIKE $1
+       ORDER BY t.created_at DESC, t.id ASC`,
+      [`%${queryText}%`],
+    );
+
+    return result.rows.map(toTrackDTO);
   }
 }

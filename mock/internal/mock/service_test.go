@@ -193,3 +193,81 @@ func TestPushArtistsAndTracksToAPI(t *testing.T) {
 		t.Fatalf("expected track mapping %s -> %s, got %v", initialTrackId, createdTrackId, service.TrackIdMap)
 	}
 }
+
+func TestMockPreset(t *testing.T) {
+	artistId := uuid.New().String()
+	trackId := uuid.New().String()
+	playlistId := uuid.New().String()
+
+	service, _ := setupTestService(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/auth/signup":
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte(`{"success":true}`))),
+			}, nil
+		case "/auth/signin":
+			b, _ := json.Marshal(map[string]string{"access_token": "valid-jwt"})
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/auth/profile":
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte(`{"success":true}`))),
+			}, nil
+		case "/artist":
+			b, _ := json.Marshal(map[string]interface{}{"data": map[string]interface{}{"id": artistId}})
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/track":
+			b, _ := json.Marshal(map[string]interface{}{"data": map[string]interface{}{"id": trackId}})
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/playlist":
+			b, _ := json.Marshal(map[string]interface{}{"data": map[string]interface{}{"id": playlistId}})
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/playlist/add":
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte(`{"success":true}`))),
+			}, nil
+		default:
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader([]byte(`{}`)))}, nil
+		}
+	}))
+
+	err := service.MockPreset("minimal")
+	if err != nil {
+		t.Fatalf("MockPreset minimal failed: %v", err)
+	}
+
+	stats := service.Generator.GetStats()
+	if stats["users"] < 10 {
+		t.Errorf("expected at least 10 users, got %d", stats["users"])
+	}
+	if stats["artists"] < 3 {
+		t.Errorf("expected at least 3 artists, got %d", stats["artists"])
+	}
+	if stats["tracks"] < 10 {
+		t.Errorf("expected at least 10 tracks, got %d", stats["tracks"])
+	}
+	if stats["playlists"] < 2 {
+		t.Errorf("expected at least 2 playlists, got %d", stats["playlists"])
+	}
+}

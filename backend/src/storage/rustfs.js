@@ -6,10 +6,18 @@ import http from 'http';
  * Implements AWS Signature Version 4 (SigV4) for zero-dependency S3 operations.
  */
 
-const ENDPOINT = process.env.RUSTFS_ENDPOINT || process.env.STORAGE_ENDPOINT || 'http://127.0.0.1:9000';
-const ACCESS_KEY = process.env.RUSTFS_ACCESS_KEY || process.env.STORAGE_ACCESS_KEY || 'jimtrung';
-const SECRET_KEY = process.env.RUSTFS_SECRET_KEY || process.env.STORAGE_SECRET_KEY || 'trung123';
-const DEFAULT_BUCKET = process.env.RUSTFS_BUCKET || process.env.STORAGE_BUCKET || 'scripting-language';
+const ENDPOINT =
+  process.env.RUSTFS_ENDPOINT ||
+  process.env.STORAGE_ENDPOINT ||
+  'http://127.0.0.1:9000';
+const ACCESS_KEY =
+  process.env.RUSTFS_ACCESS_KEY || process.env.STORAGE_ACCESS_KEY || 'jimtrung';
+const SECRET_KEY =
+  process.env.RUSTFS_SECRET_KEY || process.env.STORAGE_SECRET_KEY || 'trung123';
+const DEFAULT_BUCKET =
+  process.env.RUSTFS_BUCKET ||
+  process.env.STORAGE_BUCKET ||
+  'scripting-language';
 const REGION = 'us-east-1';
 
 function hmac(key, string) {
@@ -61,7 +69,7 @@ export async function uploadToRustFS(
   buffer,
   key,
   contentType = 'application/octet-stream',
-  bucket = DEFAULT_BUCKET
+  bucket = DEFAULT_BUCKET,
 ) {
   const cleanKey = key.replace(/^\/+/, '');
   const url = new URL(`${ENDPOINT}/${bucket}/${cleanKey}`);
@@ -92,7 +100,10 @@ export async function uploadToRustFS(
   ].join('\n');
 
   const signingKey = getSigningKey(SECRET_KEY, dateStamp, REGION, 's3');
-  const signature = crypto.createHmac('sha256', signingKey).update(stringToSign, 'utf8').digest('hex');
+  const signature = crypto
+    .createHmac('sha256', signingKey)
+    .update(stringToSign, 'utf8')
+    .digest('hex');
 
   const authHeader = `${algorithm} Credential=${ACCESS_KEY}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
@@ -103,12 +114,12 @@ export async function uploadToRustFS(
         method: 'PUT',
         timeout: 10000,
         headers: {
-          'Host': url.host,
+          Host: url.host,
           'Content-Type': contentType,
           'Content-Length': buffer.length,
           'x-amz-date': amzDate,
           'x-amz-content-sha256': payloadHash,
-          'Authorization': authHeader,
+          Authorization: authHeader,
         },
       },
       (res) => {
@@ -126,12 +137,12 @@ export async function uploadToRustFS(
           } else {
             reject(
               new Error(
-                `RustFS PUT ${cleanKey} returned HTTP ${res.statusCode}: ${responseBody}`
-              )
+                `RustFS PUT ${cleanKey} returned HTTP ${res.statusCode}: ${responseBody}`,
+              ),
             );
           }
         });
-      }
+      },
     );
 
     req.on('error', (err) => {
@@ -149,6 +160,15 @@ export async function uploadToRustFS(
 }
 
 /**
+ * Base URL where objects in a bucket are served from.
+ * @param {string} [bucket]
+ * @returns {string}
+ */
+export function getStorageBaseUrl(bucket = DEFAULT_BUCKET) {
+  return `${ENDPOINT}/${bucket}`;
+}
+
+/**
  * Helper to generate a public URL for an existing key.
  * @param {string} key
  * @param {string} [bucket]
@@ -156,6 +176,5 @@ export async function uploadToRustFS(
  */
 export function getRustFSPublicUrl(key, bucket = DEFAULT_BUCKET) {
   const cleanKey = key.replace(/^\/+/, '');
-  return `${ENDPOINT}/${bucket}/${cleanKey}`;
+  return `${getStorageBaseUrl(bucket)}/${cleanKey}`;
 }
-

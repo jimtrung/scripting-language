@@ -1,50 +1,28 @@
-# Music Streaming Mock Data Generator (new-mock)
+# Music Streaming Mock Data Generator (mock CLI)
 
-Clean, organized rewrite of the mock data generator for the Music Streaming platform,
-focused on **API-based mocking** with a terminal UI and **interactive Swagger / OpenAPI 3.0 documentation**.
+Clean, organized mock data generator for the Music Streaming platform,
+focused on **API-based mocking** with an interactive terminal UI (TUI) and powerful headless CLI commands.
 
 ## Features
 
-- **Terminal UI** built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Bubbles](https://github.com/charmbracelet/bubbles).
-- **Phím tắt nhanh** — Nhấn trực tiếp các phím số `1`, `2`, `3`, `4`, `0` trên bàn phím để kích hoạt chức năng mà không cần dùng phím mũi tên.
-- **Run Flow rõ ràng & an toàn** — Các thao tác quản lý dataset và xem tài liệu API không gọi API; chỉ khi người dùng chọn **"Bắt đầu mock dữ liệu qua API"** thì chương trình mới thực hiện gửi request mock qua Backend API.
-- **Interactive Swagger / OpenAPI 3.0 Documentation** — Tài liệu API đầy đủ với Swagger UI trực quan, schema DTOs, file mẫu và viewer HTML offline.
+- **Terminal UI (TUI)** built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Bubbles](https://github.com/charmbracelet/bubbles).
+- **Headless CLI Support** — Chạy trực tiếp các lệnh mock (`minimal`, `medium`, `large`), tạo/xóa dataset, mock từng thành phần mà không cần vào TUI.
+- **Quản lý Dataset linh hoạt**:
+  - Tạo dataset tùy chỉnh (custom dataset) ngay trên TUI hoặc qua CLI (`mock create <tên>`).
+  - Xóa dataset cũ dễ dàng trên TUI (phím `d` / `Del`) hoặc qua CLI (`mock delete <tên>`).
+  - Tự động fallback về dataset mặc định an toàn khi xóa dataset đang dùng.
+- **3 Cấu hình Preset chuẩn**:
+  - `minimal`: 10 users, 3 artists, 10 tracks, 2 playlists (3 bài/list) — test nhanh.
+  - `medium`: 30 users, 10 artists, 50 tracks, 8 playlists (5 bài/list) — test chức năng & UI.
+  - `large`: 100 users, 25 artists, 150 tracks, 20 playlists (8 bài/list) — test tải & phân trang.
+- **Run Flow rõ ràng & an toàn** — Các thao tác quản lý dataset cục bộ không gọi API; chỉ khi chọn **"Bắt đầu mock dữ liệu qua API"** (hoặc chạy lệnh CLI mock) thì chương trình mới gửi HTTP request tới Backend.
 - **Mock through API only** — Mock hoàn toàn qua tầng REST API, không chèn SQL trực tiếp:
   - Users: đăng ký & xác thực qua `/auth/signup`, `/auth/signin`.
   - Profiles: cập nhật thông tin & upload file ảnh avatar qua `/auth/profile`.
   - Artists: tạo hồ sơ nghệ sĩ qua `/artist`.
-  - Tracks: upload bài hát (multipart/form-data gồm audio MP3 + cover image) qua `/track`.
+  - Tracks: upload bài hát (multipart/form-data gồm audio MP3 + cover JPG) qua `/track`.
   - Playlists: tạo playlist qua `/playlist`, gắn bài hát tuần tự qua `/playlist/add`.
-- **Automatic JSON export** — Sau mỗi bước mock, dữ liệu được tự động đồng bộ vào kho lưu trữ và xuất ra file `output/json/dataset_<name>.json`.
-- **Dataset management** — Hỗ trợ quản lý nhiều dataset độc lập và các preset mẫu (`minimal`, `medium`, `large`).
-
----
-
-## 📖 Swagger & OpenAPI 3.0 API Documentation
-
-Thư mục `mock/` cung cấp đầy đủ tài liệu API chuẩn **OpenAPI 3.0** và **Swagger UI**:
-
-### 1. Xem trực tiếp trên trình duyệt (Offline - không cần bật server)
-Mở file sau trong trình duyệt web:
-- [`mock/swagger.html`](./swagger.html) (hoặc `mock/docs/index.html`)
-
-### 2. Khởi chạy Swagger Server bằng Go
-```bash
-cd mock
-
-# Chạy máy chủ Swagger UI cổng 8088
-go run . -swagger
-
-# Hoặc dùng binary đã build
-.\swagger-docs.exe
-```
-Truy cập tại:
-- **Swagger UI Interactive**: [http://localhost:8088/docs/](http://localhost:8088/docs/)
-- **OpenAPI 3.0 JSON Spec**: [http://localhost:8088/swagger.json](http://localhost:8088/swagger.json)
-- **OpenAPI 3.0 YAML Spec**: [http://localhost:8088/swagger.yaml](http://localhost:8088/swagger.yaml)
-
-### 3. Mở nhanh từ TUI Menu
-Trong giao diện terminal, nhấn phím **`4`** (`Xem Swagger API Docs`).
+- **Automatic JSON export** — Sau mỗi bước mock, dữ liệu được tự động lưu trữ và xuất ra file `output/json/dataset_<name>.json`.
 
 ---
 
@@ -52,6 +30,7 @@ Trong giao diện terminal, nhấn phím **`4`** (`Xem Swagger API Docs`).
 
 - Go 1.25+
 - Backend API đang chạy (mặc định: `http://localhost:3000`).
+- RustFS / MinIO S3 storage đang chạy (mặc định cổng 9000).
 
 ## Configuration
 
@@ -61,100 +40,113 @@ Trong giao diện terminal, nhấn phím **`4`** (`Xem Swagger API Docs`).
 | `MOCK_DATA_DIR` | `data` | Thư mục lưu trữ datasets. |
 | `MOCK_OUTPUT_DIR` | `output/json` | Thư mục xuất file JSON dataset. |
 
+---
+
 ## Usage
 
 ```bash
 # Biên dịch binary
-go build -o new-mock.exe .
-go build -o swagger-docs.exe ./cmd/swagger
+cd mock
+go build -o mock.exe .
 
-# Chạy TUI mock generator
+# 1. Chạy giao diện TUI tương tác
 go run .
-# Hoặc: .\new-mock.exe
+# Hoặc: .\mock.exe
 
-# Chạy riêng máy chủ tài liệu Swagger UI
-go run . -swagger
+# 2. Chạy mock nhanh theo Preset (không cần TUI):
+go run . minimal     # Preset Minimal (10 users, 10 tracks)
+go run . medium      # Preset Medium (30 users, 50 tracks)
+go run . large       # Preset Large (100 users, 150 tracks)
+
+# 3. Quản lý Dataset qua CLI:
+go run . dataset list          # Xem danh sách các dataset hiện có
+go run . create my-custom-db   # Tạo tập dữ liệu mới
+go run . delete old-db         # Xóa một tập dữ liệu cũ
+
+# 4. Mock từng thành phần tùy chỉnh:
+go run . users -n 25                 # Mock 25 users
+go run . artists -n 5                # Mock 5 nghệ sĩ
+go run . tracks -n 20                # Mock 20 bài hát
+go run . playlists -n 5 -tracks 4    # Mock 5 playlists, mỗi list 4 bài
+go run . export -dataset my-custom-db # Xuất JSON cho dataset chỉ định
 ```
 
 ---
 
-## 🎮 Menu & Run Flow
+## 🎮 Menu & TUI Flow
 
-Chương trình phân định rạch ròi giữa quản lý dữ liệu cục bộ và tương tác với Backend API. **Chỉ khi người dùng chọn mục [2] "Bắt đầu mock dữ liệu qua API" thì các request HTTP mới được gửi đi**.
+Chương trình phân định rạch ròi giữa quản lý dữ liệu cục bộ và tương tác với Backend API.
 
 ### 🏠 1. Menu chính (Main Menu)
 
 ```text
-1. Chọn / tạo dataset              Quản lý tập dữ liệu cục bộ (chọn preset hoặc tạo mới)
-2. Bắt đầu mock dữ liệu qua API     Mở menu sinh dữ liệu và gọi API backend
-3. Xuất JSON                       Xuất tập dữ liệu hiện tại ra file JSON
-4. Xem Swagger API Docs            Mở tài liệu API Swagger UI (cổng :8088)
-0. Thoát                           Kết thúc chương trình
+1. Quản lý dataset (chọn, tạo, xóa)    Quản lý tập dữ liệu cục bộ (chọn, tạo mới hoặc xóa)
+2. Bắt đầu mock dữ liệu qua API        Mở menu sinh dữ liệu và gọi API backend (chọn Minimal, Medium, Large...)
+3. Xuất JSON                          Xuất tập dữ liệu hiện tại ra file JSON
+0. Thoát                              Kết thúc chương trình
 ```
 
-*Các phím tắt hỗ trợ: `1` - `4`, `0`, `q`, phím mũi tên `↑` / `↓` và `Enter`.*
+*Các phím tắt hỗ trợ: `1` - `3`, `0`, `q`, phím mũi tên `↑` / `↓` và `Enter`.*
 
 ---
 
-### ⚡ 2. Menu phụ: "Bắt đầu mock dữ liệu qua API" (Khi nhấn [2])
-
-Menu này chứa đầy đủ các chức năng mock qua API:
+### 📂 2. Màn hình quản lý Dataset (Khi nhấn [1])
 
 ```text
-1. Mock tất cả (Toàn bộ 5 bước)    Chạy tuần tự đầy đủ: user → profile → artist → track → playlist
-2. Mock người dùng                  Đăng ký & đăng nhập qua /auth/signup, /auth/signin
-3. Mock hồ sơ                       Cập nhật tên & upload avatar qua /auth/profile
-4. Mock nghệ sĩ                     Đăng ký nghệ sĩ mới qua /artist
-5. Mock bài hát                     Upload file MP3 & cover qua /track
-6. Mock danh sách phát              Tạo playlist & thêm bài hát qua /playlist
-0. Quay lại menu chính              Trở về màn hình chính
-```
+Dataset hiện tại: default
 
-*Nhấn `Esc` hoặc `0` bất kỳ lúc nào để trở về menu chính an toàn.*
+Tập dữ liệu hiện có:
+  ▸ default                 [complete] [ĐANG CHỌN] 2 users, 2 tracks, 1 playlists
+    large                   [in-progress] 0 users, 0 tracks, 0 playlists
+    medium                  [in-progress] 0 users, 0 tracks, 0 playlists
+    minimal                 [complete] 2 users, 2 tracks, 1 playlists
+    c. Tạo tập dữ liệu mới (tùy chỉnh tên)
+    1. Preset MINIMAL (10 users, 3 artists, 10 tracks, 2 playlists)
+    2. Preset MEDIUM  (30 users, 10 artists, 50 tracks, 8 playlists)
+    3. Preset LARGE   (100 users, 25 artists, 150 tracks, 20 playlists)
+
+Phím thao tác:
+  • Enter       : Chọn dataset đang highlight
+  • c           : Tạo dataset tùy chỉnh mới
+  • d / Del     : Xóa dataset đang highlight
+  • 1 - 3       : Chọn nhanh preset Minimal / Medium / Large
+  • Esc / 0     : Quay lại menu chính
+```
 
 ---
 
-## Workflow
+### ⚡ 3. Menu phụ: "Bắt đầu mock dữ liệu qua API" (Khi nhấn [2])
+
+Menu này chứa các tùy chọn Mock Preset và Mock từng thành phần qua API:
 
 ```text
-1. Backend API đang chạy (http://localhost:3000)
-        ↓
-2. [Tùy chọn] Chọn hoặc tạo dataset ([1] Chọn / tạo dataset)
-        ↓
-3. Bắt đầu mock dữ liệu ([2] Bắt đầu mock dữ liệu qua API)
-   → Chọn [1] Mock tất cả HOẶC chạy từng bước [2]..[6]
-        ↓
-4. Tự động xuất JSON (output/json/dataset_<name>.json)
-        ↓
-5. Sử dụng dataset đã mock trong Frontend / Tests / API Docs
+1. Mock Preset: Minimal     Full flow: 10 người dùng, 3 nghệ sĩ, 10 bài hát, 2 playlist (test nhanh)
+2. Mock Preset: Medium      Full flow: 30 người dùng, 10 nghệ sĩ, 50 bài hát, 8 playlist (test chức năng & UI)
+3. Mock Preset: Large       Full flow: 100 người dùng, 25 nghệ sĩ, 150 bài hát, 20 playlist (test tải & phân trang)
+4. Mock người dùng          Đăng ký & đăng nhập qua /auth/signup, /auth/signin (nhập số lượng)
+5. Mock hồ sơ               Cập nhật tên & upload avatar qua /auth/profile
+6. Mock nghệ sĩ             Đăng ký nghệ sĩ mới qua /artist (nhập số lượng)
+7. Mock bài hát             Upload file MP3 & cover qua /track (nhập số lượng)
+8. Mock danh sách phát      Tạo playlist & thêm bài hát qua /playlist (nhập số lượng & tracks/list)
+0. Quay lại                 Trở về menu chính
 ```
+
+---
 
 ## Project layout
 
 ```text
 mock/
-├── main.go                     # Entry point (TUI + CLI flags -swagger, -docs, -port)
-├── swagger.html                # Swagger UI viewer độc lập (offline)
-├── swagger.json                # Đặc tả OpenAPI 3.0 (JSON)
-├── swagger.yaml                # Đặc tả OpenAPI 3.0 (YAML)
-├── cmd/
-│   └── swagger/
-│       └── main.go             # Standalone Swagger doc server CLI
-├── docs/
-│   ├── docs.go                 # Go embed package cho Swagger specs & UI
-│   ├── index.html              # Swagger UI web interface
-│   ├── swagger.json            # Đặc tả OpenAPI 3.0 (JSON)
-│   └── swagger.yaml            # Đặc tả OpenAPI 3.0 (YAML)
+├── main.go                     # Entry point (CLI subcommands + TUI)
 ├── internal/
 │   ├── api/                    # Client HTTP gọi Backend API + DTOs
 │   ├── export/                 # Xuất JSON datasets
 │   ├── generator/              # Sinh dữ liệu mock in-memory
-│   ├── mock/                   # Điều phối nghiệp vụ mock API & lưu trữ
+│   ├── mock/                   # Điều phối nghiệp vụ mock API & presets
 │   ├── model/                  # Config, preset & cấu trúc model dữ liệu
-│   ├── store/                  # Quản lý repository lưu dataset
-│   ├── swagger/                # Máy chủ HTTP phục vụ Swagger UI
+│   ├── store/                  # Quản lý repository & index dataset
 │   └── tui/                    # Giao diện dòng lệnh Bubble Tea TUI
 ├── assets/                     # Dữ liệu hạt giống (avatars, covers, songs, name lists)
-├── data/                       # Dữ liệu dataset đã lưu
+├── data/                       # Dữ liệu dataset đã lưu trữ
 └── output/                     # File JSON kết quả xuất ra
 ```

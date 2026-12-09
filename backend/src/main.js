@@ -14,6 +14,23 @@ async function bootstrap() {
     allowedHeaders: 'Content-Type,Accept,Authorization',
   });
 
+  // Parse cookies from incoming request headers
+  app.use((req, res, next) => {
+    if (!req.cookies) {
+      req.cookies = {};
+      const cookieHeader = req.headers.cookie;
+      if (cookieHeader) {
+        cookieHeader.split(';').forEach((cookie) => {
+          const parts = cookie.trim().split('=');
+          if (parts.length >= 2) {
+            req.cookies[parts[0].trim()] = decodeURIComponent(parts.slice(1).join('='));
+          }
+        });
+      }
+    }
+    next();
+  });
+
   // Handle multipart/form-data requests globally (e.g. mock generator uploads)
   const upload = multer({ storage: multer.memoryStorage() }).any();
   app.use((req, res, next) => {

@@ -10,6 +10,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { TrackService } from './track.service';
+import { extractUserId } from '../auth/jwt-auth.guard';
 
 @Controller('favorites')
 @Dependencies(TrackService)
@@ -22,13 +23,13 @@ export class FavoritesController {
   @Bind(Param('trackId'), Req())
   @HttpCode(HttpStatus.OK)
   async addFavorite(trackId, req) {
-    return this.trackService.addFavorite('user-1', trackId);
+    return this.trackService.addFavorite(extractUserId(req), trackId);
   }
 
   @Delete(':trackId')
   @Bind(Param('trackId'), Req())
   @HttpCode(HttpStatus.OK)
   async removeFavorite(trackId, req) {
-    return this.trackService.removeFavorite('user-1', trackId);
+    return this.trackService.removeFavorite(extractUserId(req), trackId);
   }
 }

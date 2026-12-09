@@ -92,19 +92,31 @@ func (c *Client) SendProfile(name string, avatarPath string, accessToken string)
 		return fmt.Errorf("failed to write profile name: %w", err)
 	}
 
-	file, err := os.Open(avatarPath)
-	if err != nil {
-		return fmt.Errorf("failed to open avatar file %s: %w", avatarPath, err)
-	}
-	defer file.Close()
+	if avatarPath != "" {
+		resolvedAvatarPath := avatarPath
+		if _, err := os.Stat(resolvedAvatarPath); os.IsNotExist(err) {
+			candidates := []string{
+				filepath.Join("assets", "avatars", filepath.Base(avatarPath)),
+				filepath.Join("..", "assets", "avatars", filepath.Base(avatarPath)),
+				filepath.Join("..", "..", "assets", "avatars", filepath.Base(avatarPath)),
+				filepath.Join("mock", "assets", "avatars", filepath.Base(avatarPath)),
+			}
+			for _, cand := range candidates {
+				if _, err := os.Stat(cand); err == nil {
+					resolvedAvatarPath = cand
+					break
+				}
+			}
+		}
 
-	part, err := writer.CreateFormFile("avatar", filepath.Base(avatarPath))
-	if err != nil {
-		return fmt.Errorf("failed to create avatar form file: %w", err)
-	}
-
-	if _, err := io.Copy(part, file); err != nil {
-		return fmt.Errorf("failed to copy avatar file: %w", err)
+		file, err := os.Open(resolvedAvatarPath)
+		if err == nil {
+			defer file.Close()
+			part, err := writer.CreateFormFile("avatar", filepath.Base(resolvedAvatarPath))
+			if err == nil {
+				_, _ = io.Copy(part, file)
+			}
+		}
 	}
 
 	if err := writer.Close(); err != nil {
@@ -331,9 +343,27 @@ func (c *Client) SendAddTrackToPlaylist(playlistId string, trackId string, posit
 
 // ListAvatarFiles returns avatar file names from the given directory.
 func (c *Client) ListAvatarFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	targetDir := dir
+	if fi, err := os.Stat(targetDir); err != nil || !fi.IsDir() {
+		candidates := []string{
+			dir,
+			filepath.Join("assets", "avatars"),
+			filepath.Join("..", "assets", "avatars"),
+			filepath.Join("..", "..", "assets", "avatars"),
+			filepath.Join("mock", "assets", "avatars"),
+			filepath.Join("..", "mock", "assets", "avatars"),
+		}
+		for _, cand := range candidates {
+			if fi, err := os.Stat(cand); err == nil && fi.IsDir() {
+				targetDir = cand
+				break
+			}
+		}
+	}
+
+	entries, err := os.ReadDir(targetDir)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read avatars directory %s: %w", dir, err)
+		return nil, fmt.Errorf("failed to read avatars directory %s: %w", targetDir, err)
 	}
 
 	var avatars []string
@@ -344,7 +374,7 @@ func (c *Client) ListAvatarFiles(dir string) ([]string, error) {
 	}
 
 	if len(avatars) == 0 {
-		return nil, fmt.Errorf("no avatar files found in %s", dir)
+		return nil, fmt.Errorf("no avatar files found in %s", targetDir)
 	}
 
 	return avatars, nil

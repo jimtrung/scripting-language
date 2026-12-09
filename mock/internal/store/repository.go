@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -227,22 +228,50 @@ func (r *DataRepository) SaveAllData(datasetName string, mockData *model.MockDat
 }
 
 // LoadAllData loads the complete dataset from the repository.
+// If complete_dataset.json does not exist, it falls back to reading individual entity files.
+// If no files exist yet (e.g. newly created dataset), it returns an empty MockDataJSON without error.
 func (r *DataRepository) LoadAllData(datasetName string) (*model.MockDataJSON, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	datasetPath := r.GetDataPath(datasetName)
-	data, err := os.ReadFile(filepath.Join(datasetPath, "complete_dataset.json"))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read complete dataset file: %w", err)
+	completePath := filepath.Join(datasetPath, "complete_dataset.json")
+	if data, err := os.ReadFile(completePath); err == nil {
+		var mockData model.MockDataJSON
+		if err := json.Unmarshal(data, &mockData); err == nil {
+			return &mockData, nil
+		}
 	}
 
-	var mockData model.MockDataJSON
-	if err := json.Unmarshal(data, &mockData); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal complete dataset: %w", err)
+	mockData := &model.MockDataJSON{
+		Users:          []model.UserJSON{},
+		Profiles:       []model.ProfileJSON{},
+		Artists:        []model.ArtistJSON{},
+		Tracks:         []model.TrackJSON{},
+		Playlists:      []model.PlaylistJSON{},
+		PlaylistTracks: []model.PlaylistTrackJSON{},
 	}
 
-	return &mockData, nil
+	if data, err := os.ReadFile(filepath.Join(datasetPath, "users.json")); err == nil {
+		_ = json.Unmarshal(data, &mockData.Users)
+	}
+	if data, err := os.ReadFile(filepath.Join(datasetPath, "profiles.json")); err == nil {
+		_ = json.Unmarshal(data, &mockData.Profiles)
+	}
+	if data, err := os.ReadFile(filepath.Join(datasetPath, "artists.json")); err == nil {
+		_ = json.Unmarshal(data, &mockData.Artists)
+	}
+	if data, err := os.ReadFile(filepath.Join(datasetPath, "tracks.json")); err == nil {
+		_ = json.Unmarshal(data, &mockData.Tracks)
+	}
+	if data, err := os.ReadFile(filepath.Join(datasetPath, "playlists.json")); err == nil {
+		_ = json.Unmarshal(data, &mockData.Playlists)
+	}
+	if data, err := os.ReadFile(filepath.Join(datasetPath, "playlist_tracks.json")); err == nil {
+		_ = json.Unmarshal(data, &mockData.PlaylistTracks)
+	}
+
+	return mockData, nil
 }
 
 // GetDatasetMetadata retrieves metadata for a dataset.
@@ -254,7 +283,7 @@ func (r *DataRepository) GetDatasetMetadata(datasetName string) (*DatasetMeta, b
 	return meta, exists
 }
 
-// ListDatasets returns all available datasets.
+// ListDatasets returns all available datasets sorted deterministically by name.
 func (r *DataRepository) ListDatasets() []*DatasetMeta {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -263,6 +292,10 @@ func (r *DataRepository) ListDatasets() []*DatasetMeta {
 	for _, meta := range r.dataIndex.Datasets {
 		datasets = append(datasets, meta)
 	}
+
+	sort.Slice(datasets, func(i, j int) bool {
+		return datasets[i].Name < datasets[j].Name
+	})
 
 	return datasets
 }

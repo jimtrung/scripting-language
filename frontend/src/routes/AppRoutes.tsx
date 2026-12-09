@@ -11,6 +11,7 @@ import ProfilePage from '@/pages/Profile/ProfilePage';
 import SettingsPage from '@/pages/Settings/SettingsPage';
 import SignupPage from '@/pages/Auth/SignupPage';
 import ForgotPasswordPage from '@/pages/Auth/ForgotPasswordPage';
+import ResetPasswordPage from '@/pages/Auth/ResetPasswordPage';
 import AdminPage from '@/pages/Admin/AdminPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
@@ -25,6 +26,7 @@ export const AppRoutes: React.FC = () => {
       <Route path="/signin" element={<SigninPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       {/* Authenticated user routes inside main app layout */}
       <Route element={<ProtectedRoute />}>

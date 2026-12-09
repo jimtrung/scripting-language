@@ -3,14 +3,14 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/jimtrung/music-streaming-mock-data/internal/mock"
-	"github.com/jimtrung/music-streaming-mock-data/internal/store"
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
-	"github.com/jimtrung/music-streaming-mock-data/internal/swagger"
+	"github.com/jimtrung/music-streaming-mock-data/internal/store"
 )
 
 // screen represents the screens of the terminal UI.
@@ -30,6 +30,9 @@ const (
 	actionNone pendingAction = iota
 	actionCreateDataset
 	actionStartMock
+	actionMockMinimal
+	actionMockMedium
+	actionMockLarge
 	actionMockUsers
 	actionMockProfiles
 	actionMockArtists
@@ -39,7 +42,6 @@ const (
 	actionExport
 	actionExit
 	actionMockAll
-	actionSwaggerDocs
 )
 
 // genKind identifies the kind of mock data being generated.
@@ -72,8 +74,9 @@ type Model struct {
 	datasets      []*store.DatasetMeta
 	datasetCursor int
 
-	mockQueue []genKind
-	mockIndex int
+	mockQueue    []genKind
+	mockIndex    int
+	activePreset string
 
 	messages []string
 
@@ -81,7 +84,6 @@ type Model struct {
 	status         string
 	lastExportPath string
 	lastExportAt   time.Time
-	swaggerShutdown func()
 }
 
 // NewModel creates a new terminal UI model.
@@ -115,7 +117,8 @@ func (m *Model) refreshDatasets() {
 		return
 	}
 	m.datasets = m.service.Store.ListDatasets()
-	if m.datasetCursor >= len(m.datasets) {
+	totalRows := len(m.datasets) + 4
+	if m.datasetCursor >= totalRows {
 		m.datasetCursor = 0
 	}
 }
@@ -128,7 +131,7 @@ func (m *Model) Init() tea.Cmd {
 // selectDataset handles Enter on the dataset list: select the highlighted dataset
 // or apply the highlighted preset/create-new row.
 func (m *Model) selectDataset() (tea.Model, tea.Cmd) {
-	totalRows := len(m.datasets) + 3
+	totalRows := len(m.datasets) + 4
 	if m.datasetCursor < 0 || m.datasetCursor >= totalRows {
 		return m, nil
 	}
@@ -138,11 +141,13 @@ func (m *Model) selectDataset() (tea.Model, tea.Cmd) {
 		name := m.datasets[row].Name
 		if err := m.service.Generator.SetDataset(name); err != nil {
 			m.status = "✗ " + err.Error()
+			m.logMessage("✗ Lỗi chọn tập dữ liệu %s: %v", name, err)
 			return m, nil
 		}
 		m.screen = screenHome
 		m.cursor = 0
 		m.status = "✓ Đã chọn tập dữ liệu: " + name
+		m.logMessage("✓ Đã chọn tập dữ liệu: %s", name)
 		m.refreshDatasets()
 		return m, nil
 	}
@@ -153,7 +158,7 @@ func (m *Model) selectDataset() (tea.Model, tea.Cmd) {
 		// Create new (custom name).
 		m.screen = screenInput
 		m.pendingAction = actionCreateDataset
-		m.prompt = "Tên tập dữ liệu mới"
+		m.prompt = "Tên tập dữ liệu mới (custom dataset name)"
 		m.textActive = true
 		m.text.Focus()
 		m.text.SetValue("")
@@ -167,7 +172,7 @@ func (m *Model) selectDataset() (tea.Model, tea.Cmd) {
 		}{
 			{key: "minimal", name: "minimal", users: 10},
 			{key: "medium", name: "medium", users: 30},
-			{key: "large", name: "large", users: 50},
+			{key: "large", name: "large", users: 100},
 		}
 		p := presets[offset-1]
 		if _, exists := m.service.Store.GetDatasetMetadata(p.name); !exists {
@@ -183,6 +188,7 @@ func (m *Model) selectDataset() (tea.Model, tea.Cmd) {
 		m.screen = screenHome
 		m.cursor = 0
 		m.status = fmt.Sprintf("✓ Đã chọn preset %s (%d người dùng)", p.name, p.users)
+		m.logMessage("✓ Đã chọn preset %s (%d người dùng)", p.name, p.users)
 		m.refreshDatasets()
 		return m, nil
 	}
@@ -190,7 +196,58 @@ func (m *Model) selectDataset() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// selectMock handles Enter on the mock submenu: start individual mock or "mock all".
+// deleteDataset removes the highlighted dataset from the store.
+func (m *Model) deleteDataset() (tea.Model, tea.Cmd) {
+	if m.datasetCursor < 0 || m.datasetCursor >= len(m.datasets) {
+		m.status = "Vui lòng dùng phím mũi tên ↑/↓ để chọn tập dữ liệu cần xóa."
+		return m, nil
+	}
+
+	target := m.datasets[m.datasetCursor].Name
+	if err := m.service.Store.DeleteDataset(target); err != nil {
+		m.status = "✗ Không thể xóa: " + err.Error()
+		m.logMessage("✗ Không thể xóa %s: %v", target, err)
+		return m, nil
+	}
+
+	m.logMessage("✓ Đã xóa tập dữ liệu: %s", target)
+	m.status = "✓ Đã xóa tập dữ liệu: " + target
+
+	// If the deleted dataset was active, fallback to default or minimal
+	if m.service.Generator.DatasetName == target {
+		fallback := "default"
+		if _, exists := m.service.Store.GetDatasetMetadata(fallback); !exists {
+			_ = m.service.Store.CreateDataset(fallback)
+		}
+		_ = m.service.Generator.SetDataset(fallback)
+	}
+
+	m.refreshDatasets()
+	if m.datasetCursor >= len(m.datasets) && len(m.datasets) > 0 {
+		m.datasetCursor = len(m.datasets) - 1
+	}
+	return m, nil
+}
+
+// startPreset initiates a full preset mocking sequence.
+func (m *Model) startPreset(name string, label string, desc string) (tea.Model, tea.Cmd) {
+	if m.service.Generator.DatasetName == "" || m.service.Generator.DatasetName == "(none)" {
+		if _, exists := m.service.Store.GetDatasetMetadata(name); !exists {
+			_ = m.service.Store.CreateDataset(name)
+		}
+		_ = m.service.Generator.SetDataset(name)
+		m.refreshDatasets()
+	}
+	m.activePreset = name
+	m.mockQueue = []genKind{genUsers, genProfiles, genArtists, genTracks, genPlaylists}
+	m.mockIndex = 0
+	m.screen = screenHome
+	m.cursor = 0
+	m.logMessage("▶ Bắt đầu mock Preset %s (%s)...", strings.ToUpper(name), desc)
+	return m, m.runMockAllNext()
+}
+
+// selectMock handles Enter on the mock submenu: start individual mock or preset mock.
 func (m *Model) selectMock() (tea.Model, tea.Cmd) {
 	mockActions := mockActionsList()
 	if m.cursor < 0 || m.cursor >= len(mockActions) {
@@ -198,14 +255,14 @@ func (m *Model) selectMock() (tea.Model, tea.Cmd) {
 	}
 	act := mockActions[m.cursor].pending
 	switch act {
+	case actionMockMinimal:
+		return m.startPreset("minimal", "Minimal", "10 users, 3 artists, 10 tracks, 2 playlists")
+	case actionMockMedium:
+		return m.startPreset("medium", "Medium", "30 users, 10 artists, 50 tracks, 8 playlists")
+	case actionMockLarge:
+		return m.startPreset("large", "Large", "100 users, 25 artists, 150 tracks, 20 playlists")
 	case actionMockAll:
-		// Build ordered dependency queue: users → profiles → artists → tracks → playlists
-		m.mockQueue = []genKind{genUsers, genProfiles, genArtists, genTracks, genPlaylists}
-		m.mockIndex = 0
-		m.screen = screenHome
-		m.cursor = 0
-		m.logMessage("▶ Bắt đầu mock TẤT CẢ dữ liệu (5 bước qua API)...")
-		return m, m.runMockAllNext()
+		return m.startPreset("minimal", "Minimal", "tất cả dữ liệu")
 	case actionMockUsers:
 		m.logMessage("▶ Bắt đầu mock người dùng qua API...")
 		return m.runAction(action{pending: act})
@@ -233,13 +290,18 @@ func (m *Model) selectMock() (tea.Model, tea.Cmd) {
 func (m *Model) runMockAllNext() tea.Cmd {
 	if m.mockIndex >= len(m.mockQueue) {
 		m.status = "✓ Mock tất cả dữ liệu qua API hoàn thành"
+		m.activePreset = ""
 		return nil
 	}
 	kind := m.mockQueue[m.mockIndex]
 	m.mockIndex++
 
 	// Read preset configurations if available
-	cfg := model.GetPresetConfig(m.currentDatasetName())
+	presetName := m.activePreset
+	if presetName == "" {
+		presetName = m.currentDatasetName()
+	}
+	cfg := model.GetPresetConfig(presetName)
 	userCount := 10
 	artistCount := 3
 	trackCount := 10
@@ -355,28 +417,34 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursor = 0
 				return m, nil
 			}
+		case tea.KeyDelete, tea.KeyBackspace:
+			if m.screen == screenDataset {
+				return m.deleteDataset()
+			}
 		case tea.KeyUp:
 			if m.screen == screenHome {
 				m.cursor = (m.cursor - 1 + len(menuActions())) % len(menuActions())
 			} else if m.screen == screenDataset {
-				total := len(m.datasets) + 3
+				total := len(m.datasets) + 4
 				if total > 0 {
 					m.datasetCursor = (m.datasetCursor - 1 + total) % total
 				}
 			} else if m.screen == screenMock {
-				m.cursor = (m.cursor - 1 + 7) % 7
+				total := len(mockActionsList())
+				m.cursor = (m.cursor - 1 + total) % total
 			}
 			return m, nil
 		case tea.KeyDown:
 			if m.screen == screenHome {
 				m.cursor = (m.cursor + 1) % len(menuActions())
 			} else if m.screen == screenDataset {
-				total := len(m.datasets) + 3
+				total := len(m.datasets) + 4
 				if total > 0 {
 					m.datasetCursor = (m.datasetCursor + 1) % total
 				}
 			} else if m.screen == screenMock {
-				m.cursor = (m.cursor + 1) % 7
+				total := len(mockActionsList())
+				m.cursor = (m.cursor + 1) % total
 			}
 			return m, nil
 		case tea.KeyEnter:
@@ -394,9 +462,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// Handle quick number shortcuts
+		// Handle quick number shortcuts and string-based keys
 		if m.screen == screenHome {
 			switch msg.String() {
+			case "enter", "\r", "\n":
+				return m.runAction(menuActions()[m.cursor])
 			case "1":
 				m.cursor = 0
 				return m.runAction(menuActions()[0])
@@ -406,21 +476,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "3":
 				m.cursor = 2
 				return m.runAction(menuActions()[2])
-			case "4":
-				m.cursor = 3
-				return m.runAction(menuActions()[3])
 			case "0", "q":
 				return m.runAction(action{pending: actionExit})
 			}
 		} else if m.screen == screenMock {
 			switch msg.String() {
-			case "1":
+			case "enter", "\r", "\n":
+				return m.selectMock()
+			case "1", "m":
 				m.cursor = 0
 				return m.selectMock()
-			case "2":
+			case "2", "e":
 				m.cursor = 1
 				return m.selectMock()
-			case "3":
+			case "3", "l":
 				m.cursor = 2
 				return m.selectMock()
 			case "4":
@@ -432,6 +501,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "6":
 				m.cursor = 5
 				return m.selectMock()
+			case "7":
+				m.cursor = 6
+				return m.selectMock()
+			case "8":
+				m.cursor = 7
+				return m.selectMock()
 			case "0", "q":
 				m.screen = screenHome
 				m.cursor = 0
@@ -439,9 +514,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else if m.screen == screenDataset {
 			switch msg.String() {
+			case "enter", "\r", "\n":
+				return m.selectDataset()
 			case "c":
 				m.datasetCursor = len(m.datasets)
 				return m.selectDataset()
+			case "d", "x":
+				return m.deleteDataset()
 			case "1":
 				m.datasetCursor = len(m.datasets) + 1
 				return m.selectDataset()
@@ -468,6 +547,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if len(m.mockQueue) > 0 {
 				m.mockQueue = nil
 				m.mockIndex = 0
+				m.activePreset = ""
 			}
 			return m, nil
 		}
@@ -476,6 +556,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.mockQueue) > 0 && m.mockIndex < len(m.mockQueue) {
 			return m, m.runMockAllNext()
 		}
+		m.activePreset = ""
 		m.status = m.successStatus(msg.kind)
 		return m, nil
 	case exportDoneMsg:
@@ -550,28 +631,9 @@ func (m *Model) runAction(selected action) (tea.Model, tea.Cmd) {
 		m.text.Focus()
 		m.text.SetValue("")
 		return m, nil
-	case actionSwaggerDocs:
-		if m.swaggerShutdown == nil {
-			server := swagger.NewServer(swagger.DefaultPort)
-			docURL, shutdown, err := server.StartAsync()
-			if err != nil {
-				m.logMessage("✗ Không thể mở Swagger UI: %v", err)
-			} else {
-				m.swaggerShutdown = shutdown
-				m.logMessage("✓ Swagger API Docs đang chạy tại: %s", docURL)
-				_ = swagger.OpenBrowser(docURL)
-			}
-		} else {
-			m.logMessage("✓ Swagger API Docs đã mở tại: http://localhost:%d/docs/", swagger.DefaultPort)
-			_ = swagger.OpenBrowser(fmt.Sprintf("http://localhost:%d/docs/", swagger.DefaultPort))
-		}
-		return m, nil
 	case actionExport:
 		return m.startExport()
 	case actionExit:
-		if m.swaggerShutdown != nil {
-			m.swaggerShutdown()
-		}
 		return m, func() tea.Msg { return tea.QuitMsg{} }
 	}
 
@@ -636,20 +698,25 @@ func (m *Model) submitInput() (tea.Model, tea.Cmd) {
 		if _, exists := m.service.Store.GetDatasetMetadata(name); exists {
 			if err := m.service.Generator.SetDataset(name); err != nil {
 				m.status = "✗ " + err.Error()
+				m.logMessage("✗ Lỗi chọn tập dữ liệu %s: %v", name, err)
 				return m, nil
 			}
 		} else {
 			if err := m.service.Store.CreateDataset(name); err != nil {
 				m.status = "✗ " + err.Error()
+				m.logMessage("✗ Lỗi tạo tập dữ liệu %s: %v", name, err)
 				return m, nil
 			}
 			if err := m.service.Generator.SetDataset(name); err != nil {
 				m.status = "✗ " + err.Error()
+				m.logMessage("✗ Lỗi chọn tập dữ liệu %s: %v", name, err)
 				return m, nil
 			}
 		}
 
-		m.status = "✓ Đã chọn tập dữ liệu: " + name
+		m.refreshDatasets()
+		m.status = "✓ Đã tạo và chọn tập dữ liệu: " + name
+		m.logMessage("✓ Đã tạo và chọn tập dữ liệu: %s", name)
 		m.lastExportPath = ""
 		return m, nil
 	case actionMockUsers:

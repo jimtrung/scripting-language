@@ -214,6 +214,15 @@
       "FAIR": "Trung bình",
       "STRONG": "Mạnh",
       "EXCELLENT": "Rất mạnh"
-    }
+    },
+    "resetPasswordOverline": "Mật khẩu mới",
+    "resetPasswordTitle": "Đặt mật khẩu mới",
+    "resetPasswordSubtitle": "Nhập mật khẩu mới của bạn bên dưới.",
+    "newPassword": "Mật khẩu mới",
+    "newPasswordPlaceholder": "Nhập mật khẩu mới",
+    "resetPasswordSuccess": "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập ngay.",
+    "resetPasswordButton": "Đặt lại mật khẩu",
+    "resettingPassword": "Đang đặt lại...",
+    "missingResetToken": "Không tìm thấy mã xác thực. Vui lòng yêu cầu liên kết mới."
   }
 }

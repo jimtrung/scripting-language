@@ -1,30 +1,60 @@
-import { useEffect, useState } from "react"
-import { authApi } from "../api/auth.api";
-import { Profile } from "../types/profile.types";
-import { MINIO_BASE_URL } from "../constants/env";
-import { normalizeProfile } from "../utils/profile";
+import { useEffect, useState } from 'react';
+import { authApi } from '../api/auth.api';
+import { Profile } from '../types/profile.types';
+import { MINIO_BASE_URL } from '../constants/env';
+import { normalizeProfile } from '../utils/profile';
+import {
+  getCookie,
+  setCookie,
+  deleteCookie,
+  isTokenExpired,
+} from '../utils/cookie';
 
 export const useAuth = () => {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);  
-  
+  const [profile, setProfile] = useState<Profile | null>(null);
+
   const signup = async (username: string, email: string, password: string) => {
-    await authApi.signup({ username, email, password});
+    const res = await authApi.signup({ username, email, password });
+    if (res?.accessToken) {
+      setCookie('access_token', res.accessToken, 2);
+      localStorage.setItem('access_token', res.accessToken);
+    }
+    if (res?.refreshToken) {
+      setCookie('refresh_token', res.refreshToken, 168);
+      localStorage.setItem('refresh_token', res.refreshToken);
+    }
+    return res;
   };
-  
+
   const signin = async (username: string, password: string) => {
     const res = await authApi.signin({ username, password });
-    localStorage.setItem("access_token", res.accessToken);
+    if (res?.accessToken) {
+      setCookie('access_token', res.accessToken, 2);
+      localStorage.setItem('access_token', res.accessToken);
+    }
+    if (res?.refreshToken) {
+      setCookie('refresh_token', res.refreshToken, 168);
+      localStorage.setItem('refresh_token', res.refreshToken);
+    }
     const [profileData] = await Promise.all([getProfile(), getMe()]);
     return profileData;
   };
 
   const logout = async () => {
-    await authApi.logout();
-    localStorage.removeItem("access_token");
+    try {
+      await authApi.logout();
+    } finally {
+      deleteCookie('access_token');
+      deleteCookie('refresh_token');
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
+      setUser(null);
+      setProfile(null);
+    }
   };
-  
+
   const getProfile = async () => {
     const profileData = await authApi.profile();
     const normalized = normalizeProfile(profileData);
@@ -37,45 +67,89 @@ export const useAuth = () => {
     }
     return null;
   };
-  
+
   const updateProfile = async (name?: string, avatar?: any) => {
-    const profileData = await authApi.updateProfile({name, avatar});
+    const profileData = await authApi.updateProfile({ name, avatar });
     setProfile(profileData);
-  }
+  };
 
   const getMe = async () => {
     const userData = await authApi.me();
     setUser(userData);
   };
-  
+
   const refresh = async () => {
-    const res = await authApi.refresh();
-    return res.accessToken;
-  }
-  
+    const refreshToken =
+      getCookie('refresh_token') ||
+      localStorage.getItem('refresh_token') ||
+      undefined;
+    const res = await authApi.refresh({ refreshToken });
+    if (res?.accessToken) {
+      setCookie('access_token', res.accessToken, 2);
+      localStorage.setItem('access_token', res.accessToken);
+      if (res?.refreshToken) {
+        setCookie('refresh_token', res.refreshToken, 168);
+        localStorage.setItem('refresh_token', res.refreshToken);
+      }
+      return res.accessToken;
+    }
+    return null;
+  };
+
   const forgotPassword = async (email: string) => {
     return await authApi.forgotPassword({ email });
-  }
-  
+  };
+
+  const resetPassword = async (token: string, password: string) => {
+    return await authApi.resetPassword({ token, password });
+  };
+
   useEffect(() => {
     const initAuth = async () => {
       try {
-        if (localStorage.getItem("access_token") === null) {
-          const accessToken = await refresh();
-          localStorage.setItem("access_token", accessToken);
+        let token =
+          getCookie('access_token') || localStorage.getItem('access_token');
+
+        // If access token is missing or expired, search for refresh token
+        if (!token || isTokenExpired(token)) {
+          const refreshToken =
+            getCookie('refresh_token') ||
+            localStorage.getItem('refresh_token');
+
+          if (refreshToken && !isTokenExpired(refreshToken)) {
+            const res = await authApi.refresh({ refreshToken });
+            if (res?.accessToken) {
+              setCookie('access_token', res.accessToken, 2);
+              localStorage.setItem('access_token', res.accessToken);
+              if (res?.refreshToken) {
+                setCookie('refresh_token', res.refreshToken, 168);
+                localStorage.setItem('refresh_token', res.refreshToken);
+              }
+              token = res.accessToken;
+            }
+          } else {
+            // Neither access token nor refresh token is valid
+            deleteCookie('access_token');
+            deleteCookie('refresh_token');
+            localStorage.removeItem('access_token');
+            localStorage.removeItem('refresh_token');
+            token = null;
+          }
         }
-        
-        await Promise.all([getProfile(), getMe()]);
+
+        if (token) {
+          await Promise.all([getProfile(), getMe()]);
+        }
       } catch (error) {
-        console.error("Auth initialization failed:", error);
+        console.error('Auth initialization failed:', error);
       } finally {
         setLoading(false);
       }
     };
-    
+
     initAuth();
   }, []);
-  
+
   return {
     loading,
     user,
@@ -87,6 +161,7 @@ export const useAuth = () => {
     getProfile,
     updateProfile,
     refresh,
-    forgotPassword
-  }
-}
+    forgotPassword,
+    resetPassword,
+  };
+};
