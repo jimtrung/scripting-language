@@ -8,6 +8,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { TrackService } from './track.service';
+import { isSafeMediaUrl } from '../security/file-validation';
 
 @Controller('stream')
 @Dependencies(TrackService)
@@ -22,6 +23,11 @@ export class StreamController {
     try {
       const track = await this.trackService.findById(trackId);
       if (track && track.audio_url) {
+        if (!isSafeMediaUrl(track.audio_url)) {
+          return res
+            .status(HttpStatus.BAD_REQUEST)
+            .json({ message: 'Invalid audio stream URL' });
+        }
         return res.redirect(track.audio_url);
       }
       return res.status(HttpStatus.NOT_FOUND).json({ message: 'Audio stream not found' });

@@ -95,7 +95,7 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
   // TC-03: User không tồn tại
   // ----------------------------------------------------------
   describe('TC-03: User không tồn tại', () => {
-    it('❌ nonexistent_user_xyz → 404', async () => {
+    it('❌ nonexistent_user_xyz → 401 (prevents username enumeration)', async () => {
       try {
         await api.post('/auth/signin', {
           username: 'nonexistent_user_xyz',
@@ -103,7 +103,7 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
         });
         expect.unreachable('Should have thrown');
       } catch (err: any) {
-        expect(err.response.status).toBe(404);
+        expect(err.response.status).toBe(401);
       }
     });
 
@@ -174,7 +174,7 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
   // TC-05: Case sensitivity
   // ----------------------------------------------------------
   describe('TC-05: Case sensitivity', () => {
-    it('❌ ARETHA (uppercase) / NF → 404 (case-sensitive)', async () => {
+    it('❌ ARETHA (uppercase) / NF → 401 (case-sensitive)', async () => {
       try {
         await api.post('/auth/signin', {
           username: 'ARETHA',
@@ -182,7 +182,7 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
         });
         expect.unreachable('Should have thrown - username is case-sensitive');
       } catch (err: any) {
-        expect(err.response.status).toBe(404);
+        expect(err.response.status).toBe(401);
       }
     });
 
@@ -203,7 +203,7 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
   // TC-06: Payload bất thường (SQL injection, XSS)
   // ----------------------------------------------------------
   describe('TC-06: Payload bất thường', () => {
-    it('❌ SQL injection trong username → 404', async () => {
+    it('❌ SQL injection trong username → 401', async () => {
       try {
         await api.post('/auth/signin', {
           username: "' OR 1=1 --",
@@ -211,11 +211,11 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
         });
         expect.unreachable('Should have thrown');
       } catch (err: any) {
-        expect(err.response.status).toBe(404);
+        expect(err.response.status).toBe(401);
       }
     });
 
-    it('❌ XSS trong username → 404', async () => {
+    it('❌ XSS trong username → 401', async () => {
       try {
         await api.post('/auth/signin', {
           username: '<script>alert("xss")</script>',
@@ -223,7 +223,7 @@ describe('POST /auth/signin – Kiểm thử API đăng nhập (real request)', 
         });
         expect.unreachable('Should have thrown');
       } catch (err: any) {
-        expect(err.response.status).toBe(404);
+        expect(err.response.status).toBe(401);
       }
     });
   });

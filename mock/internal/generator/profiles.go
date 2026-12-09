@@ -23,14 +23,34 @@ func (pg *ProfileGenerator) Generate() error {
 		return fmt.Errorf("no users found in context")
 	}
 
-	profiles := make([]model.ProfileJSON, len(users))
+	existingProfiles := pg.ctx.GetProfiles()
+	existingByUser := make(map[string]struct{}, len(existingProfiles))
+	for _, p := range existingProfiles {
+		existingByUser[p.UserId] = struct{}{}
+	}
+
+	avatarFiles := pg.ctx.AvatarFiles
+	profiles := make([]model.ProfileJSON, 0, len(users))
 	for i, user := range users {
-		profiles[i] = model.ProfileJSON{
+		if _, exists := existingByUser[user.Id]; exists {
+			continue
+		}
+
+		avatarUrl := ""
+		if len(avatarFiles) > 0 {
+			avatarUrl = avatarFiles[i%len(avatarFiles)]
+		}
+
+		profiles = append(profiles, model.ProfileJSON{
 			UserId:    user.Id,
 			Name:      fmt.Sprintf("%s Profile", user.Username),
-			AvatarUrl: "",
+			AvatarUrl: avatarUrl,
 			Bio:       fmt.Sprintf("This is the profile of %s", user.Username),
-		}
+		})
+	}
+
+	if len(profiles) == 0 {
+		return nil
 	}
 
 	return pg.ctx.AddProfiles(profiles)

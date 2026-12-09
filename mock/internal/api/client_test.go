@@ -121,3 +121,59 @@ func TestSendTrack(t *testing.T) {
 		t.Fatalf("expected id %s, got %s", expectedId, id)
 	}
 }
+
+func TestSendProfile(t *testing.T) {
+	tempDir := t.TempDir()
+	avatarPath := filepath.Join(tempDir, "avatar.png")
+	if err := os.WriteFile(avatarPath, []byte("\x89PNG\r\n\x1a\nfake png content"), 0o644); err != nil {
+		t.Fatalf("failed to create temp avatar file: %v", err)
+	}
+
+	userId := uuid.New().String()
+	expectedAvatarURL := "http://127.0.0.1:9000/scripting-language/images/avatars/" + userId + ".png"
+
+	client := NewClient("http://mock-api.local")
+	client.HTTPClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/auth/profile" {
+			t.Fatalf("unexpected path: %s", r.URL.Path)
+		}
+		if r.Method != http.MethodPut {
+			t.Fatalf("unexpected method: %s", r.Method)
+		}
+		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			t.Fatalf("failed to parse multipart form: %v", err)
+		}
+		if r.FormValue("name") != "Alice Profile" {
+			t.Fatalf("expected name Alice Profile, got %s", r.FormValue("name"))
+		}
+
+		avatarFile, header, err := r.FormFile("avatar")
+		if err != nil {
+			t.Fatalf("missing avatar file: %v", err)
+		}
+		defer avatarFile.Close()
+
+		if ct := header.Header.Get("Content-Type"); ct != "image/png" {
+			t.Fatalf("expected avatar Content-Type image/png, got %s", ct)
+		}
+
+		respBody, _ := json.Marshal(map[string]interface{}{
+			"id":         userId,
+			"name":       "Alice Profile",
+			"avatar_url": expectedAvatarURL,
+		})
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(bytes.NewReader(respBody)),
+		}, nil
+	})
+
+	avatarURL, err := client.SendProfile("Alice Profile", avatarPath, "mock-token")
+	if err != nil {
+		t.Fatalf("SendProfile returned error: %v", err)
+	}
+	if avatarURL != expectedAvatarURL {
+		t.Fatalf("expected avatar URL %s, got %s", expectedAvatarURL, avatarURL)
+	}
+}

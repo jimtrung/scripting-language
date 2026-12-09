@@ -8,7 +8,7 @@ import {
   Body,
 } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
-import { extractUserId } from '../auth/jwt-auth.guard';
+import { requireAuth } from '../auth/jwt-auth.guard';
 
 @Controller('users')
 @Dependencies(AuthService)
@@ -20,14 +20,14 @@ export class UsersController {
   @Get('profile')
   @Bind(Req())
   async getProfile(req) {
-    const userId = extractUserId(req) || 'u-1';
+    const { userId } = requireAuth(req);
     return this.authService.getProfile(userId);
   }
 
   @Put('profile')
   @Bind(Req(), Body())
   async updateProfile(req, body) {
-    const userId = extractUserId(req) || 'u-1';
+    const { userId } = requireAuth(req);
     const { name, avatar } = body || {};
     return this.authService.updateProfile(userId, { name, avatar });
   }

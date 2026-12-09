@@ -9,10 +9,14 @@ import {
   Delete,
   Param,
   Body,
+  Req,
   HttpCode,
   HttpStatus,
+  HttpException,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
+import { requireRole } from '../auth/jwt-auth.guard';
+import { logSecurityEvent, getClientIp } from '../security/security-logger';
 
 @Controller('admin')
 @Dependencies(AdminService)
@@ -22,95 +26,155 @@ export class AdminController {
   }
 
   @Post('auth/login')
-  @Bind(Body())
-  @HttpCode(HttpStatus.OK)
-  async login(body) {
-    return {
-      access_token: 'admin-jwt-token-placeholder',
-      user: {
-        id: 'admin-1',
-        username: (body && body.username) || 'admin',
-        role: 'administrator',
-      },
-    };
+  @HttpCode(HttpStatus.NOT_IMPLEMENTED)
+  async login() {
+    throw new HttpException(
+      'Use /auth/signin with an administrator account',
+      HttpStatus.NOT_IMPLEMENTED,
+    );
   }
 
   @Post('auth/logout')
+  @Bind(Req())
   @HttpCode(HttpStatus.OK)
-  async logout() {
+  async logout(req) {
+    await requireRole(req, ['admin']);
     return { message: 'Admin logged out' };
   }
 
   @Get('stats')
-  async getStats() {
+  @Bind(Req())
+  async getStats(req) {
+    await requireRole(req, ['admin']);
     return this.adminService.getStats();
   }
 
   @Get('analytics/overview')
-  async getAnalyticsOverview() {
+  @Bind(Req())
+  async getAnalyticsOverview(req) {
+    await requireRole(req, ['admin']);
     return this.adminService.getStats();
   }
 
   @Get('users')
-  async getUsers() {
+  @Bind(Req())
+  async getUsers(req) {
+    await requireRole(req, ['admin']);
     return this.adminService.getUsers();
   }
 
   @Get('artists')
-  async getArtists() {
+  @Bind(Req())
+  async getArtists(req) {
+    await requireRole(req, ['admin']);
     return this.adminService.getArtists();
   }
 
   @Delete('users/:id')
-  @Bind(Param('id'))
-  async deleteUser(id) {
-    return this.adminService.deleteUser(id);
+  @Bind(Param('id'), Req())
+  async deleteUser(id, req) {
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.adminService.deleteUser(id);
+    logSecurityEvent('admin_user_deleted', {
+      actorId: actor.userId,
+      targetUserId: id,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Put('users/:id')
-  @Bind(Param('id'), Body())
-  async updateUserRole(id, body) {
-    return this.adminService.updateUserRole(id, body || {});
+  @Bind(Param('id'), Body(), Req())
+  async updateUserRole(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.adminService.updateUserRole(id, body || {});
+    logSecurityEvent('admin_user_role_updated', {
+      actorId: actor.userId,
+      targetUserId: id,
+      newRole: body?.role,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Patch('users/:id/status')
-  @Bind(Param('id'), Body())
-  async updateUserStatus(id, body) {
-    return this.adminService.updateUserRole(id, body || {});
+  @Bind(Param('id'), Body(), Req())
+  async updateUserStatus(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.adminService.updateUserRole(id, body || {});
+    logSecurityEvent('admin_user_status_updated', {
+      actorId: actor.userId,
+      targetUserId: id,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Patch('users/:id/role')
-  @Bind(Param('id'), Body())
-  async patchUserRole(id, body) {
-    return this.adminService.updateUserRole(id, body || {});
+  @Bind(Param('id'), Body(), Req())
+  async patchUserRole(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.adminService.updateUserRole(id, body || {});
+    logSecurityEvent('admin_user_role_updated', {
+      actorId: actor.userId,
+      targetUserId: id,
+      newRole: body?.role,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Delete('artists/:id')
-  @Bind(Param('id'))
-  async deleteArtist(id) {
-    return this.adminService.deleteArtist(id);
+  @Bind(Param('id'), Req())
+  async deleteArtist(id, req) {
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.adminService.deleteArtist(id);
+    logSecurityEvent('admin_artist_deleted', {
+      actorId: actor.userId,
+      targetArtistId: id,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Delete('tracks/:id')
-  @Bind(Param('id'))
-  async deleteTrack(id) {
-    return this.adminService.deleteTrack(id);
+  @Bind(Param('id'), Req())
+  async deleteTrack(id, req) {
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.adminService.deleteTrack(id);
+    logSecurityEvent('admin_track_deleted', {
+      actorId: actor.userId,
+      targetTrackId: id,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Get('moderation/queue')
-  async getModerationQueue() {
+  @Bind(Req())
+  async getModerationQueue(req) {
+    await requireRole(req, ['admin']);
     return this.adminService.getModerationQueue();
   }
 
   @Post('moderation/action')
-  @Bind(Body())
+  @Bind(Body(), Req())
   @HttpCode(HttpStatus.OK)
-  async handleModerationAction(body) {
+  async handleModerationAction(body, req) {
+    const actor = await requireRole(req, ['admin']);
+    logSecurityEvent('admin_moderation_action', {
+      actorId: actor.userId,
+      action: body?.action,
+      targetId: body?.id,
+      ip: getClientIp(req),
+    });
     return this.adminService.handleModerationAction(body || {});
   }
 
   @Get('catalog')
-  async getCatalog() {
+  @Bind(Req())
+  async getCatalog(req) {
+    await requireRole(req, ['admin']);
     return this.adminService.getCatalog();
   }
 }

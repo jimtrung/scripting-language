@@ -1,18 +1,40 @@
 import jwt from 'jsonwebtoken';
+import {
+  UnauthorizedException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { query, isUuid } from '../database/pool';
+import { getClientIp, logSecurityEvent } from '../security/security-logger';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+export const JWT_ALGORITHM = 'HS256';
+const DEFAULT_DEV_SECRET = 'your-secret-key';
 
 /**
- * Extracts the userId (sub claim) from a Bearer JWT in the Authorization header
- * or from the access_token cookie.
- * Returns null if the token is missing, malformed, or invalid.
+ * Resolve JWT signing secret. Fails closed in production if missing or default.
  */
-export function extractUserId(request) {
+export function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (!secret || secret === DEFAULT_DEV_SECRET || secret.length < 32)
+  ) {
+    throw new Error(
+      'JWT_SECRET must be set to a strong secret (>= 32 chars) in production',
+    );
+  }
+  return secret || DEFAULT_DEV_SECRET;
+}
+
+/**
+ * Extract and verify the access JWT payload from Authorization Bearer header
+ * or the access_token cookie. Rejects refresh tokens.
+ */
+export function extractAuthPayload(request) {
   let token = null;
   const authHeader = request?.headers?.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    token = authHeader.split(' ')[1];
-  } else if (request?.cookies && request?.cookies?.access_token) {
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  } else if (request?.cookies && request.cookies.access_token) {
     token = request.cookies.access_token;
   }
 
@@ -21,10 +43,95 @@ export function extractUserId(request) {
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    return decoded.sub;
+    const decoded = jwt.verify(token, getJwtSecret(), {
+      algorithms: [JWT_ALGORITHM],
+    });
+    if (!decoded || typeof decoded !== 'object' || decoded.type === 'refresh') {
+      return null;
+    }
+    return {
+      userId: decoded.sub || null,
+      role: decoded.role || 'listener',
+      username: decoded.username || null,
+      email: decoded.email || null,
+    };
   } catch {
     return null;
   }
 }
 
+/**
+ * Extracts the userId (sub claim) from a Bearer JWT in the Authorization header
+ * or from the access_token cookie.
+ * Returns null if the token is missing, malformed, or invalid.
+ */
+export function extractUserId(request) {
+  const payload = extractAuthPayload(request);
+  return payload ? payload.userId : null;
+}
+
+/**
+ * Enforce that the incoming request has a valid authenticated user.
+ */
+export function requireAuth(request) {
+  const payload = extractAuthPayload(request);
+  if (!payload || !payload.userId) {
+    logSecurityEvent(
+      'auth_required_denied',
+      {
+        ip: getClientIp(request),
+        method: request?.method,
+        path: request?.originalUrl || request?.url,
+      },
+      'warn',
+    );
+    throw new UnauthorizedException('Authentication required');
+  }
+  return payload;
+}
+
+/**
+ * Enforce that the authenticated user has one of the allowed roles,
+ * verified against the current database role (prevents stale-JWT privilege retention).
+ */
+export async function requireRole(request, allowedRoles = []) {
+  const payload = requireAuth(request);
+
+  let effectiveRole = payload.role;
+  if (isUuid(payload.userId)) {
+    const res = await query('SELECT role FROM users WHERE id = $1', [
+      payload.userId,
+    ]);
+    if (!res.rows[0]) {
+      logSecurityEvent(
+        'authz_user_not_found',
+        {
+          userId: payload.userId,
+          ip: getClientIp(request),
+          path: request?.originalUrl || request?.url,
+        },
+        'warn',
+      );
+      throw new UnauthorizedException('User account no longer exists');
+    }
+    effectiveRole = res.rows[0].role;
+  }
+
+  if (!allowedRoles.includes(effectiveRole)) {
+    logSecurityEvent(
+      'authz_role_denied',
+      {
+        userId: payload.userId,
+        role: effectiveRole,
+        requiredRoles: allowedRoles,
+        ip: getClientIp(request),
+        method: request?.method,
+        path: request?.originalUrl || request?.url,
+      },
+      'warn',
+    );
+    throw new ForbiddenException('Insufficient permissions');
+  }
+
+  return { ...payload, role: effectiveRole };
+}

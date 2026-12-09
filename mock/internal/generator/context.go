@@ -109,6 +109,29 @@ func (ctx *GeneratorContext) SetDataset(datasetName string) error {
 	return nil
 }
 
+// ResetData clears all in-memory collections and tokens for the active dataset
+// and reloads the asset pools, without loading previously saved records from disk.
+func (ctx *GeneratorContext) ResetData() error {
+	ctx.Mutex.Lock()
+	ctx.Users = []model.UserJSON{}
+	ctx.Profiles = []model.ProfileJSON{}
+	ctx.Artists = []model.ArtistJSON{}
+	ctx.Tracks = []model.TrackJSON{}
+	ctx.Playlists = []model.PlaylistJSON{}
+	ctx.PlaylistTracks = []model.PlaylistTrackJSON{}
+	ctx.UserTokens = make(map[string]string)
+	ctx.ArtistTokens = make(map[string]string)
+	ctx.TrackIdMap = make(map[string]string)
+	ctx.Status = "in-progress"
+	ctx.Mutex.Unlock()
+
+	if err := ctx.loadAssets(); err != nil {
+		return fmt.Errorf("failed to load assets: %w", err)
+	}
+
+	return nil
+}
+
 // findAssetsDir locates the assets directory from current or parent directories.
 func findAssetsDir() string {
 	candidates := []string{
@@ -138,7 +161,7 @@ func (ctx *GeneratorContext) loadAssets() error {
 	ctx.ArtistNames = ctx.readAssetLines(filepath.Join(baseDir, "artist_names.txt"))
 	ctx.TrackTitles = ctx.readAssetLines(filepath.Join(baseDir, "track_titles.txt"))
 	ctx.PlaylistNames = ctx.readAssetLines(filepath.Join(baseDir, "playlist_names.txt"))
-	ctx.AvatarFiles = ctx.readAssetLines(filepath.Join(baseDir, "avatars"))
+	ctx.AvatarFiles = ctx.readImageAssetPaths(filepath.Join(baseDir, "avatars"))
 	ctx.SongFiles = ctx.readAssetPaths(filepath.Join(baseDir, "songs"), ".mp3")
 	ctx.CoverFiles = ctx.readAssetPaths(filepath.Join(baseDir, "covers"), ".jpg")
 
@@ -177,6 +200,26 @@ func (ctx *GeneratorContext) readAssetPaths(dir string, ext string) []string {
 			continue
 		}
 		if filepath.Ext(entry.Name()) == ext {
+			files = append(files, filepath.Join(dir, entry.Name()))
+		}
+	}
+
+	return files
+}
+
+func (ctx *GeneratorContext) readImageAssetPaths(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return []string{}
+	}
+
+	var files []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		switch filepath.Ext(entry.Name()) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".gif":
 			files = append(files, filepath.Join(dir, entry.Name()))
 		}
 	}
@@ -444,6 +487,19 @@ func (ctx *GeneratorContext) GetStats() map[string]int {
 		"tracks":         len(ctx.Tracks),
 		"playlists":      len(ctx.Playlists),
 		"playlistTracks": len(ctx.PlaylistTracks),
+	}
+}
+
+// UpdateProfileAvatarUrl updates the avatar URL for a user's profile.
+func (ctx *GeneratorContext) UpdateProfileAvatarUrl(userId string, avatarUrl string) {
+	ctx.Mutex.Lock()
+	defer ctx.Mutex.Unlock()
+
+	for i := range ctx.Profiles {
+		if ctx.Profiles[i].UserId == userId {
+			ctx.Profiles[i].AvatarUrl = avatarUrl
+			return
+		}
 	}
 }
 

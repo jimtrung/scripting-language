@@ -11,11 +11,47 @@ import {
   Req,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
-import path from 'path';
 import crypto from 'crypto';
 import { TrackService } from './track.service';
 import { uploadToRustFS } from '../storage/rustfs';
+import { requireAuth } from '../auth/jwt-auth.guard';
+import { query, isUuid } from '../database/pool';
+import {
+  validateAudioUpload,
+  validateImageUpload,
+  isSafeMediaUrl,
+} from '../security/file-validation';
+
+async function assertTrackOwnerOrAdmin(trackId, actor) {
+  if (actor.role === 'admin') return;
+  if (!isUuid(trackId)) return; // let service return 404
+  const res = await query(
+    `SELECT a.user_id
+     FROM tracks t
+     LEFT JOIN artists a ON a.id = t.artist_id
+     WHERE t.id = $1`,
+    [trackId],
+  );
+  if (!res.rows[0]) return; // let service return 404
+  const ownerUserId = res.rows[0].user_id;
+  if (!ownerUserId || ownerUserId !== actor.userId) {
+    throw new ForbiddenException('You do not have permission to modify this track');
+  }
+}
+
+async function assertArtistOwnerOrAdmin(artistId, actor) {
+  if (actor.role === 'admin') return;
+  if (!isUuid(artistId)) return; // let service validate
+  const res = await query('SELECT user_id FROM artists WHERE id = $1', [artistId]);
+  if (!res.rows[0]) return; // let service handle FK error
+  const ownerUserId = res.rows[0].user_id;
+  if (ownerUserId && ownerUserId !== actor.userId) {
+    throw new ForbiddenException('You do not have permission to upload tracks for this artist');
+  }
+}
 
 @Controller('track')
 @Dependencies(TrackService)
@@ -31,7 +67,17 @@ export class TrackController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async create(body, req) {
+    const actor = requireAuth(req);
     const data = { ...(body || {}) };
+    await assertArtistOwnerOrAdmin(data.artist_id, actor);
+
+    if (data.audio_url && !isSafeMediaUrl(data.audio_url)) {
+      throw new BadRequestException('Invalid audio_url');
+    }
+    if (data.cover_url && !isSafeMediaUrl(data.cover_url)) {
+      throw new BadRequestException('Invalid cover_url');
+    }
+
     const trackId = crypto.randomUUID();
     data.id = trackId;
 
@@ -39,54 +85,51 @@ export class TrackController {
       const audioFile = req.files.find((f) => f.fieldname === 'audio');
       const coverFile = req.files.find((f) => f.fieldname === 'cover');
 
-      if (audioFile && audioFile.buffer) {
-        const fileExt = (
-          path.extname(audioFile.originalname) || '.mp3'
-        ).toLowerCase();
-        const audioKey = `audio/tracks/${trackId}${fileExt}`;
-        try {
-          const res = await uploadToRustFS(
-            audioFile.buffer,
-            audioKey,
-            audioFile.mimetype || 'audio/mpeg',
-          );
-          data.audio_url = res.url;
-        } catch (err) {
-          console.warn('[RustFS] Audio upload fallback:', err.message);
-          if (!data.audio_url) {
-            data.audio_url = `/audio/${trackId}${fileExt}`;
+      if (audioFile) {
+        const { ext: fileExt, contentType } = validateAudioUpload(audioFile);
+        if (audioFile.buffer) {
+          const audioKey = `audio/tracks/${trackId}${fileExt}`;
+          try {
+            const res = await uploadToRustFS(
+              audioFile.buffer,
+              audioKey,
+              contentType,
+            );
+            data.audio_url = res.url;
+          } catch (err) {
+            console.warn('[RustFS] Audio upload fallback:', err.message);
+            if (!data.audio_url) {
+              data.audio_url = `/audio/${trackId}${fileExt}`;
+            }
           }
+        } else if (!data.audio_url) {
+          data.audio_url = `/audio/${trackId}${fileExt}`;
         }
-      } else if (audioFile && !data.audio_url) {
-        const fileExt = (
-          path.extname(audioFile.originalname) || '.mp3'
-        ).toLowerCase();
-        data.audio_url = `/audio/${trackId}${fileExt}`;
       }
 
-      if (coverFile && coverFile.buffer) {
-        const fileExt = (
-          path.extname(coverFile.originalname) || '.jpg'
-        ).toLowerCase();
-        const coverKey = `images/covers/${trackId}${fileExt}`;
-        try {
-          const res = await uploadToRustFS(
-            coverFile.buffer,
-            coverKey,
-            coverFile.mimetype || 'image/jpeg',
-          );
-          data.cover_url = res.url;
-        } catch (err) {
-          console.warn('[RustFS] Cover upload fallback:', err.message);
-          if (!data.cover_url) {
-            data.cover_url = `/covers/${trackId}${fileExt}`;
+      if (coverFile) {
+        const { ext: fileExt, contentType } = validateImageUpload(
+          coverFile,
+          'cover',
+        );
+        if (coverFile.buffer) {
+          const coverKey = `images/covers/${trackId}${fileExt}`;
+          try {
+            const res = await uploadToRustFS(
+              coverFile.buffer,
+              coverKey,
+              contentType,
+            );
+            data.cover_url = res.url;
+          } catch (err) {
+            console.warn('[RustFS] Cover upload fallback:', err.message);
+            if (!data.cover_url) {
+              data.cover_url = `/covers/${trackId}${fileExt}`;
+            }
           }
+        } else if (!data.cover_url) {
+          data.cover_url = `/covers/${trackId}${fileExt}`;
         }
-      } else if (coverFile && !data.cover_url) {
-        const fileExt = (
-          path.extname(coverFile.originalname) || '.jpg'
-        ).toLowerCase();
-        data.cover_url = `/covers/${trackId}${fileExt}`;
       }
     }
 
@@ -114,8 +157,10 @@ export class TrackController {
    * PUT /track/:id
    */
   @Put(':id')
-  @Bind(Param('id'), Body())
-  async update(id, body) {
+  @Bind(Param('id'), Body(), Req())
+  async update(id, body, req) {
+    const actor = requireAuth(req);
+    await assertTrackOwnerOrAdmin(id, actor);
     return this.trackService.update(id, body || {});
   }
 
@@ -123,8 +168,10 @@ export class TrackController {
    * DELETE /track/:id
    */
   @Delete(':id')
-  @Bind(Param('id'))
-  async remove(id) {
+  @Bind(Param('id'), Req())
+  async remove(id, req) {
+    const actor = requireAuth(req);
+    await assertTrackOwnerOrAdmin(id, actor);
     await this.trackService.delete(id);
     return { message: 'deleted' };
   }

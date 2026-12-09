@@ -4,8 +4,10 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { query, withTransaction, isUuid } from '../database/pool';
 import { sendEmail } from './mailer';
+import { getJwtSecret, JWT_ALGORITHM } from './jwt-auth.guard';
+import { escapeHtml } from '../security/file-validation';
+import { logSecurityEvent } from '../security/security-logger';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 const SALT_ROUNDS = 10;
 const ACCESS_TOKEN_EXPIRES_IN = '2h';
 const REFRESH_TOKEN_EXPIRES_IN = '168h';
@@ -13,6 +15,10 @@ const ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const REFRESH_TOKEN_TTL_MS = 168 * 60 * 60 * 1000; // 168 hours = 7 days
 const DEMO_AVATAR_URL =
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb';
+
+function hashResetToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+}
 
 // Demo accounts that used to be seeded in memory. They are inserted into the
 // database once, idempotently, so existing sample logins keep working.
@@ -45,6 +51,9 @@ export class AuthService {
   }
 
   async onModuleInit() {
+    if (process.env.NODE_ENV === 'production') {
+      return;
+    }
     try {
       await this._seedDemoUsers();
     } catch (err) {
@@ -63,6 +72,13 @@ export class AuthService {
     if (!username || !email || !password) {
       throw new HttpException(
         'username, email and password are required',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+      throw new HttpException(
+        'Password must be between 6 and 128 characters',
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -105,6 +121,11 @@ export class AuthService {
       this._handleDuplicateKey(err);
     }
 
+    logSecurityEvent('auth_signup_success', {
+      userId: user.id,
+      username: user.username,
+    });
+
     return {
       access_token: this._generateToken(user),
       refresh_token: await this._generateRefreshToken(user),
@@ -129,28 +150,42 @@ export class AuthService {
       throw new HttpException('Password is required', HttpStatus.BAD_REQUEST);
     }
 
-    await this._seedDemoUsers();
+    if (process.env.NODE_ENV !== 'production') {
+      await this._seedDemoUsers();
+    }
 
     const result = await query('SELECT * FROM users WHERE username = $1', [
       username,
     ]);
     const foundUser = result.rows[0];
 
-    if (!foundUser) {
-      throw new HttpException('User not found', HttpStatus.NOT_FOUND);
-    }
-
-    if (!foundUser.password) {
+    if (!foundUser || !foundUser.password) {
+      logSecurityEvent(
+        'auth_signin_failed',
+        { username, reason: 'invalid_credentials' },
+        'warn',
+      );
       throw new HttpException('Invalid credentials', HttpStatus.UNAUTHORIZED);
     }
 
     const passwordMatch = await bcrypt.compare(password, foundUser.password);
     if (!passwordMatch) {
+      logSecurityEvent(
+        'auth_signin_failed',
+        { userId: foundUser.id, username, reason: 'invalid_credentials' },
+        'warn',
+      );
       throw new HttpException('Invalid credentials', HttpStatus.UNAUTHORIZED);
     }
 
     const access_token = this._generateToken(foundUser);
     const refresh_token = await this._generateRefreshToken(foundUser);
+
+    logSecurityEvent('auth_signin_success', {
+      userId: foundUser.id,
+      username: foundUser.username,
+      role: foundUser.role,
+    });
 
     return {
       access_token,
@@ -166,26 +201,26 @@ export class AuthService {
   }
 
   /**
-   * Issue a fresh access_token given a valid refresh token (or userId for backward compatibility).
+   * Issue a fresh access_token and rotate the refresh_token given a valid signed refresh JWT.
    */
-  async refresh(refreshTokenOrUserId) {
-    if (!refreshTokenOrUserId) {
-      throw new HttpException('Refresh token is required', HttpStatus.BAD_REQUEST);
-    }
-
-    // Backward compatibility if called directly with a UUID userId
-    if (isUuid(refreshTokenOrUserId)) {
-      const user = await this._findUserById(refreshTokenOrUserId);
-      const access_token = this._generateToken(user);
-      const refresh_token = await this._generateRefreshToken(user);
-      return { access_token, refresh_token, user };
+  async refresh(refreshToken) {
+    if (!refreshToken || typeof refreshToken !== 'string') {
+      throw new HttpException('Refresh token is required', HttpStatus.UNAUTHORIZED);
     }
 
     let payload;
     try {
-      payload = jwt.verify(refreshTokenOrUserId, JWT_SECRET);
+      payload = jwt.verify(refreshToken, getJwtSecret(), {
+        algorithms: [JWT_ALGORITHM],
+      });
     } catch {
+      logSecurityEvent('auth_refresh_failed', { reason: 'invalid_jwt' }, 'warn');
       throw new HttpException('Invalid or expired refresh token', HttpStatus.UNAUTHORIZED);
+    }
+
+    if (!payload || payload.type !== 'refresh' || !payload.sub) {
+      logSecurityEvent('auth_refresh_failed', { reason: 'wrong_token_type' }, 'warn');
+      throw new HttpException('Invalid refresh token', HttpStatus.UNAUTHORIZED);
     }
 
     const userId = payload.sub;
@@ -194,19 +229,31 @@ export class AuthService {
     const tokenQuery = jti
       ? 'SELECT * FROM refresh_tokens WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()'
       : 'SELECT * FROM refresh_tokens WHERE token = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()';
-    const params = jti ? [jti, userId] : [refreshTokenOrUserId, userId];
+    const params = jti ? [jti, userId] : [refreshToken, userId];
 
     const tokenRes = await query(tokenQuery, params);
-    if (!tokenRes.rows[0]) {
+    const existingRow = tokenRes.rows[0];
+    if (!existingRow) {
+      logSecurityEvent(
+        'auth_refresh_failed',
+        { userId, reason: 'revoked_or_unknown' },
+        'warn',
+      );
       throw new HttpException('Invalid or revoked refresh token', HttpStatus.UNAUTHORIZED);
     }
 
     const user = await this._findUserById(userId);
     const access_token = this._generateToken(user);
 
+    // Rotate refresh token: revoke the used token and issue a new one
+    await query('UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1', [
+      existingRow.id,
+    ]);
+    const nextRefreshToken = await this._generateRefreshToken(user);
+
     return {
       access_token,
-      refresh_token: refreshTokenOrUserId,
+      refresh_token: nextRefreshToken,
       user: {
         id: user.id,
         username: user.username,
@@ -269,6 +316,7 @@ export class AuthService {
     }
 
     const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashResetToken(resetToken);
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
     // Invalidate previous pending tokens for this user
@@ -280,7 +328,7 @@ export class AuthService {
     await query(
       `INSERT INTO password_resets (user_id, email, token, expires_at)
        VALUES ($1, $2, $3, $4)`,
-      [user.id, user.email, resetToken, expiresAt],
+      [user.id, user.email, tokenHash, expiresAt],
     );
 
     const frontendUrl =
@@ -288,11 +336,12 @@ export class AuthService {
       process.env.APP_BASE_URL ||
       'http://localhost:5173';
     const resetUrl = `${frontendUrl.replace(/\/$/, '')}/reset-password?token=${resetToken}`;
+    const safeUsername = escapeHtml(user.username);
 
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; color: #222; background: #fff; border-radius: 8px; border: 1px solid #eaeaea;">
         <h2 style="color: #10b981; margin-top: 0;">Reset Your Password</h2>
-        <p>Hello <strong>${user.username}</strong>,</p>
+        <p>Hello <strong>${safeUsername}</strong>,</p>
         <p>We received a request to reset the password for your account. You can reset your password by clicking the button below:</p>
         <p style="margin: 28px 0; text-align: center;">
           <a href="${resetUrl}" style="background-color: #10b981; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 9999px; font-weight: bold; display: inline-block;">
@@ -320,10 +369,11 @@ export class AuthService {
       console.warn('[AuthService] Could not send reset email:', err.message);
     }
 
+    logSecurityEvent('auth_password_reset_requested', { userId: user.id });
+
+    // Never expose resetToken or resetUrl in HTTP responses
     return {
       message: 'If that email address is in our database, we will send you an email to reset your password.',
-      resetToken,
-      resetUrl,
     };
   }
 
@@ -334,18 +384,19 @@ export class AuthService {
     if (!token || typeof token !== 'string' || !token.trim()) {
       throw new HttpException('Reset token is required', HttpStatus.BAD_REQUEST);
     }
-    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
       throw new HttpException(
-        'Password must be at least 6 characters long',
+        'Password must be between 6 and 128 characters long',
         HttpStatus.BAD_REQUEST,
       );
     }
 
+    const tokenHash = hashResetToken(token.trim());
     const result = await query(
       `SELECT * FROM password_resets
        WHERE token = $1 AND used_at IS NULL AND expires_at > now()
        ORDER BY created_at DESC LIMIT 1`,
-      [token.trim()],
+      [tokenHash],
     );
 
     const resetRecord = result.rows[0];
@@ -576,7 +627,14 @@ export class AuthService {
         });
       } catch (err) {
         if (err.code === '23505' && err.constraint === 'users_email_key') {
-          const existing = await query(
+          if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+      throw new HttpException(
+        'Password must be between 6 and 128 characters',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const existing = await query(
             'SELECT * FROM users WHERE email = $1',
             [email],
           );
@@ -673,8 +731,8 @@ export class AuthService {
   _generateToken(user) {
     return jwt.sign(
       { sub: user.id, role: user.role, username: user.username, email: user.email },
-      JWT_SECRET,
-      { expiresIn: ACCESS_TOKEN_EXPIRES_IN },
+      getJwtSecret(),
+      { algorithm: JWT_ALGORITHM, expiresIn: ACCESS_TOKEN_EXPIRES_IN },
     );
   }
 
@@ -682,8 +740,8 @@ export class AuthService {
     const id = crypto.randomUUID();
     const token = jwt.sign(
       { sub: user.id, jti: id, type: 'refresh' },
-      JWT_SECRET,
-      { expiresIn: REFRESH_TOKEN_EXPIRES_IN },
+      getJwtSecret(),
+      { algorithm: JWT_ALGORITHM, expiresIn: REFRESH_TOKEN_EXPIRES_IN },
     );
 
     await query(

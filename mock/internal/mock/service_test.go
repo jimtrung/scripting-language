@@ -215,10 +215,13 @@ func TestMockPreset(t *testing.T) {
 				Body:       io.NopCloser(bytes.NewReader(b)),
 			}, nil
 		case "/auth/profile":
+			b, _ := json.Marshal(map[string]interface{}{
+				"avatar_url": "http://127.0.0.1:9000/scripting-language/images/avatars/" + uuid.New().String() + ".png",
+			})
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
-				Body:       io.NopCloser(bytes.NewReader([]byte(`{"success":true}`))),
+				Body:       io.NopCloser(bytes.NewReader(b)),
 			}, nil
 		case "/artist":
 			b, _ := json.Marshal(map[string]interface{}{"data": map[string]interface{}{"id": artistId}})
@@ -269,5 +272,100 @@ func TestMockPreset(t *testing.T) {
 	}
 	if stats["playlists"] < 2 {
 		t.Errorf("expected at least 2 playlists, got %d", stats["playlists"])
+	}
+
+	profiles := service.Generator.GetProfiles()
+	if len(profiles) == 0 {
+		t.Fatalf("expected generated profiles")
+	}
+	for _, p := range profiles {
+		if len(p.AvatarUrl) == 0 || p.AvatarUrl[:4] != "http" {
+			t.Errorf("expected profile %s to have actual HTTP avatar URL, got %q", p.UserId, p.AvatarUrl)
+		}
+	}
+}
+
+func TestMockPreset_DoesNotCombineWithExistingDataset(t *testing.T) {
+	service, _ := setupTestService(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/auth/signup":
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte(`{"success":true}`))),
+			}, nil
+		case "/auth/signin":
+			b, _ := json.Marshal(map[string]string{"access_token": "valid-jwt"})
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/auth/profile":
+			b, _ := json.Marshal(map[string]interface{}{
+				"avatar_url": "http://127.0.0.1:9000/scripting-language/images/avatars/" + uuid.New().String() + ".png",
+			})
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/artist":
+			b, _ := json.Marshal(map[string]interface{}{"id": uuid.New().String()})
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/track":
+			b, _ := json.Marshal(map[string]interface{}{"id": uuid.New().String()})
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		case "/playlist":
+			b, _ := json.Marshal(map[string]interface{}{"id": uuid.New().String()})
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader(b)),
+			}, nil
+		default:
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(bytes.NewReader([]byte(`{"success":true}`))),
+			}, nil
+		}
+	}))
+
+	// Pre-populate the selected dataset with existing records.
+	_ = service.Generator.AddUser(model.UserJSON{Id: uuid.New().String(), Username: "old_user_1", PlainPasswd: "pass"})
+	_ = service.Generator.AddUser(model.UserJSON{Id: uuid.New().String(), Username: "old_user_2", PlainPasswd: "pass"})
+	_ = service.Generator.AddArtist(model.ArtistJSON{Id: uuid.New().String(), Name: "Old Artist"})
+	_ = service.Generator.AddTrack(model.TrackJSON{Id: uuid.New().String(), Title: "Old Track"})
+	_ = service.Generator.AddPlaylist(model.PlaylistJSON{Id: uuid.New().String(), Name: "Old Playlist"})
+
+	if err := service.MockPreset("minimal"); err != nil {
+		t.Fatalf("MockPreset minimal failed: %v", err)
+	}
+
+	cfg := model.GetPresetConfig("minimal")
+	stats := service.Generator.GetStats()
+	if stats["users"] != cfg.UserCount {
+		t.Errorf("expected exactly %d users, got %d", cfg.UserCount, stats["users"])
+	}
+	if stats["profiles"] != cfg.UserCount {
+		t.Errorf("expected exactly %d profiles, got %d", cfg.UserCount, stats["profiles"])
+	}
+	if stats["artists"] != cfg.ArtistCount {
+		t.Errorf("expected exactly %d artists, got %d", cfg.ArtistCount, stats["artists"])
+	}
+	if stats["tracks"] != cfg.TrackCount {
+		t.Errorf("expected exactly %d tracks, got %d", cfg.TrackCount, stats["tracks"])
+	}
+	if stats["playlists"] != cfg.PlaylistCount {
+		t.Errorf("expected exactly %d playlists, got %d", cfg.PlaylistCount, stats["playlists"])
 	}
 }

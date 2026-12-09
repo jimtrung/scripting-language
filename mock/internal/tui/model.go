@@ -238,6 +238,11 @@ func (m *Model) startPreset(name string, label string, desc string) (tea.Model, 
 		_ = m.service.Generator.SetDataset(name)
 		m.refreshDatasets()
 	}
+	if err := m.service.ResetCurrentDataset(); err != nil {
+		m.status = "✗ " + err.Error()
+		m.logMessage("✗ Lỗi đặt lại tập dữ liệu trước khi chạy preset %s: %v", name, err)
+		return m, nil
+	}
 	m.activePreset = name
 	m.mockQueue = []genKind{genUsers, genProfiles, genArtists, genTracks, genPlaylists}
 	m.mockIndex = 0

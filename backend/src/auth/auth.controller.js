@@ -16,18 +16,21 @@ import {
 import path from 'path';
 import crypto from 'crypto';
 import { AuthService } from './auth.service';
-import { extractUserId } from './jwt-auth.guard';
+import { extractUserId, requireAuth } from './jwt-auth.guard';
 import { uploadToRustFS } from '../storage/rustfs';
+import { validateImageUpload } from '../security/file-validation';
 
 const ACCESS_TOKEN_MAX_AGE = 2 * 60 * 60 * 1000; // 2 hours
 const REFRESH_TOKEN_MAX_AGE = 168 * 60 * 60 * 1000; // 168 hours (7 days)
 
 function setAuthCookies(res, accessToken, refreshToken) {
   if (!res || typeof res.cookie !== 'function') return;
+  const isProd = process.env.NODE_ENV === 'production';
   if (accessToken) {
     res.cookie('access_token', accessToken, {
       maxAge: ACCESS_TOKEN_MAX_AGE,
       httpOnly: false,
+      secure: isProd,
       sameSite: 'lax',
       path: '/',
     });
@@ -36,6 +39,7 @@ function setAuthCookies(res, accessToken, refreshToken) {
     res.cookie('refresh_token', refreshToken, {
       maxAge: REFRESH_TOKEN_MAX_AGE,
       httpOnly: false,
+      secure: isProd,
       sameSite: 'lax',
       path: '/',
     });
@@ -146,17 +150,11 @@ export class AuthController {
       req?.body?.refresh_token ||
       req?.body?.refreshToken;
 
-    let result;
-    if (refreshToken) {
-      result = await this.authService.refresh(refreshToken);
-    } else {
-      const userId = extractUserId(req);
-      if (!userId) {
-        throw new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED);
-      }
-      result = await this.authService.refresh(userId);
+    if (!refreshToken) {
+      throw new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED);
     }
 
+    const result = await this.authService.refresh(refreshToken);
     setAuthCookies(res, result.access_token, result.refresh_token);
     return result;
   }
@@ -200,17 +198,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async resendVerificationEmail(body) {
     const email = (body && body.email) || '';
-    const emailHost =
-      process.env.EMAIL_HOST || process.env.SMTP_HOST || 'smtp.gmail.com';
-    const emailPort = process.env.EMAIL_PORT || process.env.SMTP_PORT || 587;
-    const emailUser = process.env.EMAIL_USERNAME || process.env.SMTP_USERNAME;
-    const emailFrom =
-      process.env.EMAIL_FROM || process.env.SMTP_FROM || emailUser;
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
+    }
 
+    // Avoid leaking SMTP credentials/relay configuration or account existence
     return {
-      message: 'Verification email sent successfully',
-      target: email,
-      relay: `${emailUser} via ${emailHost}:${emailPort}`,
+      message: 'If that email address is registered, a verification email will be sent.',
     };
   }
 
@@ -240,34 +234,26 @@ export class AuthController {
 
   /**
    * GET /auth/google/callback
+   * Disabled until server-side Google OAuth code/ID-token verification is implemented.
    */
   @Get('google/callback')
-  @Bind(Req(), Res({ passthrough: true }))
-  async googleCallback(req, res) {
-    const code = req.query && req.query.code;
-    const result = await this.authService.googleSignIn({
-      email: 'user.google@gmail.com',
-      name: 'Google User',
-      code,
-    });
-    setAuthCookies(res, result.access_token, result.refresh_token);
-    return result;
+  async googleCallback() {
+    throw new HttpException(
+      'Google OAuth callback verification is not implemented',
+      HttpStatus.NOT_IMPLEMENTED,
+    );
   }
 
   /**
    * POST /auth/google
+   * Disabled until server-side Google ID-token cryptographic verification is implemented.
    */
   @Post('google')
-  @Bind(Body(), Res({ passthrough: true }))
-  async googlePost(body, res) {
-    const { email, name, code, id_token } = body || {};
-    const result = await this.authService.googleSignIn({
-      email: email || 'user.google@gmail.com',
-      name: name || 'Google User',
-      code: code || id_token,
-    });
-    setAuthCookies(res, result.access_token, result.refresh_token);
-    return result;
+  async googlePost() {
+    throw new HttpException(
+      'Google OAuth token verification is not implemented',
+      HttpStatus.NOT_IMPLEMENTED,
+    );
   }
 
   /**
@@ -311,35 +297,32 @@ export class AuthController {
   @Put('profile')
   @Bind(Req(), Body())
   async updateProfile(req, body) {
-    const userId = extractUserId(req);
-    if (!userId) {
-      throw new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED);
-    }
+    const { userId } = requireAuth(req);
     const { name } = body || {};
     let avatar = (body && body.avatar) || null;
     if (req && req.files && Array.isArray(req.files)) {
       const avatarFile = req.files.find((f) => f.fieldname === 'avatar');
-      if (avatarFile && avatarFile.buffer) {
-        const fileExt = (
-          path.extname(avatarFile.originalname) || '.png'
-        ).toLowerCase();
-        const avatarKey = `images/avatars/${userId}${fileExt}`;
-        try {
-          const res = await uploadToRustFS(
-            avatarFile.buffer,
-            avatarKey,
-            avatarFile.mimetype || 'image/png',
-          );
-          avatar = res.url;
-        } catch (err) {
-          console.warn('[RustFS] Avatar upload fallback:', err.message);
+      if (avatarFile) {
+        const { ext: fileExt, contentType } = validateImageUpload(
+          avatarFile,
+          'avatar',
+        );
+        if (avatarFile.buffer) {
+          const avatarKey = `images/avatars/${userId}${fileExt}`;
+          try {
+            const res = await uploadToRustFS(
+              avatarFile.buffer,
+              avatarKey,
+              contentType,
+            );
+            avatar = res.url;
+          } catch (err) {
+            console.warn('[RustFS] Avatar upload fallback:', err.message);
+            avatar = `/avatars/${userId}${fileExt}`;
+          }
+        } else {
           avatar = `/avatars/${userId}${fileExt}`;
         }
-      } else if (avatarFile) {
-        const fileExt = (
-          path.extname(avatarFile.originalname) || '.png'
-        ).toLowerCase();
-        avatar = `/avatars/${userId}${fileExt}`;
       }
     }
     return this.authService.updateProfile(userId, { name, avatar });

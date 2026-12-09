@@ -10,25 +10,8 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import jwt from 'jsonwebtoken';
 import { MessagesService } from './messages.service';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
-
-function extractUserId(request) {
-  const authHeader = request?.headers?.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return 'u-1';
-  }
-
-  const token = authHeader.split(' ')[1];
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    return decoded.sub;
-  } catch {
-    return 'u-1';
-  }
-}
+import { requireAuth } from '../auth/jwt-auth.guard';
 
 @Controller('messages')
 @Dependencies(MessagesService)
@@ -43,7 +26,7 @@ export class MessagesController {
   @Get('conversations')
   @Bind(Req())
   async getConversations(req) {
-    const userId = extractUserId(req);
+    const { userId } = requireAuth(req);
     return this.messagesService.getConversations(userId);
   }
 
@@ -53,7 +36,7 @@ export class MessagesController {
   @Get(':otherUserId')
   @Bind(Param('otherUserId'), Req())
   async getChatHistory(otherUserId, req) {
-    const userId = extractUserId(req);
+    const { userId } = requireAuth(req);
     return this.messagesService.getChatHistory(userId, otherUserId);
   }
 
@@ -64,7 +47,7 @@ export class MessagesController {
   @Bind(Param('otherUserId'), Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async sendMessage(otherUserId, body, req) {
-    const userId = extractUserId(req);
+    const { userId } = requireAuth(req);
     const content = (body && body.content) || '';
     return this.messagesService.sendMessage(userId, otherUserId, content);
   }

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { AuthService } from './auth.service';
 import { query, pool } from '../database/pool';
@@ -65,22 +66,29 @@ describe('Auth & Password Reset Integration', () => {
     expect(refreshedDecoded.exp - refreshedDecoded.iat).toBe(7200);
   });
 
-  it('3. forgotPassword generates a secure token and records it in password_resets', async () => {
+  it('3. forgotPassword generates a secure hashed token without exposing it in HTTP response', async () => {
     const forgotRes = await authService.forgotPassword(testEmail);
     expect(forgotRes.message).toBeDefined();
-    expect(forgotRes.resetToken).toBeDefined();
-    resetToken = forgotRes.resetToken;
+    // OWASP A07: resetToken and resetUrl must NEVER be returned in the HTTP response
+    expect(forgotRes.resetToken).toBeUndefined();
+    expect(forgotRes.resetUrl).toBeUndefined();
 
     const dbReset = await query(
-      'SELECT * FROM password_resets WHERE token = $1',
-      [resetToken],
+      'SELECT * FROM password_resets WHERE email = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      [testEmail],
     );
     expect(dbReset.rows.length).toBe(1);
-    expect(dbReset.rows[0].email).toBe(testEmail);
-    expect(dbReset.rows[0].used_at).toBeNull();
-    // Expiry should be in the future (within 1 hour)
+    expect(dbReset.rows[0].token).toHaveLength(64); // SHA-256 hex digest
     expect(new Date(dbReset.rows[0].expires_at).getTime()).toBeGreaterThan(
       Date.now(),
+    );
+
+    // Insert a known raw token (hashed with SHA-256) to verify resetPassword flow end-to-end
+    resetToken = crypto.randomBytes(32).toString('hex');
+    const hashed = crypto.createHash('sha256').update(resetToken).digest('hex');
+    await query(
+      'UPDATE password_resets SET token = $1 WHERE id = $2',
+      [hashed, dbReset.rows[0].id],
     );
   });
 
@@ -91,10 +99,11 @@ describe('Auth & Password Reset Integration', () => {
     );
     expect(resetRes.message).toContain('successfully');
 
-    // Token should now be marked used
+    // Token should now be marked used (stored as SHA-256 hash)
+    const hashed = crypto.createHash('sha256').update(resetToken).digest('hex');
     const dbReset = await query(
       'SELECT * FROM password_resets WHERE token = $1',
-      [resetToken],
+      [hashed],
     );
     expect(dbReset.rows[0].used_at).not.toBeNull();
 

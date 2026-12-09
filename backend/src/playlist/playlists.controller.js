@@ -11,23 +11,23 @@ import {
   Req,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
-import jwt from 'jsonwebtoken';
 import { PlaylistService } from './playlist.service';
+import { requireAuth } from '../auth/jwt-auth.guard';
+import { query, isUuid } from '../database/pool';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
-
-function extractUserId(request) {
-  const authHeader = request?.headers?.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return null;
-  }
-  try {
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET);
-    return decoded.sub;
-  } catch {
-    return null;
+async function assertPlaylistOwnerOrAdmin(playlistId, actor) {
+  if (actor.role === 'admin') return;
+  if (!isUuid(playlistId)) return; // let service return 404
+  const res = await query('SELECT owner_id FROM playlists WHERE id = $1', [
+    playlistId,
+  ]);
+  if (!res.rows[0]) return; // let service return 404
+  if (res.rows[0].owner_id !== actor.userId) {
+    throw new ForbiddenException(
+      'You do not have permission to modify this playlist',
+    );
   }
 }
 
@@ -53,43 +53,53 @@ export class PlaylistsController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async create(body, req) {
-    const userId = extractUserId(req);
-    return this.playlistService.create(userId, body || {});
+    const actor = requireAuth(req);
+    return this.playlistService.create(actor.userId, body || {});
   }
 
   @Post('add')
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async addTrackToPlaylist(body, req) {
+    const actor = requireAuth(req);
     const playlistId = body?.playlist_id || body?.playlistId;
     const trackId = body?.track_id || body?.trackId;
     const position = body?.position;
+    await assertPlaylistOwnerOrAdmin(playlistId, actor);
     return this.playlistService.addTrack(playlistId, trackId, position);
   }
 
   @Patch(':id')
-  @Bind(Param('id'), Body())
-  async update(id, body) {
+  @Bind(Param('id'), Body(), Req())
+  async update(id, body, req) {
+    const actor = requireAuth(req);
+    await assertPlaylistOwnerOrAdmin(id, actor);
     return this.playlistService.update(id, body || {});
   }
 
   @Delete(':id')
-  @Bind(Param('id'))
-  async remove(id) {
+  @Bind(Param('id'), Req())
+  async remove(id, req) {
+    const actor = requireAuth(req);
+    await assertPlaylistOwnerOrAdmin(id, actor);
     return this.playlistService.delete(id);
   }
 
   @Post(':id/tracks')
-  @Bind(Param('id'), Body())
+  @Bind(Param('id'), Body(), Req())
   @HttpCode(HttpStatus.CREATED)
-  async addTrack(id, body) {
+  async addTrack(id, body, req) {
+    const actor = requireAuth(req);
+    await assertPlaylistOwnerOrAdmin(id, actor);
     const trackId = (body && (body.track_id || body.trackId)) || '';
     return this.playlistService.addTrack(id, trackId);
   }
 
   @Delete(':id/tracks/:trackId')
-  @Bind(Param('id'), Param('trackId'))
-  async removeTrack(id, trackId) {
+  @Bind(Param('id'), Param('trackId'), Req())
+  async removeTrack(id, trackId, req) {
+    const actor = requireAuth(req);
+    await assertPlaylistOwnerOrAdmin(id, actor);
     return this.playlistService.removeTrack(id, trackId);
   }
 }

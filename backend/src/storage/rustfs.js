@@ -11,9 +11,9 @@ const ENDPOINT =
   process.env.STORAGE_ENDPOINT ||
   'http://127.0.0.1:9000';
 const ACCESS_KEY =
-  process.env.RUSTFS_ACCESS_KEY || process.env.STORAGE_ACCESS_KEY || 'jimtrung';
+  process.env.RUSTFS_ACCESS_KEY || process.env.STORAGE_ACCESS_KEY || '';
 const SECRET_KEY =
-  process.env.RUSTFS_SECRET_KEY || process.env.STORAGE_SECRET_KEY || 'trung123';
+  process.env.RUSTFS_SECRET_KEY || process.env.STORAGE_SECRET_KEY || '';
 const DEFAULT_BUCKET =
   process.env.RUSTFS_BUCKET ||
   process.env.STORAGE_BUCKET ||

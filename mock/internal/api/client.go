@@ -7,8 +7,10 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
@@ -83,13 +85,14 @@ func (c *Client) SignIn(username string, password string) (string, error) {
 	return token.AccessToken, nil
 }
 
-// SendProfile updates the profile of the current user with a name and avatar.
-func (c *Client) SendProfile(name string, avatarPath string, accessToken string) error {
+// SendProfile updates the profile of the current user with a name and avatar,
+// returning the persisted avatar URL returned by the API.
+func (c *Client) SendProfile(name string, avatarPath string, accessToken string) (string, error) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
 	if err := writer.WriteField("name", name); err != nil {
-		return fmt.Errorf("failed to write profile name: %w", err)
+		return "", fmt.Errorf("failed to write profile name: %w", err)
 	}
 
 	if avatarPath != "" {
@@ -110,22 +113,32 @@ func (c *Client) SendProfile(name string, avatarPath string, accessToken string)
 		}
 
 		file, err := os.Open(resolvedAvatarPath)
-		if err == nil {
-			defer file.Close()
-			part, err := writer.CreateFormFile("avatar", filepath.Base(resolvedAvatarPath))
-			if err == nil {
-				_, _ = io.Copy(part, file)
-			}
+		if err != nil {
+			return "", fmt.Errorf("failed to open avatar file %s: %w", resolvedAvatarPath, err)
+		}
+		defer file.Close()
+
+		filename := filepath.Base(resolvedAvatarPath)
+		header := make(textproto.MIMEHeader)
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="avatar"; filename="%s"`, filename))
+		header.Set("Content-Type", imageContentType(filename))
+
+		part, err := writer.CreatePart(header)
+		if err != nil {
+			return "", fmt.Errorf("failed to create avatar form part: %w", err)
+		}
+		if _, err := io.Copy(part, file); err != nil {
+			return "", fmt.Errorf("failed to copy avatar file: %w", err)
 		}
 	}
 
 	if err := writer.Close(); err != nil {
-		return fmt.Errorf("failed to finalize multipart body: %w", err)
+		return "", fmt.Errorf("failed to finalize multipart body: %w", err)
 	}
 
 	req, err := http.NewRequest(http.MethodPut, c.BaseURL+"/auth/profile", body)
 	if err != nil {
-		return fmt.Errorf("failed to create profile request: %w", err)
+		return "", fmt.Errorf("failed to create profile request: %w", err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	if accessToken != "" {
@@ -134,15 +147,48 @@ func (c *Client) SendProfile(name string, avatarPath string, accessToken string)
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to send profile request: %w", err)
+		return "", fmt.Errorf("failed to send profile request: %w", err)
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("profile update failed (%d): %s", resp.StatusCode, c.readErrorBody(resp))
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read profile response: %w", err)
 	}
 
-	return nil
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("profile update failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var profileResp struct {
+		AvatarUrl string `json:"avatar_url"`
+		Data      struct {
+			AvatarUrl string `json:"avatar_url"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(respBody, &profileResp); err == nil {
+		if profileResp.AvatarUrl != "" {
+			return profileResp.AvatarUrl, nil
+		}
+		if profileResp.Data.AvatarUrl != "" {
+			return profileResp.Data.AvatarUrl, nil
+		}
+	}
+
+	return "", nil
+}
+
+func imageContentType(filename string) string {
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	default:
+		return "image/png"
+	}
 }
 
 // SendArtist creates a new artist and returns the created artist id.
@@ -368,7 +414,11 @@ func (c *Client) ListAvatarFiles(dir string) ([]string, error) {
 
 	var avatars []string
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if entry.IsDir() {
+			continue
+		}
+		switch strings.ToLower(filepath.Ext(entry.Name())) {
+		case ".png", ".jpg", ".jpeg", ".webp", ".gif":
 			avatars = append(avatars, entry.Name())
 		}
 	}

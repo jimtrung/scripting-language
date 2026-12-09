@@ -1,138 +1,115 @@
-# TODO — RustFS, Mock, NestJS Migration Verification
+# TODO — RustFS, Mock, NestJS Migration & Project Verification
 
 Created: 2026-11-05
+Last updated: 2026-12-09
 Root: `D:\Projects\javascript\scripting-language\final_project`
 
-Notes on current locations (before this file is checked off):
-- `TODO.md` (this file): project root — `D:\Projects\javascript\scripting-language\final_project\TODO.md`
-- **RustFS config (env only, no upload code yet):** `backend/.env.example:47-62` (`RUSTFS_*` + `STORAGE_*` aliases)
-- **Current fake upload logic:** `backend/src/main.js:17-29` (multer memory storage), `backend/src/track/track.controller.js:32-39` (builds `/audio/<name>`, `/covers/<name>`), `backend/src/auth/auth.controller.js:210-217` (builds `/avatars/<name>`)
-- **Mock tool:** `mock/` — entry `mock/main.go`, client `mock/internal/api/`, TUI `mock/internal/tui/`, docs `mock/README.md`, Swagger `mock/swagger.html` / `mock/docs/`
-- **NestJS backend (ASP.NET port):** `backend/src/` — `auth/`, `users/`, `track/`, `playlist/`, `artist/`, `admin/`, `messages/`, `search/` + `app.module.js`, wired in `backend/src/app.module.js`
-- **Original ASP.NET source:** no `**/*.cs` files found in this repo — keep the ASP.NET repo path handy for parity checks below
+Current codebase state:
+- **RustFS S3 client:** Implemented as a zero-dependency AWS SigV4 HTTP client in `backend/src/storage/rustfs.js` (`isRustFSAvailable`, `uploadToRustFS`, `getRustFSPublicUrl`), wired into `track.controller.js`, `auth.controller.js`, `artist-image.js`, and `GET /health`.
+- **Auth & Password Reset:** JWT access (`2h`) + refresh (`168h`) with DB revocation (`refresh_tokens`), password reset flow (`password_resets`, `backend/src/auth/mailer.js`, `frontend/src/pages/Auth/ResetPasswordPage.tsx`), and cookie + `localStorage` sync in `frontend/src/api/http.ts`.
+- **Mock tool:** `mock/` — Go `1.25.1` + Bubble Tea TUI + Headless CLI (`minimal`, `medium`, `large`, `e2e`). Swagger (`mock/cmd/swagger`, `mock/docs/`, `mock/swagger.*`) has been removed.
+- **Docs & Repo hygiene:** Root Vietnamese `README.md` created; `.gitignore` updated across root, `backend/`, `frontend/`, `mock/` and runtime mock artifacts untracked.
 
 ---
 
 ## 1. RustFS connected — upload images, MP3s, videos
 
-Goal: replace fake local paths (`/audio/...`, `/covers/...`, `/avatars/...`) with real RustFS (S3-compatible) object storage.
+Goal: persist media on RustFS (S3-compatible) object storage with validation and reliable playback.
 
 ### 1.1 RustFS server & config
-- [ ] RustFS instance reachable: `RUSTFS_ENDPOINT=http://127.0.0.1:9000` (`backend/.env.example:50`)
-- [ ] Bucket exists and is writable: `RUSTFS_BUCKET=musicstream` (create if missing)
-- [ ] Credentials verified: `RUSTFS_ACCESS_KEY` / `RUSTFS_SECRET_KEY` in `backend/.env` (not committed)
-- [ ] `STORAGE_*` aliases match `RUSTFS_*` (or remove duplication and standardize on one set)
-- [ ] Public URL serving works: `RUSTFS_URL=http://127.0.0.1:9000` returns uploaded objects; presigned URLs if bucket is private
-- [ ] CORS allows frontend (`localhost:5173`) GET/PUT through RustFS
-- [ ] Document docker/compose command for RustFS in `backend/README.md` or root `README.md`
+- [x] `RUSTFS_*` and `STORAGE_*` env var aliases wired in `backend/src/storage/rustfs.js`
+- [ ] Align default bucket name between `backend/src/storage/rustfs.js` (`scripting-language`) and `backend/.env.example` / `frontend/src/constants/env.ts` (`musicstream`)
+- [ ] RustFS instance verified live (`GET http://localhost:3000/health` → `services.rustfs: "connected"`)
+- [ ] Bucket exists, is writable, and CORS allows frontend (`http://localhost:5173`) GET/PUT
+- [ ] Add `docker-compose.yml` (or documented container setup) for PostgreSQL + RustFS
 
-### 1.2 NestJS storage integration (new code — add `backend/src/storage/` module)
-Current state: **not implemented** — `grep rustfs|S3|PutObject|presign|bucket` in `backend/src` finds nothing. `backend/src/main.js:18` only buffers files in memory via multer; controllers construct URLs without storing bytes anywhere.
-- [ ] Add S3-compatible client dependency (e.g. `@aws-sdk/client-s3`) to `backend/package.json`
-- [ ] Create `StorageModule` / `StorageService` in `backend/src/storage/` — `upload(buffer, key, contentType)`, `getSignedUrl`, `delete`, `exists`
-- [ ] Register `StorageModule` in `backend/src/app.module.js`
-- [ ] Wire env vars via a config helper (validate required vars at startup, fail fast with clear message)
-- [ ] Object key naming convention: `covers/<uuid>.<ext>`, `audio/<uuid>.<ext>`, `avatars/<uuid>.<ext>`, `videos/<uuid>.<ext>` (no raw `originalname` to avoid collisions/path traversal)
-- [ ] Return persisted URL from RustFS (public or presigned) — update `audio_url`, `cover_url`, `avatar_url` in DB, not `/audio/<originalname>`
+### 1.2 NestJS storage integration (`backend/src/storage/rustfs.js`)
+- [x] Implemented S3-compatible upload client (`uploadToRustFS`, `isRustFSAvailable`, `getStorageBaseUrl`, `getRustFSPublicUrl`) using Node `crypto` + `http` (AWS SigV4)
+- [x] Object key naming uses UUIDs instead of raw `originalname`: `audio/tracks/<id>.<ext>`, `images/covers/<id>.<ext>`, `images/avatars/<id>.<ext>`
+- [x] Persisted RustFS URLs stored in `tracks.audio_url`, `tracks.cover_url`, `profiles.avatar_url`, `artists.avatar_url`
+- [ ] Add `delete`, `exists`, and presigned URL (`getSignedUrl`) helpers for private buckets & cleanup
+- [ ] Support HTTPS (`RUSTFS_USE_SSL` / `STORAGE_USE_SSL`) — `rustfs.js` currently uses Node `http` only
+- [ ] Validate required storage env vars at startup with clear warnings/errors
 
 ### 1.3 Image uploads (covers + avatars)
-- [ ] `POST /track` — cover image → RustFS, `cover_url` persisted, playable in frontend `frontend/src/` (check track card rendering)
-- [ ] `PUT /auth/profile` — avatar → RustFS (`backend/src/auth/auth.controller.js:204-217`), `avatar_url` persisted, shown in profile UI
-- [ ] Accept `image/jpeg`, `image/png`, `image/webp` only; reject others with 400
-- [ ] Size limit enforced (e.g. 10 MB); error message surfaced to frontend
-- [ ] Old avatar/cover deleted or orphan-cleanup job decided
+- [x] `POST /track` — cover image uploaded to RustFS (`images/covers/<id>.<ext>`)
+- [x] `PUT /auth/profile` — avatar uploaded to RustFS (`images/avatars/<userId>.<ext>`)
+- [x] Artist avatars auto-resolved via Deezer/fallback and uploaded to RustFS (`artist-image.js` + `npm run artists:avatars`)
+- [ ] Validate MIME types (`image/jpeg`, `image/png`, `image/webp`) and reject invalid files with `400`
+- [ ] Enforce file size limit (e.g. 10 MB) with clear error responses
+- [ ] Decide on old avatar/cover deletion or orphan-cleanup strategy
 
 ### 1.4 MP3 uploads (track audio)
-- [ ] `POST /track` — audio MP3 → RustFS (`backend/src/track/track.controller.js:32-39`), `audio_url` persisted
-- [ ] Verify playback end-to-end: upload → play in frontend player → stream controller (`backend/src/track/stream.controller.js:24-25`) redirects to RustFS URL correctly
-- [ ] Accept `audio/mpeg` (and `audio/mp3`) only; reject others with 400
-- [ ] Size limit enforced (e.g. 100 MB); mention range-request support for <audio> seeking
-- [ ] Duration / metadata extraction verified (or confirm manual duration field is intentional)
+- [x] `POST /track` — audio MP3 uploaded to RustFS (`audio/tracks/<id>.<ext>`)
+- [x] `GET /stream/:trackId` redirects (`302`) to `track.audio_url`
+- [ ] Validate audio MIME types (`audio/mpeg`, `audio/mp3`) and reject invalid files with `400`
+- [ ] Enforce size limit (e.g. 100 MB) and verify HTTP Range requests for `<audio>` seeking
+- [ ] Verify end-to-end playback in frontend player after upload
 
 ### 1.5 Video uploads
-- [ ] Confirm if videos are in scope for this release — no video fields exist in `track/` controllers/services today
-- [ ] If in scope: add field/endpoint (e.g. `video_url` on track or separate `videos/` bucket prefix), `POST` handler, frontend player, migration (`backend/migrations/`)
-- [ ] If out of scope: record decision here with date + owner
+- [ ] Confirm whether video uploads are in scope for this release (no video fields exist in `tracks` or controllers)
+- [ ] If in scope: add migration, upload handler, and frontend player support; otherwise record decision here
 
-### 1.6 Verification script
-- [ ] `curl -F "audio=@test.mp3" -F "cover=@test.jpg" POST $API/track` → returns RustFS URLs (not `/audio/...`)
-- [ ] `curl -F "avatar=@test.png" PUT $API/auth/profile` → returns RustFS avatar URL
-- [ ] Object visible in RustFS console / `mc ls` / presigned GET returns 200
-- [ ] Frontend can display cover, play MP3, and show new avatar after reload
+### 1.6 End-to-end storage verification
+- [ ] `curl -F "audio=@test.mp3" -F "cover=@test.jpg" -F "artist_id=<uuid>" POST http://localhost:3000/track` returns RustFS URLs
+- [ ] `curl -H "Authorization: Bearer <token>" -F "avatar=@test.png" PUT http://localhost:3000/auth/profile` returns RustFS avatar URL
+- [ ] Frontend renders cover/avatar and plays MP3 from RustFS after page reload
 
 ---
 
 ## 2. Make sure `mock/` works
 
-Location: `mock/` (Go + Bubble Tea TUI, API-based only — no direct SQL)
+Location: `mock/` (Go `1.25.1` + Bubble Tea TUI + Headless CLI, API-based only).
 
-### 2.1 Prerequisites
-- [ ] Go 1.25+ installed (`mock/go.mod`)
-- [ ] Backend running: `cd backend && npm run start:dev` → `http://localhost:3000`
-- [ ] DB migrated: `make status` then `make up-all` (see `Makefile:20-24`)
-- [ ] RustFS up (for track/avatar uploads during mocking) — see §1
+### 2.1 Prerequisites & build
+- [x] Go `1.25.1` module (`mock/go.mod`) and unit tests (`internal/api`, `internal/mock`, `internal/model`, `internal/store`)
+- [x] Runtime directories (`mock/data/`, `mock/output/`, `mock/mock_logs/`) ignored in Git
+- [ ] Verify `cd mock && go test ./...` and `go build -o mock.exe .` pass cleanly
+- [ ] Verify TUI launches (`go run .`) and Main Menu (`1` datasets, `2` start API mock, `3` export JSON, `0` exit) works without panic
 
-### 2.2 Build & launch
-- [ ] Build: `cd mock && go build -o new-mock.exe .` succeeds
-- [ ] Swagger server: `make mock-docs` → Swagger UI at `http://localhost:8088/docs/`, spec at `http://localhost:8088/swagger.json`
-- [ ] TUI: `make mock-run` (or `go run .`) launches without panic
-
-### 2.3 TUI flows (keys from `mock/README.md:85-113`)
-- [ ] Main menu: `1` select/create dataset, `2` start API mocking, `3` export JSON, `4` Swagger docs, `0` exit
-- [ ] API mock menu (`2` →): `1` mock-all (user→profile→artist→track→playlist), `2` users, `3` profiles, `4` artists, `5` tracks, `6` playlists, `0` back
-- [ ] `Esc` / `0` returns to main menu safely at any step
-
-### 2.4 API mock steps — verify against NestJS endpoints
-Endpoints used (from `mock/README.md:12-17`):
-- [ ] Users: `POST /auth/signup`, `POST /auth/signin` — check `mock/internal/api/` client matches `backend/src/auth/auth.controller.js`
-- [ ] Profiles: `PUT /auth/profile` with avatar file — depends on RustFS §1.3
-- [ ] Artists: `POST /artist` — check against `backend/src/artist/artist.controller.js`
-- [ ] Tracks: `POST /track` multipart (MP3 + cover) — depends on RustFS §1.3–1.4, check `backend/src/track/track.controller.js`
-- [ ] Playlists: `POST /playlist`, `POST /playlist/add` — check `backend/src/playlist/playlist.controller.js` (note both `playlists.controller.js` + `playlist.controller.js` exist — confirm which is registered in `playlist.module.js`)
-
-### 2.5 Export & datasets
-- [ ] After mock-all, `output/json/dataset_<name>.json` is produced (`mock/output/`)
-- [ ] Dataset presets work: `minimal`, `medium`, `large`
-- [ ] Seeded accounts from root `README.md:126-138` can log in (`admin`, `artist_jane`, `aretha`, etc.)
-- [ ] Frontend (`npm run dev`, `http://localhost:5173`) shows mocked users/tracks/playlists, images/MP3s play via RustFS URLs
+### 2.2 API seeding & presets verification (against live Backend + PostgreSQL + RustFS)
+- [ ] `go run . minimal` succeeds end-to-end (`POST /auth/signup`, `/auth/signin`, `PUT /auth/profile`, `POST /artist`, `POST /track`, `POST /playlist`, `POST /playlist/add`)
+- [ ] `medium` and `large` presets complete without errors and export `output/json/dataset_<name>.json`
+- [ ] Frontend (`http://localhost:5173`) displays seeded artists, tracks, and playlists with working audio/images
 
 ---
 
-## 3. All logic integrated from ASP.NET backend → NestJS works
+## 3. NestJS Backend Parity, Security & Incomplete Features
 
-Location: NestJS modules under `backend/src/` (registered in `backend/src/app.module.js:24-31`). No ASP.NET `.cs` sources in this repo — run this section against the original ASP.NET repo.
+### 3.1 Completed core modules
+- [x] **Auth (core):** signup, signin, logout, refresh token rotation/revocation, forgot-password, reset-password, TLS SMTP mailer, profile get/update (`backend/src/auth/`)
+- [x] **Migrations:** 20 SQL migrations (`0001`–`0019`) + `Makefile` helpers (`db-create`, `status`, `up-all`, `down`)
+- [x] **Frontend Auth & i18n:** `/signin`, `/signup`, `/forgot-password`, `/reset-password`, cookie+localStorage token sync, auto-refresh interceptor, `vi`/`en` locales
 
-### 3.1 Module-by-module parity checklist
-For each module: compare every controller action in ASP.NET against `backend/src/<module>/`, plus service rules, validation, and error codes.
-- [ ] **Auth** — `backend/src/auth/`: signup, signin, JWT, Google OAuth (`auth.controller.js:124`), profile get/update
-- [ ] **Users** — `backend/src/users/`: profile get/update (delegates to `authService` — verify no ASP.NET `UsersController` action is missing)
-- [ ] **Track** — `backend/src/track/`: CRUD, `stream.controller.js` (redirect to `audio_url`), `favorites.controller.js`
-- [ ] **Playlist** — `backend/src/playlist/`: CRUD, add/remove track, favorites; note duplicate controllers `playlist.controller.js` + `playlists.controller.js` — dedupe or confirm intended
-- [ ] **Artist** — `backend/src/artist/`: profile, `tracks/upload`, artist CRUD
-- [ ] **Admin** — `backend/src/admin/`: moderation actions, user management
-- [ ] **Messages** — `backend/src/messages/`: chat/send/receive
-- [ ] **Search** — `backend/src/search/`: query endpoints match ASP.NET filters/pagination
+### 3.2 Security & RBAC gaps
+- [ ] Implement real NestJS `CanActivate` auth & role guards (`JwtAuthGuard`, `RolesGuard`)
+- [ ] Protect all `/admin/*` endpoints with `admin` role guard (currently unauthenticated)
+- [ ] Enforce auth/ownership checks on `POST/PUT/DELETE /track`, `PATCH/DELETE /playlist/:id`, and playlist track mutations
+- [ ] Unify `extractUserId` across `playlist`, `artist`, and `messages` controllers to support both `Authorization: Bearer` and `access_token` cookie
+- [ ] Avoid returning raw `resetToken` / `resetUrl` in `POST /auth/forgot-password` HTTP response in production mode
 
-### 3.2 Cross-cutting behavior
-- [ ] Route names, HTTP verbs, and URL casing match ASP.NET (frontend `frontend/src/` axios callers + `camilizeKeys` interceptor depend on this)
-- [ ] Request/response JSON field naming (camelCase vs PascalCase) matches; frontend `Axios` interceptor handles remainder
-- [ ] JWT claims, expiry (`JWT_EXPIRES_IN`), and guard behavior (`backend/src/auth/jwt-auth.guard.js`) match ASP.NET
-- [ ] Validation rules and status codes (400/401/403/404/409) match ASP.NET exactly
-- [ ] DB schema parity: every ASP.NET entity/column has a migration in `backend/migrations/`; run `make status` → all `up` clean
-- [ ] CORS + multipart handling (`backend/src/main.js:10-29`) matches ASP.NET upload pipeline, except RustFS replaces local disk (see §1)
-- [ ] Email/SMTP + Google OAuth env vars (`backend/.env.example:24-45`) wired and tested (outbound mail, callback flow)
+### 3.3 Stubbed / incomplete endpoints & modules
+- [ ] **Google OAuth:** Implement real token exchange/verification in `GET /auth/google/callback` and `POST /auth/google` (currently creates/logs in hardcoded user)
+- [ ] **Email Verification:** Wire `POST /auth/resend-verification-email` to actual mailer and read `EMAIL_PORT` / `SMTP_PORT` in `backend/src/auth/mailer.js` (currently hardcoded port `465`)
+- [ ] **Messages & Real-time Chat:** Persist `MessagesService` to PostgreSQL `messages` table (currently in-memory) and align `frontend/src/hooks/useChat.ts` (currently SignalR `/chathub` on legacy port `5213` reading `localStorage.getItem('token')`)
+- [ ] **Artist Creator Endpoints:** Replace stubs in `ArtistController` (`/artist/profile`, `/artist/tracks/*`, `/artist/albums/*`) with real DB + RustFS logic, and fix route order so `GET /artist/tracks` is not shadowed by `GET /artist/:id`
+- [ ] **Admin Analytics & Moderation:** Replace hardcoded revenue/growth in `GET /admin/stats` and stubbed `/admin/moderation/*` endpoints
+- [ ] **Search & Albums:** Populate `albums` in `GET /search` and query artists via SQL `ILIKE` instead of in-memory filtering of first 50 artists
+- [ ] **Library Liked Songs:** Wire `frontend/src/pages/Library/LibraryPage.tsx` `Liked Songs` tab to real backend favorites data
+- [ ] **Unused DB Tables:** Wire or document plan for `albums`, `playback_progress`, `subscriptions`, `listening_events`, `track_stats`
+- [ ] **Migration numbering:** Resolve duplicate `0019_` prefix (`0019_add_user_id_to_artists.sql` vs `0019_create_password_resets.sql`) if needed for fresh tooling
 
-### 3.3 Tests & verification
-- [ ] Backend: `cd backend && npm test` (Jest) — all suites pass
-- [ ] Backend E2E: `npm run test:e2e` — covers auth → track upload → playlist flow
-- [ ] Frontend: `cd frontend && npm run test:run` (46 tests per root `README.md:161`), `npm run type-check`, `npm run build` — 0 errors
-- [ ] Manual smoke (frontend `http://localhost:5173`): login (`admin`/`adminpassword`), browse catalog, play track, create playlist, admin dashboard redirect
-- [ ] Swagger docs in `mock/docs/` / `mock/swagger.json` updated to match final NestJS routes (run `cd mock && go run . -swagger` to verify)
-- [ ] Observe: traces/errors visible in NestJS Observe dashboard per `backend/AGENTS.md` (`ObserveModule` in `backend/src/app.module.js:19-23`)
+### 3.4 Tests & documentation
+- [x] Root Vietnamese `README.md` written and verified against source code
+- [ ] Update `backend/README.md` and `frontend/README.md` to match current NestJS/PostgreSQL/RustFS/auth implementation
+- [ ] Run full verification suite:
+  - `cd backend && npm test && npm run test:e2e`
+  - `cd frontend && npm run test:run && npm run type-check && npm run lint && npm run build`
+  - `cd mock && go test ./...`
 
 ---
 
 ## Sign-off
-- [ ] §1 RustFS complete — images, MP3s (, videos if in scope) upload + play end-to-end
-- [ ] §2 `mock/` complete — TUI mock-all → export → frontend shows seeded data
-- [ ] §3 ASP.NET → NestJS parity complete — all modules + tests green, docs updated
+- [ ] §1 RustFS complete — images & MP3s validated, uploaded, and playable end-to-end
+- [ ] §2 `mock/` complete — presets & TUI seed live backend + RustFS and display in frontend
+- [ ] §3 Backend security, stubbed modules & full test suites green

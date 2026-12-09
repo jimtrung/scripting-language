@@ -116,9 +116,20 @@ func (s *Service) MockPlaylists(quantity int, tracksPerPlaylist int) error {
 	return s.ExportCurrent()
 }
 
+// ResetCurrentDataset clears the active dataset's in-memory collections and
+// runtime ID mappings so a fresh preset run does not combine with prior data.
+func (s *Service) ResetCurrentDataset() error {
+	s.TrackIdMap = make(map[string]string)
+	return s.Generator.ResetData()
+}
+
 // MockPreset executes the full API mocking sequence using counts defined by preset: "minimal", "medium", "large".
 func (s *Service) MockPreset(presetName string) error {
 	cfg := model.GetPresetConfig(presetName)
+
+	if err := s.ResetCurrentDataset(); err != nil {
+		return fmt.Errorf("failed to reset dataset before preset: %w", err)
+	}
 
 	if err := s.MockUsers(cfg.UserCount); err != nil {
 		return fmt.Errorf("mock users failed: %w", err)
@@ -269,10 +280,18 @@ func (s *Service) pushProfilesToAPI() error {
 			continue
 		}
 
-		avatarPath := "./assets/avatars/" + avatars[rand.Intn(len(avatars))]
-		if err := s.Client.SendProfile(profile.Name, avatarPath, token); err != nil {
+		avatarPath := profile.AvatarUrl
+		if avatarPath == "" || strings.HasPrefix(avatarPath, "http://") || strings.HasPrefix(avatarPath, "https://") {
+			avatarPath = filepath.Join("./assets/avatars", avatars[rand.Intn(len(avatars))])
+		}
+
+		avatarURL, err := s.Client.SendProfile(profile.Name, avatarPath, token)
+		if err != nil {
 			failed++
 			continue
+		}
+		if avatarURL != "" {
+			s.Generator.UpdateProfileAvatarUrl(profile.UserId, avatarURL)
 		}
 	}
 
