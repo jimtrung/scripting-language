@@ -5,6 +5,7 @@ import { AppService } from './app.service';
 
 import { AuthModule } from './auth/auth.module';
 import { StorageModule } from './storage/storage.module';
+import { PremiumModule } from './premium/premium.module';
 import { UsersModule } from './users/users.module';
 import { TrackModule } from './track/track.module';
 import { PlaylistModule } from './playlist/playlist.module';
@@ -22,6 +23,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: 'backend',
     }),
     StorageModule,
+    PremiumModule,
     AuthModule,
     UsersModule,
     TrackModule,

@@ -356,6 +356,12 @@ Tham khảo mẫu tại [`backend/.env.example`](backend/.env.example).
 | `GOOGLE_REDIRECT_URL` | Callback URL cho Google OAuth | Không (mặc định `${APP_BASE_URL}/auth/google/callback`) | `http://localhost:3000/auth/google/callback` |
 | `OBSERVE_APP_KEY` | App key cho `@nestjs/observe` | Không | `<your-observe-app-key>` |
 | `OBSERVE_APP_SECRET` | App secret cho `@nestjs/observe` | Không | `<your-observe-app-secret>` |
+| `MOMO_PARTNER_CODE` / `MOMO_ACCESS_KEY` / `MOMO_SECRET_KEY` | Thông tin merchant MoMo v2 API (xem [`PAYMENT_INTEGRATION.md`](PAYMENT_INTEGRATION.md)) | Khi bật thanh toán MoMo | `<your-momo-credentials>` |
+| `MOMO_ENDPOINT` / `MOMO_REDIRECT_URL` / `MOMO_IPN_URL` | Endpoint MoMo, URL redirect sau thanh toán và URL nhận IPN callback | Khi bật thanh toán MoMo | `https://test-payment.momo.vn/v2/gateway/api/create` |
+| `VIETQR_BANK_BIN` / `VIETQR_BANK_NAME` / `VIETQR_ACCOUNT_NO` / `VIETQR_ACCOUNT_NAME` | Thông tin tài khoản ngân hàng tạo mã VietQR | Khi bật thanh toán VietQR | `970422` / `MB Bank` |
+| `BANK_WEBHOOK_SECRET` | Khóa bí mật HMAC-SHA256 xác thực webhook chuyển khoản ngân hàng | Khuyến nghị bắt buộc cho VietQR webhook | `<strong-random-secret>` |
+
+> **Hệ thống Premium & Thanh toán:** Chạy `npm --prefix backend run migrate:up` để áp dụng migration `0020_create_premium_subscription_system.sql` (tạo bảng và seed 4 gói `free`, `individual`, `student`, `family` theo VND). Xem chi tiết kiến trúc tại [`PREMIUM_SYSTEM.md`](PREMIUM_SYSTEM.md) và hướng dẫn tích hợp MoMo/VietQR tại [`PAYMENT_INTEGRATION.md`](PAYMENT_INTEGRATION.md).
 
 *(Lưu ý: Các biến `ALLOWED_HOSTS`, `JWT_EXPIRES_IN`, `GOOGLE_CLIENT_SECRET`, `RUSTFS_USE_SSL`, `RUSTFS_URL`, `STORAGE_USE_SSL` có mặt trong `backend/.env.example` nhưng hiện chưa được đọc trực tiếp trong mã nguồn `backend/src/`.)*
 

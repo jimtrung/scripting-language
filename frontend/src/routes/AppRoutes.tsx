@@ -13,6 +13,9 @@ import ForgotPasswordPage from '@/pages/Auth/ForgotPasswordPage';
 import ResetPasswordPage from '@/pages/Auth/ResetPasswordPage';
 import VerifyEmailPage from '@/pages/Auth/VerifyEmailPage';
 import AdminPage from '@/pages/Admin/AdminPage';
+import PremiumPage from '@/pages/Premium/PremiumPage';
+import CheckoutPage from '@/pages/Premium/CheckoutPage';
+import SubscriptionPage from '@/pages/Premium/SubscriptionPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
 
@@ -39,6 +42,9 @@ export const AppRoutes: React.FC = () => {
           <Route path="/playlist/:id" element={<PlaylistPage />} />
           <Route path="/profile/:username" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/premium" element={<PremiumPage />} />
+          <Route path="/premium/checkout" element={<CheckoutPage />} />
+          <Route path="/subscription" element={<SubscriptionPage />} />
         </Route>
 
         {/* Protected administrator routes */}

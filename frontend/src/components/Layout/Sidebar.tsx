@@ -58,6 +58,33 @@ const Sidebar = () => {
               <span>{t('common.library')}</span>
             </NavLink>
           </li>
+          <li>
+            <NavLink to="/premium" className={navItemClass}>
+              <Icon name="Headphones" size={20} />
+              <span>Premium</span>
+              {(profile as any)?.isPremium && (
+                <span
+                  style={{
+                    marginLeft: 'auto',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: 999,
+                    background: 'var(--accent-muted)',
+                    color: 'var(--accent-primary)',
+                  }}
+                >
+                  PRO
+                </span>
+              )}
+            </NavLink>
+          </li>
+          <li>
+            <NavLink to="/subscription" className={navItemClass}>
+              <Icon name="User" size={20} />
+              <span>Subscription</span>
+            </NavLink>
+          </li>
           {profile?.role === 'admin' && (
             <li>
               <NavLink to="/admin" className={navItemClass}>

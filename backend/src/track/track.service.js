@@ -11,7 +11,7 @@ const DEFAULT_TRACK_COVER =
 
 const TRACK_FIELDS = `
   id, album_id, artist_id, title, audio_url, cover_url,
-  track_number, duration, created_at, updated_at
+  track_number, duration, is_premium_only, created_at, updated_at
 `;
 
 function toTrackDTO(row) {
@@ -23,6 +23,7 @@ function toTrackDTO(row) {
     cover_url: row.cover_url,
     track_number: row.track_number,
     duration: row.duration,
+    is_premium_only: Boolean(row.is_premium_only),
   };
 }
 
@@ -36,6 +37,7 @@ function toTrack(row) {
     cover_url: row.cover_url,
     track_number: row.track_number,
     duration: row.duration,
+    is_premium_only: Boolean(row.is_premium_only),
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -103,7 +105,8 @@ export class TrackService {
   async findAll() {
     const result = await query(
       `SELECT t.id, t.title, a.name AS artist_name,
-              t.audio_url, t.cover_url, t.track_number, t.duration
+              t.audio_url, t.cover_url, t.track_number, t.duration,
+              t.is_premium_only
        FROM tracks t
        LEFT JOIN artists a ON a.id = t.artist_id
        ORDER BY t.created_at DESC, t.id ASC`,

@@ -5,9 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icons/Icons';
 import Button from '../../components/Shared/Button';
 import { adminApi, DashboardStats } from '../../api/admin.api';
+import AdminPremiumSection from './AdminPremiumSection';
 import styles from './AdminPage.module.css';
 
-type AdminTab = 'dashboard' | 'users' | 'artists' | 'music';
+type AdminTab = 'dashboard' | 'users' | 'artists' | 'music' | 'premium';
 
 const AdminPage = () => {
   const { t } = useTranslation();
@@ -446,6 +447,14 @@ const AdminPage = () => {
             <Icon name="Music" size={20} />
             <span>{t('common.manageMusic')}</span>
           </button>
+
+          <button 
+            className={`${styles.navItem} ${activeTab === 'premium' ? styles.active : ''}`}
+            onClick={() => setActiveTab('premium')}
+          >
+            <Icon name="Headphones" size={20} />
+            <span>Premium & Payments</span>
+          </button>
         </nav>
 
         <div className={styles.sidebarFooter}>
@@ -462,6 +471,7 @@ const AdminPage = () => {
           {activeTab === 'users' && renderUsers()}
           {activeTab === 'artists' && renderArtists()}
           {activeTab === 'music' && renderTracks()}
+          {activeTab === 'premium' && <AdminPremiumSection />}
         </div>
       </main>
 
