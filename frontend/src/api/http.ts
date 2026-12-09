@@ -84,7 +84,9 @@ http.interceptors.response.use(
       originalRequest?.url?.includes('/auth/login') ||
       originalRequest?.url?.includes('/auth/refresh') ||
       originalRequest?.url?.includes('/auth/forgot-password') ||
-      originalRequest?.url?.includes('/auth/reset-password');
+      originalRequest?.url?.includes('/auth/reset-password') ||
+      originalRequest?.url?.includes('/auth/verify-email') ||
+      originalRequest?.url?.includes('/auth/resend-verification-email');
 
     if (
       err.response?.status === 401 &&
@@ -112,7 +114,8 @@ http.interceptors.response.use(
           window.location.pathname.startsWith('/signin') ||
           window.location.pathname.startsWith('/signup') ||
           window.location.pathname.startsWith('/forgot-password') ||
-          window.location.pathname.startsWith('/reset-password');
+          window.location.pathname.startsWith('/reset-password') ||
+          window.location.pathname.startsWith('/verify-email');
 
         if (!isPublicAuthPage) {
           window.location.href = '/signin';

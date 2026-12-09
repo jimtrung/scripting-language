@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
 import type { RootState } from '../../store/store';
@@ -16,6 +16,8 @@ import SkeletonRow from './SearchSkeletons';
 import styles from './SearchPage.module.css';
 import { useTranslation } from 'react-i18next';
 import { useCatalogue, type PlaylistWithTracks } from '../../hooks/useCatalogue';
+import { useDebounce } from '../../hooks/useDebounce';
+import { trackApi } from '../../api/track.api';
 import { getCoverUrl, DEFAULT_PLAYLIST_COVER } from '../../utils/urlUtil';
 import { fallbackArtwork } from '../../utils/artwork';
 
@@ -57,40 +59,79 @@ const SearchPage = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  const { playlists, tracks, artists, hasLoaded } = useCatalogue();
+  const { playlists, artists, hasLoaded } = useCatalogue();
 
   const searchQuery = useSelector((state: RootState) => state.ui.searchQuery);
   const activeFilter = useSelector((state: RootState) => state.ui.activeSearchFilter);
   const [localQuery, setLocalQuery] = useState(searchQuery);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
+  const [apiTracks, setApiTracks] = useState<Track[]>([]);
+  const [apiArtists, setApiArtists] = useState<UserProfile[]>([]);
+  const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const debouncedQuery = useDebounce(localQuery.trim(), 250);
   const normalizedQuery = localQuery.trim().toLowerCase();
   const hasQuery = normalizedQuery.length > 0;
 
+  // Query real backend GET /search?q=... for tracks & artists (no mock results)
+  useEffect(() => {
+    if (!debouncedQuery) {
+      setApiTracks([]);
+      setApiArtists([]);
+      setSearching(false);
+      return;
+    }
+
+    let active = true;
+    setSearching(true);
+    trackApi
+      .search(debouncedQuery)
+      .then((res) => {
+        if (!active) return;
+        setApiTracks((Array.isArray(res?.tracks) ? res.tracks : []) as unknown as Track[]);
+        const mappedArtists: UserProfile[] = (Array.isArray(res?.artists) ? res.artists : []).map(
+          (artist: any) => ({
+            id: artist.id,
+            username:
+              artist.username ||
+              String(artist.name || 'artist')
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, ''),
+            name: artist.name,
+            avatar: artist.avatarUrl || artist.avatar_url || '',
+            role: 'artist' as const,
+          }),
+        );
+        setApiArtists(mappedArtists);
+      })
+      .catch((err) => {
+        console.error('Search API failed:', err);
+        if (active) {
+          setApiTracks([]);
+          setApiArtists([]);
+        }
+      })
+      .finally(() => {
+        if (active) setSearching(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [debouncedQuery]);
+
   const results = useMemo(
     () => ({
-      tracks: hasQuery
-        ? tracks.filter(
-            (track) =>
-              track.title.toLowerCase().includes(normalizedQuery) ||
-              (track.artistName ?? '').toLowerCase().includes(normalizedQuery),
-          )
-        : [],
+      tracks: hasQuery ? apiTracks : [],
       playlists: hasQuery
         ? playlists.filter((playlist) =>
             playlist.name.toLowerCase().includes(normalizedQuery),
           )
         : [],
-      users: hasQuery
-        ? artists.filter(
-            (artist) =>
-              artist.name.toLowerCase().includes(normalizedQuery) ||
-              artist.username.toLowerCase().includes(normalizedQuery),
-          )
-        : [],
+      users: hasQuery ? apiArtists : [],
     }),
-    [tracks, playlists, artists, hasQuery, normalizedQuery],
+    [apiTracks, apiArtists, playlists, hasQuery, normalizedQuery],
   );
 
   const topResult = useMemo<TopResult | null>(() => {
@@ -397,7 +438,7 @@ const SearchPage = () => {
             <section className={styles.section} aria-labelledby="artists-heading">
               <div className={styles.sectionHeader}>
                 <h2 id="artists-heading" className={styles.sectionTitle}>
-                  {t('search.artistsInRoom')}
+                  {t('common.artists')}
                 </h2>
               </div>
               <div className={styles.artistGrid}>
@@ -424,7 +465,7 @@ const SearchPage = () => {
       {/* Results state */}
       {hasQuery && (
         <div className={styles.results}>
-          {!hasLoaded ? (
+          {!hasLoaded || searching ? (
             <SkeletonRow count={5} label={t('search.loading')} />
           ) : hasResults ? (
             <div className={styles.resultsContainer}>

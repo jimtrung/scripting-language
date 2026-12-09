@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import type { RootState } from '@/store/store';
 import { setCurrentTrack, setIsPlaying, togglePlay } from '@/store/playerSlice';
-import { openContextMenu } from '@/store/uiSlice';
+import { openContextMenu, toggleLike } from '@/store/uiSlice';
+import { trackApi } from '@/api/track.api';
 import { formatDuration } from '@/utils/format';
 import { Icon } from '@/components/Icons/Icons';
 import CachedImage from '../CachedImage';
+import AddToPlaylistModal from '@/components/Shared/AddToPlaylistModal';
 import { getCoverUrl } from '@/utils/urlUtil';
 import { fallbackArtwork } from '@/utils/artwork';
 import type { Track } from '@/types';
@@ -22,6 +25,24 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
   const { t } = useTranslation();
   const currentTrack = useSelector((state: RootState) => state.player.currentTrack);
   const isPlaying = useSelector((state: RootState) => state.player.isPlaying);
+  const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
+  const isLiked = likedSongIds.includes(track.id);
+  const [showAddModal, setShowAddModal] = useState(false);
+
+  const handleToggleFavorite = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    dispatch(toggleLike(track.id));
+    try {
+      if (isLiked) {
+        await trackApi.removeFavorite(track.id);
+      } else {
+        await trackApi.addFavorite(track.id);
+      }
+    } catch (err) {
+      dispatch(toggleLike(track.id));
+      console.error('Failed to update favorites:', err);
+    }
+  };
 
   const isCurrent = currentTrack?.id === track.id;
   const isActive = isCurrent && isPlaying;
@@ -101,15 +122,48 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
 
       <span className={styles.duration}>{formatDuration(track.duration || 0)}</span>
 
-      <button
-        type="button"
-        className={styles.moreBtn}
-        onClick={handleMoreClick}
-        aria-label={`${t('common.moreOptions')} · ${track.title}`}
-        aria-haspopup="menu"
-      >
-        <Icon name="More" size={18} />
-      </button>
+      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+        <button
+          type="button"
+          className={styles.moreBtn}
+          onClick={handleToggleFavorite}
+          aria-label={isLiked ? `Remove ${track.title} from favourites` : `Add ${track.title} to favourites`}
+          aria-pressed={isLiked}
+          title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
+          style={isLiked ? { color: 'var(--accent-primary)', opacity: 1 } : undefined}
+        >
+          <Icon name={isLiked ? 'Heart' : 'HeartOutline'} size={16} />
+        </button>
+        <button
+          type="button"
+          className={styles.moreBtn}
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowAddModal(true);
+          }}
+          aria-label={`Add ${track.title} to playlist`}
+          title="Add to playlist"
+        >
+          <Icon name="Plus" size={16} />
+        </button>
+        <button
+          type="button"
+          className={styles.moreBtn}
+          onClick={handleMoreClick}
+          aria-label={`${t('common.moreOptions')} · ${track.title}`}
+          aria-haspopup="menu"
+        >
+          <Icon name="More" size={18} />
+        </button>
+      </div>
+
+      {showAddModal && (
+        <AddToPlaylistModal
+          track={track}
+          isOpen={showAddModal}
+          onClose={() => setShowAddModal(false)}
+        />
+      )}
     </div>
   );
 };

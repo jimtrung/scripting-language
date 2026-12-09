@@ -10,7 +10,6 @@ import { TrackModule } from './track/track.module';
 import { PlaylistModule } from './playlist/playlist.module';
 import { ArtistModule } from './artist/artist.module';
 import { AdminModule } from './admin/admin.module';
-import { MessagesModule } from './messages/messages.module';
 import { SearchModule } from './search/search.module';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -29,7 +28,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PlaylistModule,
     ArtistModule,
     AdminModule,
-    MessagesModule,
     SearchModule,
   ],
   controllers: [AppController],

@@ -4,6 +4,12 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { query, withTransaction, isUuid } from '../database/pool';
 import { sendEmail } from './mailer';
+import {
+  generateOtp,
+  storeEmailOtp,
+  verifyEmailOtp,
+  getResendCooldown,
+} from './otp-store';
 import { getJwtSecret, JWT_ALGORITHM } from './jwt-auth.guard';
 import { escapeHtml } from '../security/file-validation';
 import { logSecurityEvent } from '../security/security-logger';
@@ -96,6 +102,7 @@ export class AuthService {
       throw new HttpException('Email already exists', HttpStatus.CONFLICT);
     }
 
+    const skipVerification = process.env.SKIP_EMAIL_VERIFICATION === 'true';
     const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
     let user;
@@ -103,9 +110,9 @@ export class AuthService {
       user = await withTransaction(async (client) => {
         const inserted = await client.query(
           `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium)
-           VALUES ($1, $2, $3, 'listener', 'local', FALSE, FALSE)
+           VALUES ($1, $2, $3, 'listener', 'local', $4, FALSE)
            RETURNING ${USER_FIELDS}`,
-          [username, email, hashedPassword],
+          [username, email, hashedPassword, skipVerification],
         );
 
         const created = inserted.rows[0];
@@ -122,6 +129,55 @@ export class AuthService {
       this._handleDuplicateKey(err);
     }
 
+    if (!skipVerification) {
+      const otp = generateOtp();
+      try {
+        await storeEmailOtp(user.email, otp);
+      } catch (err) {
+        logSecurityEvent(
+          'auth_otp_redis_error',
+          { userId: user.id, error: err.message },
+          'high',
+        );
+        throw new HttpException(
+          'Verification service (Redis) is currently unavailable. Please try again later.',
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+
+      // Dispatch OTP email asynchronously so signup responds immediately
+      this._sendVerificationOtpEmail(user, otp)
+        .then((mailRes) => {
+          logSecurityEvent('auth_signup_verification_sent', {
+            userId: user.id,
+            username: user.username,
+            delivered: mailRes.delivered,
+          });
+        })
+        .catch((err) => {
+          logSecurityEvent(
+            'auth_signup_verification_email_error',
+            { userId: user.id, error: err.message },
+            'warn',
+          );
+        });
+
+      return {
+        requires_verification: true,
+        email: user.email,
+        message:
+          'Account created. Please verify your email with the 6-digit OTP sent to your inbox.',
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          role: user.role,
+          is_verified: false,
+          is_premium: user.is_premium,
+        },
+      };
+    }
+
     logSecurityEvent('auth_signup_success', {
       userId: user.id,
       username: user.username,
@@ -135,6 +191,7 @@ export class AuthService {
         username: user.username,
         email: user.email,
         role: user.role,
+        is_verified: true,
         is_premium: user.is_premium,
       },
     };
@@ -177,6 +234,26 @@ export class AuthService {
         'warn',
       );
       throw new HttpException('Invalid credentials', HttpStatus.UNAUTHORIZED);
+    }
+
+    if (
+      !foundUser.is_verified &&
+      process.env.SKIP_EMAIL_VERIFICATION !== 'true'
+    ) {
+      logSecurityEvent(
+        'auth_signin_unverified',
+        { userId: foundUser.id, username: foundUser.username },
+        'warn',
+      );
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.FORBIDDEN,
+          code: 'EMAIL_NOT_VERIFIED',
+          email: foundUser.email,
+          message: 'Please verify your email address before signing in.',
+        },
+        HttpStatus.FORBIDDEN,
+      );
     }
 
     const access_token = this._generateToken(foundUser);
@@ -295,6 +372,178 @@ export class AuthService {
   }
 
   /**
+   * Verify a user's email address using the 6-digit OTP stored in Redis,
+   * mark the account verified, and issue session tokens.
+   */
+  async verifyEmail(email, otp) {
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
+    }
+    const cleanOtp = String(otp || '').trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      throw new HttpException('A valid 6-digit OTP is required', HttpStatus.BAD_REQUEST);
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const userRes = await query(
+      `SELECT ${USER_FIELDS} FROM users WHERE LOWER(email) = $1`,
+      [normalizedEmail],
+    );
+    const user = userRes.rows[0];
+    if (!user) {
+      throw new HttpException('Invalid or expired verification code', HttpStatus.BAD_REQUEST);
+    }
+
+    if (user.is_verified) {
+      return {
+        verified: true,
+        message: 'Email is already verified. Please sign in.',
+      };
+    }
+
+    let check;
+    try {
+      check = await verifyEmailOtp(normalizedEmail, cleanOtp);
+    } catch (err) {
+      logSecurityEvent(
+        'auth_otp_redis_error',
+        { userId: user.id, error: err.message },
+        'high',
+      );
+      throw new HttpException(
+        'Verification service (Redis) is currently unavailable. Please try again later.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+
+    if (!check.valid) {
+      logSecurityEvent(
+        'auth_email_verify_failed',
+        { userId: user.id, reason: check.reason },
+        'warn',
+      );
+      const msg =
+        check.reason === 'too_many_attempts'
+          ? 'Too many failed verification attempts. Please request a new code.'
+          : 'Invalid or expired verification code';
+      throw new HttpException(msg, HttpStatus.BAD_REQUEST);
+    }
+
+    const updatedRes = await query(
+      `UPDATE users
+       SET is_verified = TRUE, updated_at = now()
+       WHERE id = $1
+       RETURNING ${USER_FIELDS}`,
+      [user.id],
+    );
+    const verifiedUser = updatedRes.rows[0];
+
+    const access_token = this._generateToken(verifiedUser);
+    const refresh_token = await this._generateRefreshToken(verifiedUser);
+
+    logSecurityEvent('auth_email_verified', {
+      userId: verifiedUser.id,
+      username: verifiedUser.username,
+    });
+
+    return {
+      verified: true,
+      message: 'Email verified successfully.',
+      access_token,
+      refresh_token,
+      user: {
+        id: verifiedUser.id,
+        username: verifiedUser.username,
+        email: verifiedUser.email,
+        role: verifiedUser.role,
+        is_verified: true,
+        is_premium: verifiedUser.is_premium,
+      },
+    };
+  }
+
+  /**
+   * Resend a fresh 6-digit OTP stored in Redis (with 60s cooldown).
+   */
+  async resendVerificationEmail(email) {
+    if (!email || typeof email !== 'string' || !email.includes('@')) {
+      throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    let cooldown = 0;
+    try {
+      cooldown = await getResendCooldown(normalizedEmail);
+    } catch (err) {
+      throw new HttpException(
+        'Verification service (Redis) is currently unavailable. Please try again later.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+
+    if (cooldown > 0) {
+      throw new HttpException(
+        `Please wait ${cooldown}s before requesting a new verification code.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const userRes = await query(
+      `SELECT ${USER_FIELDS} FROM users WHERE LOWER(email) = $1`,
+      [normalizedEmail],
+    );
+    const user = userRes.rows[0];
+
+    if (user && !user.is_verified) {
+      const otp = generateOtp();
+      await storeEmailOtp(user.email, otp);
+      // Dispatch OTP email asynchronously so resend responds immediately
+      this._sendVerificationOtpEmail(user, otp)
+        .then((mailRes) => {
+          logSecurityEvent('auth_verification_resent', {
+            userId: user.id,
+            delivered: mailRes.delivered,
+          });
+        })
+        .catch((err) => {
+          logSecurityEvent(
+            'auth_verification_resend_error',
+            { userId: user.id, error: err.message },
+            'warn',
+          );
+        });
+    }
+
+    return {
+      message:
+        'If that email address is registered and unverified, a verification code has been sent.',
+    };
+  }
+
+  async _sendVerificationOtpEmail(user, otp) {
+    const safeUsername = escapeHtml(user.username);
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #222; background: #fff; border-radius: 10px; border: 1px solid #eaeaea;">
+        <h2 style="color: #111; margin-top: 0;">Verify Your Email Address</h2>
+        <p>Hello <strong>${safeUsername}</strong>,</p>
+        <p>Use the 6-digit verification code below to activate your account:</p>
+        <div style="margin: 24px 0; padding: 16px; text-align: center; background: #f4f4f5; border-radius: 8px; letter-spacing: 8px; font-size: 30px; font-weight: 700; font-family: monospace; color: #111;">
+          ${otp}
+        </div>
+        <p style="color: #666; font-size: 13px;">This code expires in <strong>10 minutes</strong>. If you did not sign up, you can ignore this email.</p>
+      </div>
+    `;
+    const text = `Hello ${user.username}, your verification code is: ${otp}. It expires in 10 minutes.`;
+    return sendEmail({
+      to: user.email,
+      subject: 'Your Email Verification Code',
+      html,
+      text,
+    });
+  }
+
+  /**
    * Request a password reset link for the provided email.
    */
   async forgotPassword(email) {
@@ -360,15 +609,14 @@ export class AuthService {
       </div>
     `;
 
-    try {
-      await sendEmail({
-        to: user.email,
-        subject: 'Reset your password',
-        html,
-      });
-    } catch (err) {
+    // Dispatch reset email asynchronously so forgot-password responds immediately
+    sendEmail({
+      to: user.email,
+      subject: 'Reset your password',
+      html,
+    }).catch((err) => {
       console.warn('[AuthService] Could not send reset email:', err.message);
-    }
+    });
 
     logSecurityEvent('auth_password_reset_requested', { userId: user.id });
 

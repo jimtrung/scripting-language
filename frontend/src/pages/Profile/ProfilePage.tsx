@@ -146,16 +146,6 @@ const ProfilePage = () => {
     }
   };
 
-  const handleMessage = () => {
-    navigate('/messages', {
-      state: {
-        userId: targetId,
-        name: profile.name || profile.username,
-        avatarUrl: profile.avatarUrl,
-      },
-    });
-  };
-
   const handleCopyLink = async () => {
     setActionError(null);
     try {
@@ -326,10 +316,6 @@ const ProfilePage = () => {
                   aria-pressed={isFollowing}
                 >
                   {isFollowing ? t('profile.unfollow') : t('profile.follow')}
-                </Button>
-                <Button variant="outline" onClick={handleMessage}>
-                  <Icon name="Message" size={18} />
-                  {t('profile.message')}
                 </Button>
                 <button
                   type="button"

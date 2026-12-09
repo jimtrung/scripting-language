@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../../store/store';
 import { useAudioPlayer } from '../../hooks';
 import { togglePlay, setProgress } from '../../store/playerSlice';
+import { setLikedSongIds } from '../../store/uiSlice';
+import { trackApi } from '../../api/track.api';
 import Sidebar from './Sidebar';
-import MobileNav from './MobileNav';
 import PlayerBar from '../Player/PlayerBar';
 import ExpandedPlayer from '../Player/ExpandedPlayer';
 import ContextMenu from '../Shared/ContextMenu';
@@ -13,13 +14,11 @@ import styles from './Layout.module.css';
 
 const Layout = () => {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const location = useLocation();
-  // Initialize audio player with the ref
   useAudioPlayer(audioRef);
 
   const isExpanded = useSelector((state: RootState) => state.player.isExpanded);
   const contextMenu = useSelector((state: RootState) => state.ui.contextMenu);
-  const { isPlaying, currentTrack, progress } = useSelector((state: RootState) => state.player);
+  const { currentTrack, progress } = useSelector((state: RootState) => state.player);
   const dispatch = useDispatch();
 
   const progressRef = useRef(progress);
@@ -27,10 +26,21 @@ const Layout = () => {
     progressRef.current = progress;
   }, [progress]);
 
+  // Hydrate liked track IDs from backend PostgreSQL favorites
+  useEffect(() => {
+    trackApi
+      .getFavorites()
+      .then((favs) => {
+        if (Array.isArray(favs)) {
+          dispatch(setLikedSongIds(favs.map((t) => t.id)));
+        }
+      })
+      .catch(() => {});
+  }, [dispatch]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input or textarea
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -63,7 +73,7 @@ const Layout = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentTrack, dispatch]); // Removed progress dependency
+  }, [currentTrack, dispatch]);
 
   return (
     <div className={styles.appLayout}>
@@ -78,13 +88,9 @@ const Layout = () => {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className={styles.mainArea}>
-        {location.pathname.startsWith('/messages') ? (
+        <div className={styles.contentWrapper}>
           <Outlet />
-        ) : (
-          <div className={styles.contentWrapper}>
-            <Outlet />
-          </div>
-        )}
+        </div>
       </main>
 
       {/* Player Bar */}
@@ -93,11 +99,6 @@ const Layout = () => {
           <PlayerBar />
         </footer>
       )}
-
-      {/* Mobile navigation — replaces the sidebar below 900px */}
-      <div className={styles.mobileNavArea}>
-        <MobileNav />
-      </div>
 
       {isExpanded && <ExpandedPlayer />}
 

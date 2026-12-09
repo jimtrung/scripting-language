@@ -17,13 +17,23 @@ function toPosition(value) {
 
 @Injectable()
 export class PlaylistService {
-  async findAll() {
-    const result = await query(
-      `SELECT ${PLAYLIST_FIELDS}
-       FROM playlists p
-       LEFT JOIN users u ON u.id = p.owner_id
-       ORDER BY p.created_at DESC, p.id ASC`,
-    );
+  async findAll(requesterId = null) {
+    const result = isUuid(requesterId)
+      ? await query(
+          `SELECT ${PLAYLIST_FIELDS}
+           FROM playlists p
+           LEFT JOIN users u ON u.id = p.owner_id
+           WHERE p.is_public = TRUE OR p.owner_id = $1
+           ORDER BY p.created_at DESC, p.id ASC`,
+          [requesterId],
+        )
+      : await query(
+          `SELECT ${PLAYLIST_FIELDS}
+           FROM playlists p
+           LEFT JOIN users u ON u.id = p.owner_id
+           WHERE p.is_public = TRUE
+           ORDER BY p.created_at DESC, p.id ASC`,
+        );
 
     const trackMap = await this._loadTracks(result.rows.map((row) => row.id));
 

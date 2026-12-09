@@ -137,6 +137,8 @@ async function bootstrap() {
   app.use('/auth/register', authSignUpLimiter);
   app.use('/auth/forgot-password', authRecoveryLimiter);
   app.use('/auth/reset-password', authRecoveryLimiter);
+  app.use('/auth/verify-email', authRecoveryLimiter);
+  app.use('/auth/resend-verification-email', authRecoveryLimiter);
   app.use('/auth/refresh', authSignInLimiter);
 
   // Handle multipart/form-data with strict size & file-count limits

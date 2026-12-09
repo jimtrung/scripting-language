@@ -19,6 +19,9 @@ export const authApi = {
   refresh: (data?: dto.RefreshRequest): Promise<dto.RefreshResponse> =>
     http.post('/auth/refresh', data || {}).then((res) => res.data),
 
+  verifyEmail: (data: { email: string; otp: string }): Promise<any> =>
+    http.post('/auth/verify-email', data).then((res) => res.data),
+
   resendVerificationEmail: (data: dto.ResendVerificationEmailRequest) =>
     http.post('/auth/resend-verification-email', data).then((res) => res.data),
 

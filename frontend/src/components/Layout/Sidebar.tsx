@@ -6,12 +6,9 @@ import { getCoverUrl, DEFAULT_PLAYLIST_COVER } from '../../utils/urlUtil';
 import { fallbackArtwork } from '../../utils/artwork';
 import CachedImage from '../common/CachedImage';
 import styles from './Sidebar.module.css';
-import { useEffect, useState } from 'react';
-import { playlistApi, mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
-import type { Playlist } from '../../types';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
-import { demoPlaylists } from '../../data/dashboardFallback';
+import { useCatalogue } from '../../hooks/useCatalogue';
 
 const WaveMark = () => (
   <svg viewBox="0 0 28 28" focusable="false" aria-hidden="true">
@@ -23,19 +20,10 @@ const WaveMark = () => (
 const Sidebar = () => {
   const { t } = useTranslation();
   const { profile } = useAuth();
-  const userPlaylists = useSelector((state: RootState) => state.ui.userPlaylists);
   const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
-  const [dbPlaylists, setDbPlaylists] = useState<Playlist[]>([]);
+  const { playlists: dbPlaylists } = useCatalogue();
 
-  useEffect(() => {
-    playlistApi
-      .getAll()
-      .then((dtos) => setDbPlaylists(dtos.map(mapPlaylistDTOToPlaylist)))
-      .catch(() => setDbPlaylists([]));
-  }, []);
-
-  const editorialPlaylists = dbPlaylists.length > 0 ? dbPlaylists : demoPlaylists;
-  const libraryCount = userPlaylists.length + editorialPlaylists.length + 1;
+  const libraryCount = dbPlaylists.length + 1;
 
   const navItemClass = ({ isActive }: { isActive: boolean }) =>
     `${styles.navItem} ${isActive ? styles.active : ''}`;
@@ -104,23 +92,9 @@ const Sidebar = () => {
             </span>
           </Link>
 
-          {userPlaylists.map((current) => (
-            <Link key={current.id} to={`/playlist/${current.id}`} className={styles.playlistItem}>
-              <span className={styles.playlistCover}>
-                <Icon name="Playlist" size={18} />
-              </span>
-              <span className={styles.playlistInfo}>
-                <span className={styles.playlistName}>{current.name}</span>
-                <span className={styles.playlistMeta}>
-                  {current.trackIds.length} {t('home.tracks')}
-                </span>
-              </span>
-            </Link>
-          ))}
-
           <p className={styles.listLabel}>{t('home.featured')}</p>
 
-          {editorialPlaylists.slice(0, 5).map((current) => {
+          {dbPlaylists.slice(0, 8).map((current) => {
             const coverUrl = current.cover || DEFAULT_PLAYLIST_COVER;
 
             return (
@@ -132,6 +106,9 @@ const Sidebar = () => {
                     alt=""
                     fallbackIcon="Playlist"
                     iconSize={18}
+                    width={34}
+                    height={34}
+                    sizes="34px"
                   />
                 </span>
                 <span className={styles.playlistInfo}>

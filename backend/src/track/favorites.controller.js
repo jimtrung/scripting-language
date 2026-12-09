@@ -2,6 +2,7 @@ import {
   Controller,
   Dependencies,
   Bind,
+  Get,
   Post,
   Delete,
   Param,
@@ -17,6 +18,13 @@ import { requireAuth } from '../auth/jwt-auth.guard';
 export class FavoritesController {
   constructor(trackService) {
     this.trackService = trackService;
+  }
+
+  @Get()
+  @Bind(Req())
+  async getFavorites(req) {
+    const { userId } = requireAuth(req);
+    return this.trackService.getFavorites(userId);
   }
 
   @Post(':trackId')

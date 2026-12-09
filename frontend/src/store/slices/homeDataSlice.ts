@@ -21,12 +21,26 @@ export const homeDataSlice = createSlice({
   reducers: {
     setHomeData: (
       state,
-      action: PayloadAction<{ playlists: Playlist[]; tracks: Track[]; artists: UserProfile[] }>
+      action: PayloadAction<{ playlists: Playlist[]; tracks: Track[]; artists: UserProfile[] }>,
     ) => {
       state.playlists = action.payload.playlists;
       state.tracks = action.payload.tracks;
       state.artists = action.payload.artists;
       state.hasLoaded = true;
+    },
+    addPlaylist: (state, action: PayloadAction<Playlist>) => {
+      const exists = state.playlists.some((p) => p.id === action.payload.id);
+      if (!exists) {
+        state.playlists = [action.payload, ...state.playlists];
+      }
+    },
+    upsertPlaylist: (state, action: PayloadAction<Playlist>) => {
+      const idx = state.playlists.findIndex((p) => p.id === action.payload.id);
+      if (idx === -1) {
+        state.playlists = [action.payload, ...state.playlists];
+      } else {
+        state.playlists[idx] = action.payload;
+      }
     },
     clearHomeData: (state) => {
       state.playlists = [];
@@ -37,6 +51,6 @@ export const homeDataSlice = createSlice({
   },
 });
 
-export const { setHomeData, clearHomeData } = homeDataSlice.actions;
+export const { setHomeData, addPlaylist, upsertPlaylist, clearHomeData } =
+  homeDataSlice.actions;
 export default homeDataSlice.reducer;
-

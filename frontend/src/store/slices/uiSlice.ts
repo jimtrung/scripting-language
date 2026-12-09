@@ -74,6 +74,9 @@ export const uiSlice = createSlice({
     toggleSidebar: (state) => {
       state.sidebarCollapsed = !state.sidebarCollapsed;
     },
+    setLikedSongIds: (state, action: PayloadAction<string[]>) => {
+      state.likedSongIds = action.payload;
+    },
     toggleLike: (state, action: PayloadAction<string>) => {
       const trackId = action.payload;
       const index = state.likedSongIds.indexOf(trackId);
@@ -112,6 +115,7 @@ export const {
   openContextMenu,
   closeContextMenu,
   toggleSidebar,
+  setLikedSongIds,
   toggleLike,
   addToPlaylist,
   createUserPlaylist,

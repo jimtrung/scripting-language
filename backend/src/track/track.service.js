@@ -186,6 +186,25 @@ export class TrackService {
     }
   }
 
+  async getFavorites(userId) {
+    if (!isUuid(userId)) {
+      return [];
+    }
+
+    const result = await query(
+      `SELECT t.id, t.title, a.name AS artist_name,
+              t.audio_url, t.cover_url, t.track_number, t.duration
+       FROM user_likes_tracks ult
+       INNER JOIN tracks t ON t.id = ult.track_id
+       LEFT JOIN artists a ON a.id = t.artist_id
+       WHERE ult.user_id = $1
+       ORDER BY ult.created_at DESC, t.id ASC`,
+      [userId],
+    );
+
+    return result.rows.map(toTrackDTO);
+  }
+
   async addFavorite(userId, trackId) {
     if (!isUuid(userId)) {
       throw new BadRequestException('A valid user is required');

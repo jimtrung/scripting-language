@@ -2,10 +2,15 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../../store/store';
 import { setQueue, setIsPlaying, toggleShuffle } from '../../store/playerSlice';
+import { upsertPlaylist } from '../../store/homeDataSlice';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { getImageVariantUrl } from '../../utils/imageVariants';
 import { Icon } from '../../components/Icons/Icons';
 import TrackRow from '../../components/Shared/TrackRow';
+import Modal from '../../components/Shared/Modal';
+import Button from '../../components/Shared/Button';
+import { useCatalogue } from '../../hooks/useCatalogue';
+import { useAuth } from '../../hooks/useAuth';
 import type { Track, Playlist } from '../../types';
 import styles from './PlaylistPage.module.css';
 import { useEffect, useState } from 'react';
@@ -22,6 +27,11 @@ const PlaylistPage = () => {
   const [dbPlaylist, setDbPlaylist] = useState<Playlist | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [showAddTracksModal, setShowAddTracksModal] = useState(false);
+  const [trackSearch, setTrackSearch] = useState('');
+  const [addingTrackId, setAddingTrackId] = useState<string | null>(null);
+  const { tracks: catalogueTracks } = useCatalogue();
+  const { profile } = useAuth();
 
   useEffect(() => {
     if (!id) return;
@@ -99,6 +109,35 @@ const PlaylistPage = () => {
   }
 
   const tracks: Track[] = (playlist as any)?.tracksData || [];
+  const myUserId = profile?.userId || (profile as any)?.id;
+  const canEditPlaylist =
+    profile?.role === 'admin' || (Boolean(myUserId) && playlist.ownerId === myUserId);
+
+  const handleAddTrackToThisPlaylist = async (trackId: string) => {
+    if (!playlist?.id) return;
+    setAddingTrackId(trackId);
+    try {
+      const updatedDto = await playlistApi.addTrack(playlist.id, trackId);
+      const mapped = mapPlaylistDTOToPlaylist(updatedDto);
+      setDbPlaylist(mapped);
+      dispatch(upsertPlaylist(mapped));
+    } catch (err) {
+      console.error('Failed to add track to playlist:', err);
+    } finally {
+      setAddingTrackId(null);
+    }
+  };
+
+  const filteredAddableTracks = catalogueTracks.filter((t) => {
+    const inPlaylist = tracks.some((existing) => existing.id === t.id);
+    if (inPlaylist) return false;
+    const q = trackSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.title.toLowerCase().includes(q) ||
+      (t.artistName || '').toLowerCase().includes(q)
+    );
+  });
 
   // Use playlist cover from database (which is first track's cover), or calculate from first track
   const rawCoverUrl = playlist.cover && playlist.cover.startsWith('http') 
@@ -160,11 +199,19 @@ const PlaylistPage = () => {
         >
           <Icon name="Shuffle" size={22} />
         </button>
-        {/* Temporarily disabled
-        <button className={styles.likeBtn}>
-          <Icon name="HeartOutline" size={22} />
-        </button>
-        */}
+        {canEditPlaylist && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setTrackSearch('');
+              setShowAddTracksModal(true);
+            }}
+          >
+            <Icon name="Plus" size={16} />
+            <span>Add Tracks</span>
+          </Button>
+        )}
         <button className={styles.moreBtn}>
           <Icon name="More" size={22} />
         </button>
@@ -184,6 +231,90 @@ const PlaylistPage = () => {
           <TrackRow key={track.id} track={track} index={index + 1} />
         ))}
       </div>
+
+      {/* Add Tracks to Playlist Modal */}
+      <Modal
+        isOpen={showAddTracksModal}
+        onClose={() => setShowAddTracksModal(false)}
+        title={`Add Tracks to "${playlist.name}"`}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <input
+            type="text"
+            value={trackSearch}
+            onChange={(e) => setTrackSearch(e.target.value)}
+            placeholder="Search tracks or artists..."
+            autoFocus
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: '1px solid var(--border-strong)',
+              background: 'var(--bg-tertiary)',
+              color: 'var(--text-primary)',
+              fontSize: '0.85rem',
+            }}
+          />
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              maxHeight: '300px',
+              overflowY: 'auto',
+            }}
+          >
+            {filteredAddableTracks.length > 0 ? (
+              filteredAddableTracks.slice(0, 30).map((t) => (
+                <div
+                  key={t.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    background: 'var(--bg-tertiary)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                        color: 'var(--text-primary)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {t.title}
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {t.artistName || 'Unknown Artist'}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={addingTrackId === t.id}
+                    onClick={() => handleAddTrackToThisPlaylist(t.id)}
+                  >
+                    {addingTrackId === t.id ? 'Adding...' : '+ Add'}
+                  </Button>
+                </div>
+              ))
+            ) : (
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', padding: '8px 0' }}>
+                No matching tracks available to add.
+              </p>
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

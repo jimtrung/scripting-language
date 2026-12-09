@@ -112,8 +112,18 @@ const SignupPage = () => {
 
     setIsLoading(true);
     try {
-      await signup(formData.username.trim(), formData.email.trim(), formData.password);
-      navigate('/signin');
+      const res: any = await signup(
+        formData.username.trim(),
+        formData.email.trim(),
+        formData.password,
+      );
+      if (res?.requiresVerification || res?.requires_verification) {
+        navigate(`/verify-email?email=${encodeURIComponent(formData.email.trim())}`, {
+          state: { email: formData.email.trim() },
+        });
+      } else {
+        navigate('/signin');
+      }
     } catch (err: any) {
       const status = err?.response?.status;
       const message: string = err?.response?.data?.message || '';

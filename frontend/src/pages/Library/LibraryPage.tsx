@@ -1,15 +1,22 @@
-import { useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useState, useEffect } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { RootState } from '../../store/store';
+import { addPlaylist } from '../../store/homeDataSlice';
+import { setLikedSongIds } from '../../store/uiSlice';
 import { Icon } from '../../components/Icons/Icons';
 import PlaylistCard from '../../components/Shared/PlaylistCard';
 import TrackRow from '../../components/Shared/TrackRow';
+import Modal from '../../components/Shared/Modal';
+import Button from '../../components/Shared/Button';
 import { useCatalogue } from '../../hooks/useCatalogue';
+import { playlistApi, mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
+import { trackApi } from '../../api/track.api';
 import type { Track, Playlist } from '../../types';
 import styles from './LibraryPage.module.css';
 
 interface Tab {
-  id: string;
+  id: 'playlists' | 'liked';
   label: string;
 }
 
@@ -19,23 +26,67 @@ const tabs: Tab[] = [
 ];
 
 const LibraryPage = () => {
-  const [activeTab, setActiveTab] = useState('playlists');
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState<'playlists' | 'liked'>(
+    location.pathname.endsWith('/liked') ? 'liked' : 'playlists',
+  );
   const { playlists: apiPlaylists } = useCatalogue();
-  const userPlaylists = useSelector((state: RootState) => state.ui.userPlaylists);
+  const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
+  const [likedSongs, setLikedSongs] = useState<Track[]>([]);
+  const [loadingLiked, setLoadingLiked] = useState(false);
 
-  const localOnlyPlaylists: Playlist[] = userPlaylists
-    .filter((local) => !apiPlaylists.some((api) => api.id === local.id))
-    .map((playlist) => ({
-      ...playlist,
-      cover: 'var(--color-bg-highlight)',
-      description: `${playlist.trackIds.length} songs`,
-      owner: 'You',
-      ownerId: 'u1',
-      followers: 0,
-    }));
+  // Create Playlist Modal state
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [playlistName, setPlaylistName] = useState('');
+  const [isPublic, setIsPublic] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  const allPlaylists: Playlist[] = [...apiPlaylists, ...localOnlyPlaylists];
-  const likedSongs: Track[] = [];
+  useEffect(() => {
+    if (location.pathname.endsWith('/liked')) {
+      setActiveTab('liked');
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
+    setLoadingLiked(true);
+    trackApi
+      .getFavorites()
+      .then((favDtos) => {
+        const mapped = (Array.isArray(favDtos) ? favDtos : []) as unknown as Track[];
+        setLikedSongs(mapped);
+        dispatch(setLikedSongIds(mapped.map((t) => t.id)));
+      })
+      .catch((err) => console.error('Failed to load liked songs:', err))
+      .finally(() => setLoadingLiked(false));
+  }, [dispatch, likedSongIds.length]);
+
+  const handleCreatePlaylist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = playlistName.trim();
+    if (!trimmed) {
+      setCreateError('Please enter a playlist name.');
+      return;
+    }
+
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const createdDto = await playlistApi.create({ name: trimmed, isPublic });
+      const mapped = mapPlaylistDTOToPlaylist(createdDto);
+      dispatch(addPlaylist(mapped));
+      setPlaylistName('');
+      setIsPublic(true);
+      setShowCreateModal(false);
+    } catch (err) {
+      console.error('Failed to create playlist:', err);
+      setCreateError('Could not create playlist. Please try again.');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <div className={styles.page}>
@@ -43,12 +94,26 @@ const LibraryPage = () => {
       <header className={styles.header}>
         <h1 className={styles.title}>Your Library</h1>
         <div className={styles.actions}>
-          <button className={styles.actionBtn}>
-            <Icon name="Search" size={20} />
+          <button
+            type="button"
+            className={styles.actionBtn}
+            onClick={() => navigate('/search')}
+            aria-label="Search library"
+            title="Search"
+          >
+            <Icon name="Search" size={18} />
           </button>
-          <button className={styles.actionBtn}>
-            <Icon name="Plus" size={20} />
-          </button>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              setCreateError(null);
+              setShowCreateModal(true);
+            }}
+          >
+            <Icon name="Plus" size={16} />
+            <span>New Playlist</span>
+          </Button>
         </div>
       </header>
 
@@ -57,6 +122,7 @@ const LibraryPage = () => {
         {tabs.map((tab) => (
           <button
             key={tab.id}
+            type="button"
             className={`${styles.tab} ${activeTab === tab.id ? styles.active : ''}`}
             onClick={() => setActiveTab(tab.id)}
           >
@@ -65,35 +131,37 @@ const LibraryPage = () => {
         ))}
       </div>
 
-      {/* Content based on active tab */}
+      {/* Playlists Tab */}
       {activeTab === 'playlists' && (
         <div className={styles.playlistGrid}>
-          {/* Temporarily disabled
           <div
             className={styles.likedCard}
+            role="button"
+            tabIndex={0}
             onClick={() => setActiveTab('liked')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') setActiveTab('liked');
+            }}
           >
             <div className={styles.likedCardIcon}>
-              <Icon name="Heart" size={32} />
+              <Icon name="Heart" size={28} />
             </div>
             <h3 className={styles.likedCardTitle}>Liked Songs</h3>
             <p className={styles.likedCardMeta}>{likedSongIds.length} songs</p>
           </div>
-          */}
 
-          {/* Playlists from backend + locally created */}
-          {allPlaylists.map((playlist) => (
+          {apiPlaylists.map((playlist: Playlist) => (
             <PlaylistCard key={playlist.id} playlist={playlist} />
           ))}
         </div>
       )}
 
+      {/* Liked Songs Tab */}
       {activeTab === 'liked' && (
         <>
-          {/* Liked Songs Banner */}
           <div className={styles.likedBanner}>
             <div className={styles.likedIcon}>
-              <Icon name="Heart" size={48} />
+              <Icon name="Heart" size={40} />
             </div>
             <div className={styles.likedInfo}>
               <div className={styles.likedLabel}>Playlist</div>
@@ -102,8 +170,11 @@ const LibraryPage = () => {
             </div>
           </div>
 
-          {/* Track List */}
-          {likedSongs.length > 0 ? (
+          {loadingLiked ? (
+            <div className={styles.empty}>
+              <p>Loading your liked songs...</p>
+            </div>
+          ) : likedSongs.length > 0 ? (
             <div className={styles.trackList}>
               <div className={styles.trackListHeader}>
                 <span>#</span>
@@ -124,6 +195,80 @@ const LibraryPage = () => {
           )}
         </>
       )}
+
+      {/* Create Playlist Modal */}
+      <Modal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Create New Playlist"
+      >
+        <form
+          onSubmit={handleCreatePlaylist}
+          style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+        >
+          <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              Playlist Name
+            </span>
+            <input
+              type="text"
+              value={playlistName}
+              onChange={(e) => setPlaylistName(e.target.value)}
+              placeholder="e.g. Late Night Vibes"
+              autoFocus
+              style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-strong)',
+                background: 'var(--bg-tertiary)',
+                color: 'var(--text-primary)',
+              }}
+            />
+          </label>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              Visibility
+            </span>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <Button
+                type="button"
+                size="sm"
+                variant={isPublic ? 'primary' : 'outline'}
+                onClick={() => setIsPublic(true)}
+              >
+                Public
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={!isPublic ? 'primary' : 'outline'}
+                onClick={() => setIsPublic(false)}
+              >
+                Private
+              </Button>
+            </div>
+          </div>
+
+          {createError && (
+            <p style={{ color: 'var(--status-error)', fontSize: '0.82rem' }}>{createError}</p>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowCreateModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" disabled={creating}>
+              {creating ? 'Creating...' : 'Create'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

@@ -70,7 +70,17 @@ const SigninPage = () => {
       navigate(profileData?.role === 'admin' ? '/admin' : '/');
     } catch (err: any) {
       const status = err?.response?.status ?? err?.status;
-      const message = err?.response?.data?.message;
+      const data = err?.response?.data;
+      const message = data?.message;
+
+      if (status === 403 && data?.code === 'EMAIL_NOT_VERIFIED') {
+        const unverifiedEmail = data?.email || '';
+        navigate(
+          `/verify-email${unverifiedEmail ? `?email=${encodeURIComponent(unverifiedEmail)}` : ''}`,
+          { state: { email: unverifiedEmail } },
+        );
+        return;
+      }
 
       if (status === 401) {
         setError(t('auth.invalidCredentials'));

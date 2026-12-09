@@ -13,7 +13,6 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@microsoft/signalr": "^10.0.0",
     "@reduxjs/toolkit": "^2.11.2",
     "axios": "^1.13.4",
     "i18next": "^26.0.8",

@@ -20,7 +20,6 @@ import { PlaylistController } from '../playlist/playlist.controller';
 import { PlaylistsController } from '../playlist/playlists.controller';
 import { ArtistController } from '../artist/artist.controller';
 import { UsersController } from '../users/users.controller';
-import { MessagesController } from '../messages/messages.controller';
 import { FavoritesController } from '../track/favorites.controller';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
@@ -131,11 +130,8 @@ describe('OWASP Top 10:2025 Security Regression Suite', () => {
       await expect(usersCtrl.getProfile(anonReq)).rejects.toThrow(UnauthorizedException);
       await expect(usersCtrl.updateProfile(anonReq, {})).rejects.toThrow(UnauthorizedException);
 
-      const msgCtrl = new MessagesController({});
-      await expect(msgCtrl.getConversations(anonReq)).rejects.toThrow(UnauthorizedException);
-      await expect(msgCtrl.sendMessage('u-2', { content: 'hi' }, anonReq)).rejects.toThrow(UnauthorizedException);
-
       const favCtrl = new FavoritesController({});
+      await expect(favCtrl.getFavorites(anonReq)).rejects.toThrow(UnauthorizedException);
       await expect(favCtrl.addFavorite('t-1', anonReq)).rejects.toThrow(UnauthorizedException);
     });
 
@@ -205,7 +201,12 @@ describe('OWASP Top 10:2025 Security Regression Suite', () => {
     });
 
     it('does not leak SMTP credentials in resendVerificationEmail', async () => {
-      const authCtrl = new AuthController({});
+      const authCtrl = new AuthController({
+        resendVerificationEmail: async () => ({
+          message:
+            'If that email address is registered and unverified, a verification code has been sent.',
+        }),
+      });
       const res = await authCtrl.resendVerificationEmail({ email: 'user@example.com' });
       expect(res.relay).toBeUndefined();
       expect(res.target).toBeUndefined();

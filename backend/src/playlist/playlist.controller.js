@@ -14,7 +14,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PlaylistService } from './playlist.service';
-import { requireAuth } from '../auth/jwt-auth.guard';
+import { extractUserId, requireAuth } from '../auth/jwt-auth.guard';
 import { query, isUuid } from '../database/pool';
 
 async function assertPlaylistOwnerOrAdmin(playlistId, actor) {
@@ -39,8 +39,10 @@ export class PlaylistController {
   }
 
   @Get('all')
-  async findAll() {
-    return this.playlistService.findAll();
+  @Bind(Req())
+  async findAll(req) {
+    const userId = extractUserId(req);
+    return this.playlistService.findAll(userId);
   }
 
   @Get(':id')

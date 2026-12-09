@@ -6,12 +6,12 @@ import SearchPage from '@/pages/Search/SearchPage';
 import LibraryPage from '@/pages/Library/LibraryPage';
 import PlaylistPage from '@/pages/Playlist/PlaylistPage';
 import SigninPage from '@/pages/Auth/SigninPage';
-import MessagesPage from '@/pages/Messages/MessagesPage';
 import ProfilePage from '@/pages/Profile/ProfilePage';
 import SettingsPage from '@/pages/Settings/SettingsPage';
 import SignupPage from '@/pages/Auth/SignupPage';
 import ForgotPasswordPage from '@/pages/Auth/ForgotPasswordPage';
 import ResetPasswordPage from '@/pages/Auth/ResetPasswordPage';
+import VerifyEmailPage from '@/pages/Auth/VerifyEmailPage';
 import AdminPage from '@/pages/Admin/AdminPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
@@ -27,6 +27,7 @@ export const AppRoutes: React.FC = () => {
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
 
       {/* Authenticated user routes inside main app layout */}
       <Route element={<ProtectedRoute />}>
@@ -36,7 +37,6 @@ export const AppRoutes: React.FC = () => {
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/library/liked" element={<LibraryPage />} />
           <Route path="/playlist/:id" element={<PlaylistPage />} />
-          <Route path="/messages" element={<MessagesPage />} />
           <Route path="/profile/:username" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
@@ -51,4 +51,3 @@ export const AppRoutes: React.FC = () => {
 };
 
 export default AppRoutes;
-

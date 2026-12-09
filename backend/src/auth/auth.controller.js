@@ -75,7 +75,9 @@ export class AuthController {
       );
     }
     const result = await this.authService.signup(username, email, password);
-    setAuthCookies(res, result.access_token, result.refresh_token);
+    if (result.access_token || result.refresh_token) {
+      setAuthCookies(res, result.access_token, result.refresh_token);
+    }
     return result;
   }
 
@@ -193,6 +195,27 @@ export class AuthController {
   }
 
   /**
+   * POST /auth/verify-email
+   */
+  @Post('verify-email')
+  @Bind(Body(), Res({ passthrough: true }))
+  @HttpCode(HttpStatus.OK)
+  async verifyEmail(body, res) {
+    const { email, otp } = body || {};
+    if (!email || !otp) {
+      throw new HttpException(
+        'email and otp are required',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const result = await this.authService.verifyEmail(email, otp);
+    if (result.access_token || result.refresh_token) {
+      setAuthCookies(res, result.access_token, result.refresh_token);
+    }
+    return result;
+  }
+
+  /**
    * POST /auth/resend-verification-email
    */
   @Post('resend-verification-email')
@@ -203,11 +226,7 @@ export class AuthController {
     if (!email || typeof email !== 'string' || !email.includes('@')) {
       throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
     }
-
-    // Avoid leaking SMTP credentials/relay configuration or account existence
-    return {
-      message: 'If that email address is registered, a verification email will be sent.',
-    };
+    return this.authService.resendVerificationEmail(email);
   }
 
   /**
