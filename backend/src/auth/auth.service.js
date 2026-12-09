@@ -7,6 +7,7 @@ import { sendEmail } from './mailer';
 import { getJwtSecret, JWT_ALGORITHM } from './jwt-auth.guard';
 import { escapeHtml } from '../security/file-validation';
 import { logSecurityEvent } from '../security/security-logger';
+import { resolveStoredAvatar } from '../artist/artist-image';
 
 const SALT_ROUNDS = 10;
 const ACCESS_TOKEN_EXPIRES_IN = '2h';
@@ -487,6 +488,8 @@ export class AuthService {
 
   /**
    * Return a profile by username (public endpoint).
+   * Falls back to matching an artist by normalized name slug or artist UUID
+   * when no user account has that exact username.
    */
   async getProfileByUsername(username) {
     const result = await query('SELECT id FROM users WHERE username = $1', [
@@ -494,11 +497,53 @@ export class AuthService {
     ]);
 
     const targetUser = result.rows[0];
-    if (!targetUser) {
+    if (targetUser) {
+      return this.getProfile(targetUser.id);
+    }
+
+    const normalizedSlug = String(username || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+
+    const artistRes = await query(
+      `SELECT a.id, a.name, a.avatar_url, a.is_verified, a.user_id,
+              a.created_at, a.updated_at,
+              COUNT(f.user_id)::int AS followers
+       FROM artists a
+       LEFT JOIN user_follow_artists f ON f.artist_id = a.id
+       WHERE LOWER(REGEXP_REPLACE(a.name, '[^a-zA-Z0-9]', '', 'g')) = $1
+          OR a.id::text = $2
+       GROUP BY a.id
+       LIMIT 1`,
+      [normalizedSlug, String(username || '')],
+    );
+
+    const artist = artistRes.rows[0];
+    if (!artist) {
       throw new HttpException('Profile not found', HttpStatus.NOT_FOUND);
     }
 
-    return this.getProfile(targetUser.id);
+    const artistSlug =
+      (artist.name || 'artist').toLowerCase().replace(/[^a-z0-9]/g, '') ||
+      'artist';
+
+    return {
+      id: artist.id,
+      artist_id: artist.id,
+      user_id: artist.user_id || artist.id,
+      username: artistSlug,
+      name: artist.name,
+      email: null,
+      avatar_url: resolveStoredAvatar(artist.name, artist.avatar_url),
+      is_verified: Boolean(artist.is_verified),
+      is_premium: false,
+      role: 'artist',
+      followers: artist.followers || 0,
+      following: 0,
+      playlists: 0,
+      created_at: artist.created_at,
+      updated_at: artist.updated_at,
+    };
   }
 
   /**

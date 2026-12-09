@@ -6,7 +6,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: clamp(var(--space-8), 5vw, var(--space-10));
+  gap: clamp(var(--space-6), 3.5vw, var(--space-8));
   padding-bottom: var(--space-6);
 }
 
@@ -71,18 +71,18 @@
 
 .pageTitle {
   font-family: var(--font-display);
-  font-size: clamp(2.1rem, 4.2vw, 3.6rem);
+  font-size: clamp(1.5rem, 2.8vw, 2.25rem);
   font-weight: 750;
-  line-height: 0.96;
-  letter-spacing: -0.055em;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
   color: var(--text-primary);
 }
 
 .pageQuestion {
   display: block;
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
   font-family: var(--font-body);
-  font-size: clamp(0.9375rem, 1.4vw, 1.125rem);
+  font-size: clamp(0.85rem, 1.15vw, 0.95rem);
   font-weight: 400;
   line-height: 1.4;
   letter-spacing: -0.015em;
@@ -101,8 +101,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
   color: var(--text-secondary);
@@ -155,8 +155,8 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  min-height: 440px;
-  padding: clamp(var(--space-6), 4vw, var(--space-9));
+  min-height: 280px;
+  padding: clamp(var(--space-5), 3vw, var(--space-7));
   isolation: isolate;
   background-color: var(--bg-secondary);
   overflow: hidden;

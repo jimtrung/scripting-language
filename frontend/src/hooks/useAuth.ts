@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { authApi } from '../api/auth.api';
 import { Profile } from '../types/profile.types';
-import { MINIO_BASE_URL } from '../constants/env';
+import { getCoverUrl } from '../utils/urlUtil';
 import { normalizeProfile } from '../utils/profile';
 import {
   getCookie,
@@ -55,22 +55,37 @@ export const useAuth = () => {
     }
   };
 
-  const getProfile = async () => {
-    const profileData = await authApi.profile();
-    const normalized = normalizeProfile(profileData);
-    if (normalized) {
-      if (normalized.avatarUrl && !normalized.avatarUrl.startsWith('http')) {
-        normalized.avatarUrl = MINIO_BASE_URL + normalized.avatarUrl;
+  const resolveProfileAvatar = (raw: any, bustCache = false) => {
+    const normalized = normalizeProfile(raw);
+    if (!normalized) return null;
+    if (normalized.avatarUrl) {
+      let resolved = getCoverUrl(normalized.avatarUrl) || normalized.avatarUrl;
+      if (bustCache && resolved.startsWith('http')) {
+        const sep = resolved.includes('?') ? '&' : '?';
+        resolved = `${resolved}${sep}v=${Date.now()}`;
       }
-      setProfile(normalized as Profile);
-      return normalized as Profile;
+      normalized.avatarUrl = resolved;
+    }
+    return normalized as Profile;
+  };
+
+  const getProfile = async (bustCache = false) => {
+    const profileData = await authApi.profile();
+    const normalized = resolveProfileAvatar(profileData, bustCache);
+    if (normalized) {
+      setProfile(normalized);
+      return normalized;
     }
     return null;
   };
 
   const updateProfile = async (name?: string, avatar?: any) => {
     const profileData = await authApi.updateProfile({ name, avatar });
-    setProfile(profileData);
+    const normalized = resolveProfileAvatar(profileData, true);
+    if (normalized) {
+      setProfile(normalized);
+    }
+    return normalized;
   };
 
   const getMe = async () => {

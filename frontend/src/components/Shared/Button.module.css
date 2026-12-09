@@ -17,18 +17,18 @@
 
 /* Sizes */
 .sm {
-  padding: 10px 20px;
-  font-size: 0.8125rem;
+  padding: 6px 14px;
+  font-size: 0.78rem;
 }
 
 .md {
-  padding: 14px 32px;
-  font-size: 0.9375rem;
+  padding: 8px 18px;
+  font-size: 0.85rem;
 }
 
 .lg {
-  padding: 18px 40px;
-  font-size: 1rem;
+  padding: 11px 24px;
+  font-size: 0.92rem;
 }
 
 /* Variants */

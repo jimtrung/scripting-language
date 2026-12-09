@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useSelector, useDispatch } from 'react-redux';
 import { authApi } from '../../api/auth.api';
 import { artistApi } from '../../api/artist.api';
-import { MINIO_BASE_URL } from '../../constants/env';
+import { getCoverUrl } from '../../utils/urlUtil';
 import { Icon } from '../../components/Icons/Icons';
 import PlaylistCard from '../../components/Shared/PlaylistCard';
 import Button from '../../components/Shared/Button';
@@ -53,8 +53,8 @@ const ProfilePage = () => {
         } else {
           const fetchedProfile = await authApi.getProfileByUsername(username);
           const normalized = normalizeProfile(fetchedProfile);
-          if (normalized?.avatarUrl && !normalized.avatarUrl.startsWith('http')) {
-            normalized.avatarUrl = MINIO_BASE_URL + normalized.avatarUrl;
+          if (normalized?.avatarUrl) {
+            normalized.avatarUrl = getCoverUrl(normalized.avatarUrl) || normalized.avatarUrl;
           }
           setDisplayedProfile(normalized);
         }
@@ -78,14 +78,19 @@ const ProfilePage = () => {
       (authProfile.username && profile.username && authProfile.username === profile.username))
   );
 
+  const followTargetId =
+    profile?.role === 'artist'
+      ? profile?.artistId || profile?.id || profile?.userId
+      : profile?.userId || profile?.id;
+
   useEffect(() => {
-    if (profile && !isCurrentUser) {
+    if (profile && !isCurrentUser && followTargetId) {
       artistApi
-        .checkFollowStatus(profile.userId || profile.id)
+        .checkFollowStatus(followTargetId)
         .then((status) => setIsFollowing(status))
         .catch((err) => console.error('Could not check follow status', err));
     }
-  }, [profile, isCurrentUser]);
+  }, [profile, isCurrentUser, followTargetId]);
 
   useEffect(() => {
     return () => {
@@ -119,14 +124,14 @@ const ProfilePage = () => {
     setActionError(null);
     try {
       if (isFollowing) {
-        await artistApi.unfollowArtist(targetId);
+        await artistApi.unfollowArtist(followTargetId);
         setIsFollowing(false);
         setDisplayedProfile((prev: any) => ({
           ...prev,
           followers: Math.max((prev?.followers || 0) - 1, 0),
         }));
       } else {
-        await artistApi.followArtist(targetId);
+        await artistApi.followArtist(followTargetId);
         setIsFollowing(true);
         setDisplayedProfile((prev: any) => ({
           ...prev,
@@ -189,7 +194,10 @@ const ProfilePage = () => {
       if (editingProfile.avatar) formData.append('avatar', editingProfile.avatar);
 
       await authApi.updateProfile(formData as any);
-      await getProfile();
+      const refreshed = await getProfile(true);
+      if (refreshed) {
+        setDisplayedProfile(refreshed);
+      }
       setShowEditModal(false);
     } catch (error) {
       console.error('Failed to update profile:', error);
