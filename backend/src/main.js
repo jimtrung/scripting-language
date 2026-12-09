@@ -5,6 +5,7 @@ import { getJwtSecret } from './auth/jwt-auth.guard';
 import { AllExceptionsFilter } from './security/all-exceptions.filter';
 import { createRateLimiter } from './security/rate-limit';
 import { MAX_AUDIO_BYTES } from './security/file-validation';
+import { ensurePublicReadBucket } from './storage/rustfs';
 
 function buildAllowedOrigins() {
   const defaults = [
@@ -173,5 +174,10 @@ async function bootstrap() {
   const host = process.env.HOST || '0.0.0.0';
   await app.listen(port, host);
   console.log(`Backend server is running on http://${host}:${port}`);
+
+  // Ensure RustFS bucket exists and allows public GET for /storage/* media
+  ensurePublicReadBucket().catch((err) => {
+    console.warn('[RustFS] Startup bucket policy check skipped:', err?.message || err);
+  });
 }
 bootstrap();

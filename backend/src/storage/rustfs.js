@@ -41,18 +41,26 @@ function getSigningKey(secretKey, dateStamp, regionName, serviceName) {
   return hmac(kService, 'aws4_request');
 }
 
-function signS3Request({ method, bucket, cleanKey, payloadHash, url }) {
+function signS3Request({
+  method,
+  bucket,
+  cleanKey = '',
+  canonicalQuery = '',
+  payloadHash,
+  url,
+}) {
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
 
+  const canonicalUri = cleanKey ? `/${bucket}/${cleanKey}` : `/${bucket}`;
   const canonicalHeaders = `host:${url.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
   const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
 
   const canonicalRequest = [
     method,
-    `/${bucket}/${cleanKey}`,
-    '',
+    canonicalUri,
+    canonicalQuery,
     canonicalHeaders,
     signedHeaders,
     payloadHash,
@@ -76,6 +84,98 @@ function signS3Request({ method, bucket, cleanKey, payloadHash, url }) {
   const authHeader = `${algorithm} Credential=${ACCESS_KEY}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
   return { amzDate, authHeader };
+}
+
+/**
+ * Ensure the configured RustFS bucket exists and has a public-read (s3:GetObject)
+ * bucket policy so /storage/* covers, avatars, and audio files never return 403.
+ */
+export async function ensurePublicReadBucket(bucket = DEFAULT_BUCKET) {
+  if (!ACCESS_KEY || !SECRET_KEY) return false;
+
+  const sendSignedBucketReq = (method, queryStr, bodyBuf, contentType) =>
+    new Promise((resolve) => {
+      try {
+        const suffix = queryStr ? `?${queryStr}` : '';
+        const url = new URL(`${ENDPOINT}/${bucket}${suffix}`);
+        const payload = bodyBuf || Buffer.alloc(0);
+        const payloadHash = hash(payload);
+        const canonicalQuery = queryStr
+          ? queryStr.includes('=')
+            ? queryStr
+            : `${queryStr}=`
+          : '';
+        const { amzDate, authHeader } = signS3Request({
+          method,
+          bucket,
+          cleanKey: '',
+          canonicalQuery,
+          payloadHash,
+          url,
+        });
+
+        const headers = {
+          Host: url.host,
+          'Content-Length': payload.length,
+          'x-amz-content-sha256': payloadHash,
+          'x-amz-date': amzDate,
+          Authorization: authHeader,
+        };
+        if (contentType) headers['Content-Type'] = contentType;
+
+        const transport = getTransport(url);
+        const req = transport.request(
+          url,
+          { method, headers, timeout: 5000 },
+          (res) => {
+            let body = '';
+            res.on('data', (c) => {
+              body += c;
+            });
+            res.on('end', () => resolve({ status: res.statusCode, body }));
+          },
+        );
+        req.on('error', (err) => resolve({ status: 0, body: err.message }));
+        req.on('timeout', () => {
+          req.destroy();
+          resolve({ status: 0, body: 'timeout' });
+        });
+        if (payload.length > 0) req.write(payload);
+        req.end();
+      } catch (err) {
+        resolve({ status: 0, body: err.message });
+      }
+    });
+
+  // 1. Create bucket if missing (200 OK or 409 BucketAlreadyOwnedByYou are both fine)
+  await sendSignedBucketReq('PUT', '', Buffer.alloc(0), null);
+
+  // 2. Apply public-read policy for anonymous GET on media objects
+  const policyJson = JSON.stringify({
+    Version: '2012-10-17',
+    Statement: [
+      {
+        Effect: 'Allow',
+        Principal: { AWS: ['*'] },
+        Action: ['s3:GetObject'],
+        Resource: [`arn:aws:s3:::${bucket}/*`],
+      },
+    ],
+  });
+  const res = await sendSignedBucketReq(
+    'PUT',
+    'policy',
+    Buffer.from(policyJson, 'utf8'),
+    'application/json',
+  );
+  if (res.status >= 200 && res.status < 300) {
+    console.info(`[RustFS] Bucket "${bucket}" verified with public-read policy.`);
+    return true;
+  }
+  console.warn(
+    `[RustFS] Could not apply public-read policy on "${bucket}" (HTTP ${res.status}): ${res.body}`,
+  );
+  return false;
 }
 
 /**
