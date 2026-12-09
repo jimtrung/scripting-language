@@ -2,18 +2,24 @@
 node_modules/
 */node_modules/
 
-# Production builds
+# Production builds & caches
 dist/
 */dist/
 build/
 */build/
 dist-ssr/
 */dist-ssr/
+*.tsbuildinfo
+.eslintcache
+.cache/
+.vite/
 
 # Environment variables
 .env
+.env.*
 *.local
 !.env.example
+!.env.*.example
 
 # Logs
 logs/
@@ -22,6 +28,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+lerna-debug.log*
 
 # Editor & OS files
 .vscode/*
@@ -30,20 +37,36 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+Desktop.ini
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+*~
 
-# Coverage / Test artifacts
+# Coverage & test artifacts
 coverage/
 .nyc_output/
+test-results/
+playwright-report/
 
-# Go binaries
+# Temp & runtime files
+.tmp/
+.temp/
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Go binaries & mock runtime artifacts
 mock/bin/
+mock/data/
+mock/output/
+mock/mock_logs/
 *.exe
 
+# Local agent / design tooling
 .opencode/*
 .agents/*
 design-system/*

@@ -1,8 +1,40 @@
-# Build output
-new-mock.exe
-mock-data-generator
-
-# Go
+# Compiled binaries & build output
+/mock
+/mock.exe
+/new-mock.exe
+/mock-data-generator
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
 *.o
 *.a
-*.so
+
+# Go test, coverage & workspace files
+*.test
+*.out
+coverage.txt
+coverage.html
+go.work
+go.work.sum
+
+# Generated runtime datasets, exports & logs
+/data/
+/output/
+/mock_logs/
+*.log
+
+# Environment variables
+.env
+.env.*
+*.local
+!.env.example
+!.env.*.example
+
+# Temp & OS files
+.tmp/
+.temp/
+.DS_Store
+Thumbs.db
