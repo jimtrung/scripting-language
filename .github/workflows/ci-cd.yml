@@ -1,0 +1,97 @@
+name: CI/CD — Test & Deploy to VPS
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install & test backend
+        run: |
+          npm --prefix backend ci
+          npm --prefix backend test -- --testPathIgnorePatterns=auth.integration.spec.js
+
+      - name: Install, type-check, test & build frontend
+        env:
+          VITE_API_BASE_URL: /backend
+          VITE_STORAGE_PUBLIC_URL: /storage
+        run: |
+          npm --prefix frontend ci --legacy-peer-deps
+          npm --prefix frontend run type-check
+          npm --prefix frontend run test:run -- src/store/playerSlice.test.ts src/components/Player/PlayerBar.test.tsx src/utils/imageVariants.test.ts src/api/premium.api.test.ts
+          npm --prefix frontend run build
+
+  deploy:
+    name: Deploy to VPS (odersport.click)
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER || 'root' }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+            DEPLOY_DIR="${{ secrets.VPS_DEPLOY_PATH || '/opt/resonance' }}"
+            REPO_URL="https://github.com/jimtrung/scripting-language.git"
+            BRANCH="${GITHUB_REF_NAME:-master}"
+
+            if [ ! -d "$DEPLOY_DIR/.git" ]; then
+              mkdir -p "$(dirname "$DEPLOY_DIR")"
+              git clone -b "$BRANCH" "$REPO_URL" "$DEPLOY_DIR"
+            fi
+
+            cd "$DEPLOY_DIR"
+            git fetch origin "$BRANCH"
+            git reset --hard "origin/$BRANCH"
+
+            if [ ! -f ".env.production" ]; then
+              echo "ERROR: $DEPLOY_DIR/.env.production is missing. Upload it once to the VPS before deploying."
+              exit 1
+            fi
+
+            if [ -f "deploy/Caddyfile" ] && [ -d "/etc/caddy" ]; then
+              cp deploy/Caddyfile /etc/caddy/Caddyfile
+              systemctl reload caddy || true
+            fi
+
+            docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+            docker image prune -f
+
+            echo "Waiting for health check..."
+            for i in $(seq 1 20); do
+              if curl -sf http://127.0.0.1:8080/health; then
+                echo ""
+                echo "Deployment healthy!"
+                exit 0
+              fi
+              sleep 3
+            done
+
+            echo "Health check failed. Showing recent backend logs:"
+            docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=50 backend
+            exit 1

@@ -89,7 +89,25 @@ Your VNPay IPN URL is now `https://odersport.click/api/payments/vnpay/ipn` (and 
 
 ---
 
-## 6. Routine Operations
+## 6. Automated CI/CD (GitHub Actions)
+
+The workflow [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) runs backend tests, frontend type-check/tests/build, and automatically deploys to `/opt/resonance` on every push to `master`.
+
+Add these **Repository Secrets** in GitHub (`Settings → Secrets and variables → Actions`):
+
+| Secret | Value |
+|---|---|
+| `VPS_HOST` | Your VPS IPv4 address |
+| `VPS_USER` | `root` (or your deploy user) |
+| `VPS_SSH_KEY` | Private SSH key (recommended) |
+| `VPS_PASSWORD` | SSH password (optional fallback if `VPS_SSH_KEY` is not set) |
+| `VPS_PORT` | `22` (optional) |
+
+> **Security:** Never commit VPS passwords or `.env.production` to Git. Prefer `VPS_SSH_KEY` and rotate any shared passwords immediately after initial setup.
+
+---
+
+## 7. Routine Operations
 
 ### Updating the Application
 ```bash
