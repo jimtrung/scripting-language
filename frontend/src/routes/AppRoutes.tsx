@@ -12,7 +12,13 @@ import SignupPage from '@/pages/Auth/SignupPage';
 import ForgotPasswordPage from '@/pages/Auth/ForgotPasswordPage';
 import ResetPasswordPage from '@/pages/Auth/ResetPasswordPage';
 import VerifyEmailPage from '@/pages/Auth/VerifyEmailPage';
-import AdminPage from '@/pages/Admin/AdminPage';
+import AdminLayout from '@/pages/Admin/AdminLayout';
+import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
+import AdminUsersPage from '@/pages/Admin/AdminUsersPage';
+import AdminArtistsPage from '@/pages/Admin/AdminArtistsPage';
+import AdminMusicPage from '@/pages/Admin/AdminMusicPage';
+import AdminModerationPage from '@/pages/Admin/AdminModerationPage';
+import AdminPremiumSection from '@/pages/Admin/AdminPremiumSection';
 import PremiumPage from '@/pages/Premium/PremiumPage';
 import CheckoutPage from '@/pages/Premium/CheckoutPage';
 import SubscriptionPage from '@/pages/Premium/SubscriptionPage';
@@ -49,7 +55,14 @@ export const AppRoutes: React.FC = () => {
 
         {/* Protected administrator routes */}
         <Route element={<AdminProtectedRoute />}>
-          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminDashboardPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="artists" element={<AdminArtistsPage />} />
+            <Route path="music" element={<AdminMusicPage />} />
+            <Route path="moderation" element={<AdminModerationPage />} />
+            <Route path="premium" element={<AdminPremiumSection />} />
+          </Route>
         </Route>
       </Route>
     </Routes>

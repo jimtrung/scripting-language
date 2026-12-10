@@ -5,7 +5,7 @@ import {
   type PremiumBillingPlan,
   type PaymentRecord,
 } from '../../api/premium.api';
-import styles from './AdminPage.module.css';
+import styles from './AdminLayout.module.css';
 
 type SubTab = 'plans' | 'subscriptions' | 'payments';
 
@@ -143,10 +143,13 @@ const AdminPremiumSection = () => {
   };
 
   return (
-    <div className={styles.management}>
-      <header className={styles.viewHeader}>
-        <h2 className={styles.viewTitle}>Premium & Payments Management</h2>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+    <div>
+      <header className={styles.pageHeader}>
+        <div>
+          <h2 className={styles.pageTitle}>Premium & Payments Management</h2>
+          <p className={styles.pageSub}>Manage Monthly/Yearly pricing, active subscriptions, and VNPay transactions.</p>
+        </div>
+        <div className={styles.toolbar}>
           {(
             [
               ['plans', 'Premium Pricing'],
@@ -157,8 +160,7 @@ const AdminPremiumSection = () => {
             <button
               key={key}
               type="button"
-              className={`${styles.navItem} ${subTab === key ? styles.active : ''}`}
-              style={{ width: 'auto', padding: '6px 12px' }}
+              className={`${styles.btn} ${subTab === key ? styles.btnPrimary : ''}`}
               onClick={() => setSubTab(key)}
             >
               {label}
@@ -167,24 +169,12 @@ const AdminPremiumSection = () => {
         </div>
       </header>
 
-      {message && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderRadius: 8,
-            marginBottom: 14,
-            background: 'var(--accent-muted)',
-            border: '1px solid var(--border-accent)',
-            fontSize: 13,
-          }}
-        >
-          {message}
-        </div>
-      )}
+      {message && <div className={styles.feedback}>{message}</div>}
 
       {loading ? (
-        <p>Loading Premium data...</p>
+        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading Premium data...</p>
       ) : subTab === 'plans' ? (
+        <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
             <tr>
@@ -207,8 +197,7 @@ const AdminPremiumSection = () => {
                 <td style={{ display: 'flex', gap: 8 }}>
                   <button
                     type="button"
-                    className={styles.searchBox}
-                    style={{ width: 'auto', cursor: 'pointer' }}
+                    className={styles.btn}
                     disabled={busyId === p.id}
                     onClick={() => handleEditPlanPrice(p)}
                   >
@@ -216,8 +205,7 @@ const AdminPremiumSection = () => {
                   </button>
                   <button
                     type="button"
-                    className={styles.searchBox}
-                    style={{ width: 'auto', cursor: 'pointer' }}
+                    className={styles.btn}
                     disabled={busyId === p.id}
                     onClick={() => handleTogglePlanActive(p)}
                   >
@@ -228,17 +216,19 @@ const AdminPremiumSection = () => {
             ))}
           </tbody>
         </table>
+        </div>
       ) : subTab === 'subscriptions' ? (
         <>
           <div style={{ marginBottom: 12 }}>
             <input
               type="text"
-              className={styles.searchBox}
+              className={styles.input}
               placeholder="Search user by username or email..."
               value={subSearch}
               onChange={(e) => setSubSearch(e.target.value)}
             />
           </div>
+          <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -283,13 +273,13 @@ const AdminPremiumSection = () => {
               ))}
             </tbody>
           </table>
+          </div>
         </>
       ) : (
         <>
           <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
             <select
-              className={styles.searchBox}
-              style={{ width: 'auto' }}
+              className={styles.select}
               value={payStatusFilter}
               onChange={(e) => setPayStatusFilter(e.target.value)}
             >
@@ -301,8 +291,7 @@ const AdminPremiumSection = () => {
               <option value="Refunded">Refunded</option>
             </select>
             <select
-              className={styles.searchBox}
-              style={{ width: 'auto' }}
+              className={styles.select}
               value={payProviderFilter}
               onChange={(e) => setPayProviderFilter(e.target.value)}
             >
@@ -310,6 +299,7 @@ const AdminPremiumSection = () => {
               <option value="vnpay">VNPay QR</option>
             </select>
           </div>
+          <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
@@ -357,6 +347,7 @@ const AdminPremiumSection = () => {
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </div>
