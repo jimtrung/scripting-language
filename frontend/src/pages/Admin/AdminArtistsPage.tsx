@@ -3,22 +3,31 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { adminApi } from '../../api/admin.api';
 import { getCoverUrl } from '../../utils/urlUtil';
+import { ConfirmDialog } from './components/AdminDialog';
+import { AdminPagination } from './components/AdminPagination';
+import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
+
+const PAGE_SIZE = 10;
 
 const AdminArtistsPage = () => {
   const { t } = useTranslation();
+  const { notify } = useAdminToast();
   const [artists, setArtists] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState<{ key: 'name' | 'followers'; dir: 'asc' | 'desc' } | null>(null);
+  const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await adminApi.getArtists();
       setArtists(data);
     } catch (err: any) {
@@ -32,29 +41,58 @@ const AdminArtistsPage = () => {
     load();
   }, [load]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, filter]);
+
+  const toggleSort = (key: 'name' | 'followers') => {
+    setSort((prev) =>
+      prev?.key === key && prev.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' },
+    );
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return artists.filter((a) => {
-      const verified = Boolean(a.isVerified ?? a.is_verified);
-      const matchesQ = !q || (a.name || '').toLowerCase().includes(q);
-      const matchesStatus =
-        filter === 'all' || (filter === 'verified' ? verified : !verified);
-      return matchesQ && matchesStatus;
+    const list = artists
+      .map((a) => ({
+        ...a,
+        followersNum: Number(a.followersCount ?? a.followers_count ?? a.followers ?? 0),
+      }))
+      .filter((a) => {
+        const verified = Boolean(a.isVerified ?? a.is_verified);
+        const matchesQ = !q || (a.name || '').toLowerCase().includes(q);
+        const matchesStatus = filter === 'all' || (filter === 'verified' ? verified : !verified);
+        return matchesQ && matchesStatus;
+      });
+
+    if (!sort) return list;
+    return [...list].sort((a, b) => {
+      if (sort.key === 'followers') {
+        return sort.dir === 'asc' ? a.followersNum - b.followersNum : b.followersNum - a.followersNum;
+      }
+      const av = (a.name || '').toLowerCase();
+      const bv = (b.name || '').toLowerCase();
+      if (av < bv) return sort.dir === 'asc' ? -1 : 1;
+      if (av > bv) return sort.dir === 'asc' ? 1 : -1;
+      return 0;
     });
-  }, [artists, search, filter]);
+  }, [artists, search, filter, sort]);
+
+  const paginated = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page],
+  );
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setBusy(true);
-    setError(null);
-    setFeedback(null);
     try {
       await adminApi.deleteArtist(deleteTarget.id);
-      setFeedback(`Deleted artist "${deleteTarget.name}".`);
+      notify(`Deleted artist "${deleteTarget.name}".`, 'success');
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to delete artist.');
+      notify(err?.response?.data?.message || 'Failed to delete artist.', 'error');
     } finally {
       setBusy(false);
     }
@@ -64,12 +102,14 @@ const AdminArtistsPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
+          <span className={styles.pageOverline}>03 / Directory</span>
           <h2 className={styles.pageTitle}>{t('common.manageArtists')}</h2>
-          <p className={styles.pageSub}>{filtered.length} artists shown</p>
+          <p className={styles.pageSub}>Browse, inspect, and moderate artist profiles.</p>
         </div>
         <div className={styles.toolbar}>
           <select
             className={styles.select}
+            aria-label="Filter by verification"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
@@ -78,8 +118,9 @@ const AdminArtistsPage = () => {
             <option value="pending">Unverified</option>
           </select>
           <input
-            type="text"
+            type="search"
             className={styles.input}
+            aria-label="Search artists"
             placeholder="Search artists..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -87,34 +128,58 @@ const AdminArtistsPage = () => {
         </div>
       </header>
 
-      {feedback && <div className={styles.feedback}>{feedback}</div>}
-      {error && <div className={styles.errorBox}>{error}</div>}
+      {error && <AdminErrorState message={error} onRetry={load} />}
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading artists...</p>
+        <AdminLoadingSkeleton rows={6} />
+      ) : filtered.length === 0 ? (
+        <AdminEmptyState
+          icon="Mic"
+          title="No matching artists"
+          description="Try clearing your search or verification filter."
+          action={
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => {
+                setSearch('');
+                setFilter('all');
+              }}
+            >
+              Reset Filters
+            </button>
+          }
+        />
       ) : (
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Artist</th>
-                <th>Followers</th>
+                <th className={styles.thSortable} onClick={() => toggleSort('name')}>
+                  Artist {sort?.key === 'name' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th className={styles.thSortable} onClick={() => toggleSort('followers')}>
+                  Followers {sort?.key === 'followers' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                </th>
                 <th>Verification</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((a) => {
+              {paginated.map((a) => {
                 const verified = Boolean(a.isVerified ?? a.is_verified);
                 const avatar = getCoverUrl(a.avatarUrl || a.avatar_url);
-                const followers = a.followersCount ?? a.followers_count ?? a.followers ?? 0;
                 return (
                   <tr key={a.id}>
                     <td>
                       <div className={styles.rowMedia}>
                         <span className={styles.avatar}>
                           {avatar ? (
-                            <img src={avatar} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <img
+                              src={avatar}
+                              alt={a.name}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
                           ) : (
                             (a.name || '?').charAt(0).toUpperCase()
                           )}
@@ -122,7 +187,7 @@ const AdminArtistsPage = () => {
                         <strong>{a.name}</strong>
                       </div>
                     </td>
-                    <td>{Number(followers).toLocaleString()}</td>
+                    <td className={styles.monoCell}>{a.followersNum.toLocaleString()}</td>
                     <td>
                       <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
                         {verified ? 'Verified' : 'Pending'}
@@ -134,7 +199,7 @@ const AdminArtistsPage = () => {
                           to={`/profile/${encodeURIComponent(a.username || a.name || a.id)}`}
                           className={styles.btn}
                         >
-                          View
+                          View Profile
                         </Link>
                         <button
                           type="button"
@@ -150,32 +215,28 @@ const AdminArtistsPage = () => {
               })}
             </tbody>
           </table>
+          <AdminPagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={filtered.length}
+            onPageChange={setPage}
+          />
         </div>
       )}
 
-      {deleteTarget && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modal}>
-            <h3 className={styles.modalTitle}>Delete Artist</h3>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
-              Permanently delete artist <strong>{deleteTarget.name}</strong>?
-            </p>
-            <div className={styles.modalActions}>
-              <button type="button" className={styles.btn} onClick={() => setDeleteTarget(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnDanger}`}
-                disabled={busy}
-                onClick={handleDelete}
-              >
-                {busy ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Artist"
+        description={
+          deleteTarget
+            ? `Permanently remove artist "${deleteTarget.name}" from the catalog?`
+            : ''
+        }
+        confirmLabel="Delete Artist"
+        busy={busy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 };

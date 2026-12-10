@@ -1,158 +1,216 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   premiumApi,
   formatVnd,
   type PremiumBillingPlan,
   type PaymentRecord,
 } from '../../api/premium.api';
+import { AdminDialog } from './components/AdminDialog';
+import { AdminPagination } from './components/AdminPagination';
+import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
 
 type SubTab = 'plans' | 'subscriptions' | 'payments';
+const PAGE_SIZE = 10;
 
 const AdminPremiumSection = () => {
+  const { notify } = useAdminToast();
   const [subTab, setSubTab] = useState<SubTab>('plans');
   const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
 
   const [subSearch, setSubSearch] = useState('');
+  const [subPage, setSubPage] = useState(1);
   const [payStatusFilter, setPayStatusFilter] = useState('');
-  const [payProviderFilter, setPayProviderFilter] = useState('');
+  const [payPage, setPayPage] = useState(1);
+
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+
+  // Accessible Dialog States (replaces all window.prompt calls)
+  const [priceModal, setPriceModal] = useState<{ plan: PremiumBillingPlan; value: string; err: string } | null>(null);
+  const [suspendModal, setSuspendModal] = useState<{ sub: any; reason: string } | null>(null);
+  const [reconcileModal, setReconcileModal] = useState<{ payment: PaymentRecord; notes: string } | null>(null);
+  const [refundModal, setRefundModal] = useState<{ payment: PaymentRecord; amount: string; reason: string; err: string } | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const [plansData, subsData, paymentsData] = await Promise.all([
-        premiumApi.adminGetPlans().catch(() => []),
-        premiumApi.adminGetSubscriptions({ search: subSearch || undefined }).catch(() => []),
-        premiumApi
-          .adminGetPayments({
-            status: payStatusFilter || undefined,
-            provider: payProviderFilter || undefined,
-          })
-          .catch(() => []),
+        premiumApi.adminGetPlans(),
+        premiumApi.adminGetSubscriptions({ search: subSearch || undefined }),
+        premiumApi.adminGetPayments({ status: payStatusFilter || undefined }),
       ]);
       setPlans(plansData);
       setSubscriptions(subsData);
       setPayments(paymentsData);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Failed to load Premium management data.');
     } finally {
       setLoading(false);
     }
-  }, [subSearch, payStatusFilter, payProviderFilter]);
+  }, [subSearch, payStatusFilter]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
+  useEffect(() => {
+    setSubPage(1);
+  }, [subSearch]);
+
+  useEffect(() => {
+    setPayPage(1);
+  }, [payStatusFilter]);
+
+  const pagedSubs = useMemo(
+    () => subscriptions.slice((subPage - 1) * PAGE_SIZE, subPage * PAGE_SIZE),
+    [subscriptions, subPage],
+  );
+  const pagedPayments = useMemo(
+    () => payments.slice((payPage - 1) * PAGE_SIZE, payPage * PAGE_SIZE),
+    [payments, payPage],
+  );
+
   const handleTogglePlanActive = async (plan: PremiumBillingPlan) => {
     setBusyId(plan.id);
-    setMessage(null);
     try {
       await premiumApi.adminUpdatePlan(plan.id, { isActive: !plan.isActive });
-      setMessage(`Updated "${plan.name}".`);
+      notify(`${plan.name} is now ${!plan.isActive ? 'active' : 'inactive'}.`, 'success');
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to update billing option.');
+      notify(err?.response?.data?.message || 'Failed to update billing option.', 'error');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleEditPlanPrice = async (plan: PremiumBillingPlan) => {
-    const input = window.prompt(`New price (VND) for ${plan.name}:`, String(plan.price));
-    if (input === null) return;
-    const price = Number(input);
+  const handleSavePrice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!priceModal) return;
+    const price = Number(priceModal.value);
     if (!Number.isFinite(price) || price <= 0) {
-      setMessage('Price must be a positive number.');
+      setPriceModal({ ...priceModal, err: 'Enter a valid positive VND price.' });
       return;
     }
-    setBusyId(plan.id);
+    setBusyId(priceModal.plan.id);
     try {
-      await premiumApi.adminUpdatePlan(plan.id, { price });
-      setMessage(`Updated price for "${plan.name}" to ${formatVnd(price)}.`);
+      await premiumApi.adminUpdatePlan(priceModal.plan.id, { price });
+      notify(`Updated ${priceModal.plan.name} to ${formatVnd(price)}.`, 'success');
+      setPriceModal(null);
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to update price.');
+      notify(err?.response?.data?.message || 'Failed to update price.', 'error');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleSuspendSub = async (id: string) => {
-    const reason = window.prompt('Reason for suspending this subscription:', 'Administrative action');
-    if (reason === null) return;
-    setBusyId(id);
+  const handleConfirmSuspend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!suspendModal) return;
+    setBusyId(suspendModal.sub.id);
     try {
-      await premiumApi.adminSuspendSubscription(id, reason);
-      setMessage('Subscription suspended.');
+      await premiumApi.adminSuspendSubscription(
+        suspendModal.sub.id,
+        suspendModal.reason.trim() || 'Administrative action',
+      );
+      notify(`Suspended subscription for ${suspendModal.sub.username}.`, 'success');
+      setSuspendModal(null);
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to suspend subscription.');
+      notify(err?.response?.data?.message || 'Failed to suspend subscription.', 'error');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleReactivateSub = async (id: string) => {
-    setBusyId(id);
+  const handleReactivateSub = async (sub: any) => {
+    setBusyId(sub.id);
     try {
-      await premiumApi.adminReactivateSubscription(id);
-      setMessage('Subscription reactivated.');
+      await premiumApi.adminReactivateSubscription(sub.id);
+      notify(`Reactivated subscription for ${sub.username}.`, 'success');
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to reactivate subscription.');
+      notify(err?.response?.data?.message || 'Failed to reactivate subscription.', 'error');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleReconcile = async (payment: PaymentRecord) => {
-    const notes = window.prompt(
-      `Confirm payment received for ${payment.referenceCode} (${formatVnd(payment.amount)})? Optional note:`,
-      'Verified against statement',
-    );
-    if (notes === null) return;
-    setBusyId(payment.id);
+  const handleConfirmReconcile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reconcileModal) return;
+    setBusyId(reconcileModal.payment.id);
     try {
-      await premiumApi.adminReconcilePayment(payment.id, notes);
-      setMessage(`Payment ${payment.referenceCode} reconciled and Premium activated.`);
+      await premiumApi.adminReconcilePayment(
+        reconcileModal.payment.id,
+        reconcileModal.notes.trim() || 'Verified by administrator',
+      );
+      notify(`Payment ${reconcileModal.payment.referenceCode} reconciled and activated.`, 'success');
+      setReconcileModal(null);
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to reconcile payment.');
+      notify(err?.response?.data?.message || 'Failed to reconcile payment.', 'error');
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleRefund = async (payment: PaymentRecord) => {
-    const reason = window.prompt(`Refund reason for ${payment.referenceCode}:`, 'Customer refund request');
-    if (reason === null) return;
-    setBusyId(payment.id);
+  const handleConfirmRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundModal) return;
+    const amt = Number(refundModal.amount);
+    if (!Number.isFinite(amt) || amt <= 0 || amt > Number(refundModal.payment.amount)) {
+      setRefundModal({
+        ...refundModal,
+        err: `Amount must be between 1 and ${Number(refundModal.payment.amount).toLocaleString()} VND.`,
+      });
+      return;
+    }
+    setBusyId(refundModal.payment.id);
     try {
-      await premiumApi.adminRefundPayment(payment.id, Number(payment.amount), reason);
-      setMessage(`Refund recorded for ${payment.referenceCode}.`);
+      await premiumApi.adminRefundPayment(
+        refundModal.payment.id,
+        amt,
+        refundModal.reason.trim() || 'Customer refund request',
+      );
+      notify(`Refund of ${formatVnd(amt)} recorded for ${refundModal.payment.referenceCode}.`, 'success');
+      setRefundModal(null);
       await loadAll();
     } catch (err: any) {
-      setMessage(err?.response?.data?.message || 'Failed to process refund.');
+      notify(err?.response?.data?.message || 'Failed to record refund.', 'error');
     } finally {
       setBusyId(null);
     }
+  };
+
+  const statusBadge = (status: string) => {
+    const s = (status || '').toLowerCase();
+    if (s === 'active' || s === 'succeeded') return styles.badgeAccent;
+    if (s === 'pending' || s === 'processing' || s === 'cancelled') return styles.badgeWarn;
+    if (s === 'failed' || s === 'expired' || s === 'suspended') return styles.badgeDanger;
+    return '';
   };
 
   return (
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <h2 className={styles.pageTitle}>Premium & Payments Management</h2>
-          <p className={styles.pageSub}>Manage Monthly/Yearly pricing, active subscriptions, and VNPay transactions.</p>
+          <span className={styles.pageOverline}>06 / Monetization</span>
+          <h2 className={styles.pageTitle}>Premium & Payments</h2>
+          <p className={styles.pageSub}>
+            Configure Monthly & Yearly Premium pricing, manage memberships, and reconcile VNPay transactions.
+          </p>
         </div>
-        <div className={styles.toolbar}>
+        <div className={styles.tabStrip} role="tablist" aria-label="Premium management tabs">
           {(
             [
-              ['plans', 'Premium Pricing'],
+              ['plans', 'Pricing'],
               ['subscriptions', 'Subscriptions'],
               ['payments', 'Payments'],
             ] as [SubTab, string][]
@@ -160,7 +218,9 @@ const AdminPremiumSection = () => {
             <button
               key={key}
               type="button"
-              className={`${styles.btn} ${subTab === key ? styles.btnPrimary : ''}`}
+              role="tab"
+              aria-selected={subTab === key}
+              className={`${styles.tabBtn} ${subTab === key ? styles.tabBtnActive : ''}`}
               onClick={() => setSubTab(key)}
             >
               {label}
@@ -169,117 +229,154 @@ const AdminPremiumSection = () => {
         </div>
       </header>
 
-      {message && <div className={styles.feedback}>{message}</div>}
+      {error && <AdminErrorState message={error} onRetry={loadAll} />}
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading Premium data...</p>
+        <AdminLoadingSkeleton rows={5} />
       ) : subTab === 'plans' ? (
-        <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Billing Option</th>
-              <th>Interval</th>
-              <th>Duration</th>
-              <th>Price</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plans.map((p) => (
-              <tr key={p.id}>
-                <td>{p.name}</td>
-                <td>{p.billingInterval}</td>
-                <td>{p.durationMonths} {p.durationMonths === 1 ? 'month' : 'months'}</td>
-                <td>{formatVnd(p.price)}</td>
-                <td>{p.isActive ? 'Active' : 'Inactive'}</td>
-                <td style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className={styles.btn}
-                    disabled={busyId === p.id}
-                    onClick={() => handleEditPlanPrice(p)}
-                  >
-                    Edit Price
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.btn}
-                    disabled={busyId === p.id}
-                    onClick={() => handleTogglePlanActive(p)}
-                  >
-                    {p.isActive ? 'Deactivate' : 'Activate'}
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
+        plans.length === 0 ? (
+          <AdminEmptyState
+            icon="Headphones"
+            title="No billing plans configured"
+            description="Run database migration 0021 to seed Premium Monthly and Yearly options."
+          />
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Billing Option</th>
+                  <th>Interval</th>
+                  <th>Duration</th>
+                  <th>Price</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plans.map((p) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.name}</strong></td>
+                    <td><span className={styles.badge}>{p.billingInterval}</span></td>
+                    <td className={styles.monoCell}>
+                      {p.durationMonths} {p.durationMonths === 1 ? 'month' : 'months'}
+                    </td>
+                    <td className={styles.monoCell}>{formatVnd(p.price)}</td>
+                    <td>
+                      <span className={`${styles.badge} ${p.isActive ? styles.badgeAccent : styles.badgeWarn}`}>
+                        {p.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={styles.btn}
+                          disabled={busyId === p.id}
+                          onClick={() => setPriceModal({ plan: p, value: String(p.price), err: '' })}
+                        >
+                          Edit Price
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.btn}
+                          disabled={busyId === p.id}
+                          onClick={() => handleTogglePlanActive(p)}
+                        >
+                          {p.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
       ) : subTab === 'subscriptions' ? (
         <>
-          <div style={{ marginBottom: 12 }}>
+          <div className={styles.filterRow}>
             <input
-              type="text"
+              type="search"
               className={styles.input}
+              aria-label="Search subscriptions"
               placeholder="Search user by username or email..."
               value={subSearch}
               onChange={(e) => setSubSearch(e.target.value)}
             />
           </div>
-          <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Billing</th>
-                <th>Status</th>
-                <th>Expires</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {subscriptions.map((s) => (
-                <tr key={s.id}>
-                  <td>{s.username} ({s.email})</td>
-                  <td>Premium ({s.billingInterval === 'yearly' ? 'Yearly' : 'Monthly'})</td>
-                  <td>{s.status}</td>
-                  <td>{s.endDate ? new Date(s.endDate).toLocaleDateString() : '—'}</td>
-                  <td>
-                    {s.status === 'Suspended' ? (
-                      <button
-                        type="button"
-                        className={styles.searchBox}
-                        style={{ width: 'auto', cursor: 'pointer' }}
-                        disabled={busyId === s.id}
-                        onClick={() => handleReactivateSub(s.id)}
-                      >
-                        Reactivate
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className={styles.searchBox}
-                        style={{ width: 'auto', cursor: 'pointer' }}
-                        disabled={busyId === s.id}
-                        onClick={() => handleSuspendSub(s.id)}
-                      >
-                        Suspend
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
+          {subscriptions.length === 0 ? (
+            <AdminEmptyState
+              icon="Users"
+              title="No subscriptions found"
+              description="Active and historical Premium subscriptions will appear here."
+            />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Billing</th>
+                    <th>Status</th>
+                    <th>Expires</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedSubs.map((s) => (
+                    <tr key={s.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{s.username}</div>
+                        <div className={styles.monoCell}>{s.email}</div>
+                      </td>
+                      <td>Premium ({s.billingInterval === 'yearly' ? 'Yearly' : 'Monthly'})</td>
+                      <td>
+                        <span className={`${styles.badge} ${statusBadge(s.status)}`}>{s.status}</span>
+                      </td>
+                      <td className={styles.monoCell}>
+                        {s.endDate ? new Date(s.endDate).toLocaleDateString() : '—'}
+                      </td>
+                      <td>
+                        {s.status === 'Suspended' ? (
+                          <button
+                            type="button"
+                            className={`${styles.btn} ${styles.btnPrimary}`}
+                            disabled={busyId === s.id}
+                            onClick={() => handleReactivateSub(s)}
+                          >
+                            Reactivate
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${styles.btn} ${styles.btnDanger}`}
+                            disabled={busyId === s.id}
+                            onClick={() => setSuspendModal({ sub: s, reason: '' })}
+                          >
+                            Suspend
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <AdminPagination
+                page={subPage}
+                pageSize={PAGE_SIZE}
+                total={subscriptions.length}
+                onPageChange={setSubPage}
+              />
+            </div>
+          )}
         </>
       ) : (
         <>
-          <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+          <div className={styles.filterRow}>
             <select
               className={styles.select}
+              aria-label="Filter payments by status"
               value={payStatusFilter}
               onChange={(e) => setPayStatusFilter(e.target.value)}
             >
@@ -290,66 +387,271 @@ const AdminPremiumSection = () => {
               <option value="Expired">Expired</option>
               <option value="Refunded">Refunded</option>
             </select>
-            <select
-              className={styles.select}
-              value={payProviderFilter}
-              onChange={(e) => setPayProviderFilter(e.target.value)}
-            >
-              <option value="">All Providers</option>
-              <option value="vnpay">VNPay QR</option>
-            </select>
           </div>
-          <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Reference</th>
-                <th>User</th>
-                <th>Provider</th>
-                <th>Amount</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.referenceCode}</td>
-                  <td>{p.username || p.userId}</td>
-                  <td>{p.provider}</td>
-                  <td>{formatVnd(p.amount)}</td>
-                  <td>{p.status}</td>
-                  <td style={{ display: 'flex', gap: 8 }}>
-                    {(p.status === 'Pending' || p.status === 'Processing') && (
-                      <button
-                        type="button"
-                        className={styles.searchBox}
-                        style={{ width: 'auto', cursor: 'pointer' }}
-                        disabled={busyId === p.id}
-                        onClick={() => handleReconcile(p)}
-                      >
-                        Reconcile
-                      </button>
-                    )}
-                    {p.status === 'Succeeded' && (
-                      <button
-                        type="button"
-                        className={styles.searchBox}
-                        style={{ width: 'auto', cursor: 'pointer' }}
-                        disabled={busyId === p.id}
-                        onClick={() => handleRefund(p)}
-                      >
-                        Refund
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
+          {payments.length === 0 ? (
+            <AdminEmptyState
+              icon="Headphones"
+              title="No payment transactions"
+              description="VNPay checkout transactions matching this filter will appear here."
+            />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Reference</th>
+                    <th>User</th>
+                    <th>Provider</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedPayments.map((p) => (
+                    <tr key={p.id}>
+                      <td className={styles.monoCell}>{p.referenceCode}</td>
+                      <td>{p.username || p.userId}</td>
+                      <td><span className={styles.badge}>{p.provider}</span></td>
+                      <td className={styles.monoCell}>{formatVnd(p.amount)}</td>
+                      <td>
+                        <span className={`${styles.badge} ${statusBadge(p.status)}`}>{p.status}</span>
+                      </td>
+                      <td>
+                        <div className={styles.actions}>
+                          {(p.status === 'Pending' || p.status === 'Processing') && (
+                            <button
+                              type="button"
+                              className={`${styles.btn} ${styles.btnPrimary}`}
+                              disabled={busyId === p.id}
+                              onClick={() =>
+                                setReconcileModal({
+                                  payment: p,
+                                  notes: 'Verified against VNPay statement',
+                                })
+                              }
+                            >
+                              Reconcile
+                            </button>
+                          )}
+                          {p.status === 'Succeeded' && (
+                            <button
+                              type="button"
+                              className={`${styles.btn} ${styles.btnDanger}`}
+                              disabled={busyId === p.id}
+                              onClick={() =>
+                                setRefundModal({
+                                  payment: p,
+                                  amount: String(p.amount),
+                                  reason: '',
+                                  err: '',
+                                })
+                              }
+                            >
+                              Refund
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <AdminPagination
+                page={payPage}
+                pageSize={PAGE_SIZE}
+                total={payments.length}
+                onPageChange={setPayPage}
+              />
+            </div>
+          )}
         </>
       )}
+
+      {/* Edit Price Dialog */}
+      <AdminDialog
+        open={Boolean(priceModal)}
+        title={priceModal ? `Update Price: ${priceModal.plan.name}` : 'Update Price'}
+        description="Changes take effect immediately for new Premium checkouts."
+        onClose={() => setPriceModal(null)}
+      >
+        {priceModal && (
+          <form onSubmit={handleSavePrice}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="plan-price-input" className={styles.fieldLabel}>
+                Price (VND)
+              </label>
+              <input
+                id="plan-price-input"
+                type="number"
+                min={1000}
+                step={500}
+                className={styles.input}
+                value={priceModal.value}
+                onChange={(e) => setPriceModal({ ...priceModal, value: e.target.value, err: '' })}
+                required
+              />
+              {priceModal.err && <p className={styles.fieldError}>{priceModal.err}</p>}
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.btn} onClick={() => setPriceModal(null)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.btnPrimary}`}
+                disabled={busyId === priceModal.plan.id}
+              >
+                {busyId === priceModal.plan.id ? 'Saving...' : 'Save Price'}
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminDialog>
+
+      {/* Suspend Subscription Dialog */}
+      <AdminDialog
+        open={Boolean(suspendModal)}
+        title="Suspend Subscription"
+        description={
+          suspendModal
+            ? `Suspend Premium access for ${suspendModal.sub.username}?`
+            : undefined
+        }
+        onClose={() => setSuspendModal(null)}
+      >
+        {suspendModal && (
+          <form onSubmit={handleConfirmSuspend}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="suspend-reason-input" className={styles.fieldLabel}>
+                Reason
+              </label>
+              <input
+                id="suspend-reason-input"
+                type="text"
+                className={styles.input}
+                placeholder="e.g. Policy violation or chargeback"
+                value={suspendModal.reason}
+                onChange={(e) => setSuspendModal({ ...suspendModal, reason: e.target.value })}
+                required
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.btn} onClick={() => setSuspendModal(null)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.btnDanger}`}
+                disabled={busyId === suspendModal.sub.id}
+              >
+                {busyId === suspendModal.sub.id ? 'Suspending...' : 'Suspend Subscription'}
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminDialog>
+
+      {/* Reconcile Payment Dialog */}
+      <AdminDialog
+        open={Boolean(reconcileModal)}
+        title="Reconcile Payment"
+        description={
+          reconcileModal
+            ? `Confirm settlement for ${reconcileModal.payment.referenceCode} (${formatVnd(reconcileModal.payment.amount)}) and activate Premium.`
+            : undefined
+        }
+        onClose={() => setReconcileModal(null)}
+      >
+        {reconcileModal && (
+          <form onSubmit={handleConfirmReconcile}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="reconcile-note-input" className={styles.fieldLabel}>
+                Audit Note
+              </label>
+              <input
+                id="reconcile-note-input"
+                type="text"
+                className={styles.input}
+                value={reconcileModal.notes}
+                onChange={(e) => setReconcileModal({ ...reconcileModal, notes: e.target.value })}
+                required
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.btn} onClick={() => setReconcileModal(null)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.btnPrimary}`}
+                disabled={busyId === reconcileModal.payment.id}
+              >
+                {busyId === reconcileModal.payment.id ? 'Reconciling...' : 'Confirm & Activate'}
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminDialog>
+
+      {/* Refund Payment Dialog */}
+      <AdminDialog
+        open={Boolean(refundModal)}
+        title="Process Refund"
+        description={
+          refundModal
+            ? `Record full or partial refund for ${refundModal.payment.referenceCode}. Full refunds revoke Premium access.`
+            : undefined
+        }
+        onClose={() => setRefundModal(null)}
+      >
+        {refundModal && (
+          <form onSubmit={handleConfirmRefund}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="refund-amount-input" className={styles.fieldLabel}>
+                Refund Amount (VND)
+              </label>
+              <input
+                id="refund-amount-input"
+                type="number"
+                min={1}
+                max={Number(refundModal.payment.amount)}
+                className={styles.input}
+                value={refundModal.amount}
+                onChange={(e) => setRefundModal({ ...refundModal, amount: e.target.value, err: '' })}
+                required
+              />
+              {refundModal.err && <p className={styles.fieldError}>{refundModal.err}</p>}
+            </div>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="refund-reason-input" className={styles.fieldLabel}>
+                Reason
+              </label>
+              <input
+                id="refund-reason-input"
+                type="text"
+                className={styles.input}
+                placeholder="Customer refund request"
+                value={refundModal.reason}
+                onChange={(e) => setRefundModal({ ...refundModal, reason: e.target.value })}
+                required
+              />
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.btn} onClick={() => setRefundModal(null)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={`${styles.btn} ${styles.btnDanger}`}
+                disabled={busyId === refundModal.payment.id}
+              >
+                {busyId === refundModal.payment.id ? 'Refunding...' : 'Confirm Refund'}
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminDialog>
     </div>
   );
 };

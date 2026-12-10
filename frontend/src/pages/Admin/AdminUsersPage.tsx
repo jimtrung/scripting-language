@@ -1,24 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { adminApi } from '../../api/admin.api';
+import { AdminDialog, ConfirmDialog } from './components/AdminDialog';
+import { AdminPagination } from './components/AdminPagination';
+import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
+
+const PAGE_SIZE = 10;
 
 const AdminUsersPage = () => {
   const { t } = useTranslation();
+  const { notify } = useAdminToast();
   const [users, setUsers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [verifiedFilter, setVerifiedFilter] = useState('all');
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  const [page, setPage] = useState(1);
+
   const [editUser, setEditUser] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await adminApi.getUsers();
       setUsers(data);
     } catch (err: any) {
@@ -31,6 +41,10 @@ const AdminUsersPage = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, roleFilter, verifiedFilter]);
 
   const toggleSort = (key: string) => {
     setSort((prev) =>
@@ -46,8 +60,12 @@ const AdminUsersPage = () => {
         (u.username || '').toLowerCase().includes(q) ||
         (u.email || '').toLowerCase().includes(q);
       const role = u.role || 'listener';
+      const verified = Boolean(u.isVerified ?? u.is_verified);
       const matchesRole = roleFilter === 'all' || role === roleFilter;
-      return matchesQ && matchesRole;
+      const matchesVerified =
+        verifiedFilter === 'all' ||
+        (verifiedFilter === 'verified' ? verified : !verified);
+      return matchesQ && matchesRole && matchesVerified;
     });
 
     if (!sort) return list;
@@ -58,21 +76,24 @@ const AdminUsersPage = () => {
       if (av > bv) return sort.dir === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [users, search, roleFilter, sort]);
+  }, [users, search, roleFilter, verifiedFilter, sort]);
+
+  const paginated = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page],
+  );
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editUser) return;
     setBusy(true);
-    setError(null);
-    setFeedback(null);
     try {
       await adminApi.updateUserRole(editUser.id, editUser.role, Boolean(editUser.isVerified));
-      setFeedback(`Updated user "${editUser.username}".`);
+      notify(`Updated "${editUser.username}" (${editUser.role}).`, 'success');
       setEditUser(null);
       await load();
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to update user.');
+      notify(err?.response?.data?.message || 'Failed to update user.', 'error');
     } finally {
       setBusy(false);
     }
@@ -81,15 +102,13 @@ const AdminUsersPage = () => {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setBusy(true);
-    setError(null);
-    setFeedback(null);
     try {
       await adminApi.deleteUser(deleteTarget.id);
-      setFeedback(`Deleted user "${deleteTarget.username}".`);
+      notify(`Deleted user "${deleteTarget.username}".`, 'success');
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to delete user.');
+      notify(err?.response?.data?.message || 'Failed to delete user.', 'error');
     } finally {
       setBusy(false);
     }
@@ -99,12 +118,14 @@ const AdminUsersPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
+          <span className={styles.pageOverline}>02 / Directory</span>
           <h2 className={styles.pageTitle}>{t('common.manageUsers')}</h2>
-          <p className={styles.pageSub}>{filtered.length} users shown</p>
+          <p className={styles.pageSub}>Manage listener, artist, and administrator accounts.</p>
         </div>
         <div className={styles.toolbar}>
           <select
             className={styles.select}
+            aria-label="Filter by role"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
           >
@@ -113,9 +134,20 @@ const AdminUsersPage = () => {
             <option value="artist">Artist</option>
             <option value="admin">Admin</option>
           </select>
+          <select
+            className={styles.select}
+            aria-label="Filter by verification"
+            value={verifiedFilter}
+            onChange={(e) => setVerifiedFilter(e.target.value)}
+          >
+            <option value="all">All Verification</option>
+            <option value="verified">Verified</option>
+            <option value="pending">Pending</option>
+          </select>
           <input
-            type="text"
+            type="search"
             className={styles.input}
+            aria-label="Search users"
             placeholder="Search username or email..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -123,11 +155,29 @@ const AdminUsersPage = () => {
         </div>
       </header>
 
-      {feedback && <div className={styles.feedback}>{feedback}</div>}
-      {error && <div className={styles.errorBox}>{error}</div>}
+      {error && <AdminErrorState message={error} onRetry={load} />}
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading users...</p>
+        <AdminLoadingSkeleton rows={6} />
+      ) : filtered.length === 0 ? (
+        <AdminEmptyState
+          icon="Users"
+          title="No matching users"
+          description="Try clearing your search or adjusting the role and verification filters."
+          action={
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => {
+                setSearch('');
+                setRoleFilter('all');
+                setVerifiedFilter('all');
+              }}
+            >
+              Reset Filters
+            </button>
+          }
+        />
       ) : (
         <div className={styles.tableWrap}>
           <table className={styles.table}>
@@ -143,12 +193,12 @@ const AdminUsersPage = () => {
                   Role {sort?.key === 'role' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th>Verified</th>
-                <th>Premium</th>
+                <th>Membership</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((u) => {
+              {paginated.map((u) => {
                 const isVerified = Boolean(u.isVerified ?? u.is_verified);
                 const isPremium = Boolean(u.isPremium ?? u.is_premium);
                 return (
@@ -161,7 +211,7 @@ const AdminUsersPage = () => {
                         <strong>{u.username}</strong>
                       </div>
                     </td>
-                    <td>{u.email}</td>
+                    <td className={styles.monoCell}>{u.email}</td>
                     <td>
                       <span
                         className={`${styles.badge} ${u.role === 'admin' ? styles.badgeAccent : ''}`}
@@ -209,73 +259,71 @@ const AdminUsersPage = () => {
               })}
             </tbody>
           </table>
+          <AdminPagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={filtered.length}
+            onPageChange={setPage}
+          />
         </div>
       )}
 
-      {editUser && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modal}>
-            <h3 className={styles.modalTitle}>Edit User: {editUser.username}</h3>
-            <form onSubmit={handleSaveEdit}>
-              <div style={{ marginBottom: 12 }}>
-                <label style={{ display: 'block', fontSize: 12, marginBottom: 6, color: 'var(--text-secondary)' }}>
-                  Role
-                </label>
-                <select
-                  className={styles.select}
-                  style={{ width: '100%' }}
-                  value={editUser.role}
-                  onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}
-                >
-                  <option value="listener">Listener</option>
-                  <option value="artist">Artist</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                <input
-                  type="checkbox"
-                  checked={editUser.isVerified}
-                  onChange={(e) => setEditUser({ ...editUser, isVerified: e.target.checked })}
-                />
-                <span>Verified Account</span>
+      <AdminDialog
+        open={Boolean(editUser)}
+        title={editUser ? `Edit User: ${editUser.username}` : 'Edit User'}
+        description="Update account permissions and email verification state."
+        onClose={() => setEditUser(null)}
+      >
+        {editUser && (
+          <form onSubmit={handleSaveEdit}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="admin-user-role" className={styles.fieldLabel}>
+                Role
               </label>
-              <div className={styles.modalActions}>
-                <button type="button" className={styles.btn} onClick={() => setEditUser(null)}>
-                  Cancel
-                </button>
-                <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy}>
-                  {busy ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {deleteTarget && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modal}>
-            <h3 className={styles.modalTitle}>Delete User</h3>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
-              Permanently delete user <strong>{deleteTarget.username}</strong>? This action cannot be undone.
-            </p>
+              <select
+                id="admin-user-role"
+                className={styles.select}
+                value={editUser.role}
+                onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}
+              >
+                <option value="listener">Listener</option>
+                <option value="artist">Artist</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <input
+                type="checkbox"
+                checked={editUser.isVerified}
+                onChange={(e) => setEditUser({ ...editUser, isVerified: e.target.checked })}
+              />
+              <span>Email verified</span>
+            </label>
             <div className={styles.modalActions}>
-              <button type="button" className={styles.btn} onClick={() => setDeleteTarget(null)}>
+              <button type="button" className={styles.btn} onClick={() => setEditUser(null)} disabled={busy}>
                 Cancel
               </button>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnDanger}`}
-                disabled={busy}
-                onClick={handleDelete}
-              >
-                {busy ? 'Deleting...' : 'Delete'}
+              <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy}>
+                {busy ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </AdminDialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete User"
+        description={
+          deleteTarget
+            ? `Permanently delete "${deleteTarget.username}" (${deleteTarget.email})? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete User"
+        busy={busy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 };

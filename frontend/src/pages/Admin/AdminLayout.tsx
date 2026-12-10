@@ -1,6 +1,9 @@
-import { NavLink, Outlet, Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Icon } from '../../components/Icons/Icons';
+import { Icon, type IconName } from '../../components/Icons/Icons';
+import { useAuth } from '../../hooks/useAuth';
+import { AdminToastProvider } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
 
 const WaveMark = () => (
@@ -10,67 +13,300 @@ const WaveMark = () => (
   </svg>
 );
 
-const AdminLayout = () => {
+interface NavItemDef {
+  to: string;
+  label: string;
+  icon: IconName;
+  end?: boolean;
+}
+
+interface NavGroupDef {
+  title: string;
+  items: NavItemDef[];
+}
+
+const ROUTE_TITLES: Record<string, string> = {
+  '/admin': 'Dashboard Overview',
+  '/admin/users': 'Users & Administrators',
+  '/admin/artists': 'Artists Directory',
+  '/admin/music': 'Music Catalog',
+  '/admin/moderation': 'Content Moderation',
+  '/admin/premium': 'Premium & Payments',
+};
+
+const AdminLayoutShell = () => {
   const { t } = useTranslation();
+  const { user, profile, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const navGroups: NavGroupDef[] = [
+    {
+      title: 'Overview',
+      items: [{ to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true }],
+    },
+    {
+      title: 'Directory',
+      items: [
+        { to: '/admin/users', label: t('common.manageUsers'), icon: 'Users' },
+        { to: '/admin/artists', label: t('common.manageArtists'), icon: 'Mic' },
+      ],
+    },
+    {
+      title: 'Catalog & Trust',
+      items: [
+        { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
+        { to: '/admin/moderation', label: 'Moderation', icon: 'AlertTriangle' },
+      ],
+    },
+    {
+      title: 'Monetization',
+      items: [{ to: '/admin/premium', label: 'Premium & Payments', icon: 'Headphones' }],
+    },
+  ];
+
+  // Close mobile drawer on route change
+  useEffect(() => {
+    setMobileOpen(false);
+    setProfileMenuOpen(false);
+  }, [location.pathname]);
+
+  // Close profile dropdown on outside click or Escape
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/signin', { replace: true });
+  };
+
+  const currentTitle = ROUTE_TITLES[location.pathname] || 'Admin';
+  const isOverview = location.pathname === '/admin';
+  const adminInitial = (profile?.username || profile?.name || 'A').charAt(0).toUpperCase();
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`;
 
   return (
     <div className={styles.shell}>
-      <aside className={styles.sidebar}>
-        <Link to="/admin" className={styles.brand} aria-label="Resonance — Admin">
-          <span className={styles.brandMark}>
-            <WaveMark />
-          </span>
-          <span className={styles.brandText}>resonance</span>
-          <span className={styles.brandTag}>admin</span>
-        </Link>
+      <a href="#admin-main" className={styles.skipLink}>
+        Skip to main content
+      </a>
 
-        <p className={styles.navSectionLabel}>{t('common.adminPanel')}</p>
+      {mobileOpen && (
+        <div
+          className={styles.drawerBackdrop}
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
 
-        <nav className={styles.nav} aria-label="Admin navigation">
-          <NavLink to="/admin" end className={linkClass}>
-            <Icon name="Home" size={18} />
-            <span>{t('common.dashboard')}</span>
-          </NavLink>
-          <NavLink to="/admin/users" className={linkClass}>
-            <Icon name="Users" size={18} />
-            <span>{t('common.manageUsers')}</span>
-          </NavLink>
-          <NavLink to="/admin/artists" className={linkClass}>
-            <Icon name="Mic" size={18} />
-            <span>{t('common.manageArtists')}</span>
-          </NavLink>
-          <NavLink to="/admin/music" className={linkClass}>
-            <Icon name="Music" size={18} />
-            <span>{t('common.manageMusic')}</span>
-          </NavLink>
-          <NavLink to="/admin/moderation" className={linkClass}>
-            <Icon name="AlertTriangle" size={18} />
-            <span>Moderation</span>
-          </NavLink>
-          <NavLink to="/admin/premium" className={linkClass}>
-            <Icon name="Headphones" size={18} />
-            <span>Premium & Payments</span>
-          </NavLink>
+      <aside
+        className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ''} ${
+          mobileOpen ? styles.sidebarMobileOpen : ''
+        }`}
+        aria-label="Admin sidebar"
+      >
+        <div className={styles.brandRow}>
+          <Link to="/admin" className={styles.brand} aria-label="Resonance Admin home">
+            <span className={styles.brandMark}>
+              <WaveMark />
+            </span>
+            {!collapsed && (
+              <>
+                <span className={styles.brandText}>resonance</span>
+                <span className={styles.brandTag}>admin</span>
+              </>
+            )}
+          </Link>
+          <button
+            type="button"
+            className={styles.mobileCloseBtn}
+            aria-label="Close navigation menu"
+            onClick={() => setMobileOpen(false)}
+          >
+            <Icon name="Close" size={16} />
+          </button>
+        </div>
+
+        <nav className={styles.nav} aria-label="Admin sections">
+          {navGroups.map((group) => (
+            <div key={group.title} className={styles.navGroup}>
+              {!collapsed && <p className={styles.navSectionLabel}>{group.title}</p>}
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={linkClass}
+                  title={collapsed ? item.label : undefined}
+                >
+                  <span className={styles.navIcon} aria-hidden="true">
+                    <Icon name={item.icon} size={18} />
+                  </span>
+                  {!collapsed && <span className={styles.navLabel}>{item.label}</span>}
+                </NavLink>
+              ))}
+            </div>
+          ))}
         </nav>
 
         <div className={styles.sidebarFooter}>
-          <Link to="/" className={styles.backLink}>
+          {!collapsed && (
+            <div className={styles.adminProfileCard}>
+              <span className={styles.avatar} aria-hidden="true">
+                {adminInitial}
+              </span>
+              <div className={styles.adminProfileMeta}>
+                <span className={styles.adminProfileName}>{profile?.username || 'admin'}</span>
+                <span className={styles.adminProfileRole}>Administrator</span>
+              </div>
+            </div>
+          )}
+
+          <Link
+            to="/"
+            className={styles.footerLink}
+            title={collapsed ? t('common.backToSite') : undefined}
+          >
             <Icon name="ChevronLeft" size={16} />
-            <span>{t('common.backToSite')}</span>
+            {!collapsed && <span>{t('common.backToSite')}</span>}
           </Link>
+
+          <button
+            type="button"
+            className={styles.footerBtn}
+            onClick={handleLogout}
+            title={collapsed ? 'Sign out' : undefined}
+          >
+            <Icon name="SignIn" size={16} />
+            {!collapsed && <span>Sign out</span>}
+          </button>
         </div>
       </aside>
 
-      <main className={styles.main}>
-        <div className={styles.content}>
-          <Outlet />
-        </div>
-      </main>
+      <div className={styles.bodyCol}>
+        <header className={styles.topbar}>
+          <div className={styles.topbarLeft}>
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.mobileToggle}`}
+              aria-label="Open navigation menu"
+              aria-expanded={mobileOpen}
+              onClick={() => setMobileOpen(true)}
+            >
+              <Icon name="MoreHorizontal" size={18} />
+            </button>
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.desktopToggle}`}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-pressed={collapsed}
+              onClick={() => setCollapsed((c) => !c)}
+            >
+              <Icon name={collapsed ? 'ChevronRight' : 'ChevronLeft'} size={16} />
+            </button>
+
+            <nav className={styles.breadcrumbs} aria-label="Breadcrumb">
+              <Link to="/admin" className={styles.crumbLink}>
+                Admin
+              </Link>
+              {!isOverview && (
+                <>
+                  <span className={styles.crumbSep} aria-hidden="true">/</span>
+                  <span className={styles.crumbCurrent} aria-current="page">
+                    {currentTitle}
+                  </span>
+                </>
+              )}
+            </nav>
+          </div>
+
+          <div className={styles.topbarRight} ref={menuRef}>
+            <Link to="/" className={styles.btn}>
+              <span>View Storefront</span>
+              <Icon name="ArrowUpRight" size={14} />
+            </Link>
+
+            <button
+              type="button"
+              className={styles.profileTrigger}
+              aria-haspopup="menu"
+              aria-expanded={profileMenuOpen}
+              onClick={() => setProfileMenuOpen((v) => !v)}
+            >
+              <span className={styles.avatarSm} aria-hidden="true">
+                {adminInitial}
+              </span>
+              <span className={styles.profileTriggerName}>{profile?.username || 'admin'}</span>
+              <Icon name="ChevronDown" size={14} />
+            </button>
+
+            {profileMenuOpen && (
+              <div className={styles.dropdownMenu} role="menu">
+                <div className={styles.dropdownHeader}>
+                  <strong>{profile?.username || 'admin'}</strong>
+                  <span>{user?.email || 'Administrator'}</span>
+                </div>
+                <Link to="/profile/me" className={styles.dropdownItem} role="menuitem">
+                  <Icon name="User" size={15} />
+                  <span>My Profile</span>
+                </Link>
+                <Link to="/settings" className={styles.dropdownItem} role="menuitem">
+                  <Icon name="Settings" size={15} />
+                  <span>Account Settings</span>
+                </Link>
+                <div className={styles.dropdownDivider} />
+                <button
+                  type="button"
+                  className={`${styles.dropdownItem} ${styles.dropdownDanger}`}
+                  role="menuitem"
+                  onClick={handleLogout}
+                >
+                  <Icon name="SignIn" size={15} />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </header>
+
+        <main id="admin-main" className={styles.main}>
+          <div className={styles.content}>
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   );
 };
+
+const AdminLayout = () => (
+  <AdminToastProvider>
+    <AdminLayoutShell />
+  </AdminToastProvider>
+);
 
 export default AdminLayout;

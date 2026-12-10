@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminApi, type ModerationItem } from '../../api/admin.api';
+import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
 
 const AdminModerationPage = () => {
+  const { notify } = useAdminToast();
   const [items, setItems] = useState<ModerationItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await adminApi.getModerationQueue();
       setItems(data);
     } catch (err: any) {
@@ -25,18 +29,24 @@ const AdminModerationPage = () => {
     load();
   }, [load]);
 
+  const filtered = useMemo(
+    () =>
+      items.filter(
+        (item) => statusFilter === 'all' || item.status.toLowerCase() === statusFilter,
+      ),
+    [items, statusFilter],
+  );
+
   const handleAction = async (id: string, action: 'approved' | 'rejected') => {
     setBusyId(id);
-    setError(null);
-    setFeedback(null);
     try {
       await adminApi.handleModerationAction(id, action);
       setItems((prev) =>
         prev.map((item) => (item.id === id ? { ...item, status: action } : item)),
       );
-      setFeedback(`Item ${id} marked as ${action}.`);
+      notify(`Moderation item ${id} marked as ${action}.`, 'success');
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to submit moderation action.');
+      notify(err?.response?.data?.message || 'Failed to submit moderation action.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -46,22 +56,38 @@ const AdminModerationPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
+          <span className={styles.pageOverline}>05 / Trust & Safety</span>
           <h2 className={styles.pageTitle}>Content Moderation</h2>
           <p className={styles.pageSub}>Review reported tracks and copyright flags.</p>
         </div>
+        <div className={styles.toolbar}>
+          <select
+            className={styles.select}
+            aria-label="Filter moderation status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">All Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          <button type="button" className={styles.btn} onClick={load} disabled={loading}>
+            Refresh
+          </button>
+        </div>
       </header>
 
-      {feedback && <div className={styles.feedback}>{feedback}</div>}
-      {error && <div className={styles.errorBox}>{error}</div>}
+      {error && <AdminErrorState message={error} onRetry={load} />}
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading moderation queue...</p>
-      ) : items.length === 0 ? (
-        <div className={styles.card}>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
-            No items pending moderation.
-          </p>
-        </div>
+        <AdminLoadingSkeleton rows={4} />
+      ) : filtered.length === 0 ? (
+        <AdminEmptyState
+          icon="Check"
+          title="Moderation queue is clear"
+          description="No flagged content matches the selected status filter."
+        />
       ) : (
         <div className={styles.tableWrap}>
           <table className={styles.table}>
@@ -76,7 +102,7 @@ const AdminModerationPage = () => {
               </tr>
             </thead>
             <tbody>
-              {items.map((item) => (
+              {filtered.map((item) => (
                 <tr key={item.id}>
                   <td><strong>{item.title}</strong></td>
                   <td><span className={styles.badge}>{item.type}</span></td>

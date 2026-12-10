@@ -3,22 +3,32 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icons/Icons';
 import { adminApi } from '../../api/admin.api';
 import { getCoverUrl } from '../../utils/urlUtil';
+import { ConfirmDialog } from './components/AdminDialog';
+import { AdminPagination } from './components/AdminPagination';
+import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
+
+const PAGE_SIZE = 10;
 
 const AdminMusicPage = () => {
   const { t } = useTranslation();
+  const { notify } = useAdminToast();
   const [tracks, setTracks] = useState<any[]>([]);
   const [search, setSearch] = useState('');
+  const [accessFilter, setAccessFilter] = useState('all');
+  const [sort, setSort] = useState<{ key: 'title' | 'artist' | 'duration'; dir: 'asc' | 'desc' } | null>(null);
+  const [page, setPage] = useState(1);
   const [imgErrors, setImgErrors] = useState<Record<string, boolean>>({});
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
+      setError(null);
       const data = await adminApi.getTracks();
       setTracks(data);
     } catch (err: any) {
@@ -32,27 +42,64 @@ const AdminMusicPage = () => {
     load();
   }, [load]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, accessFilter]);
+
+  const toggleSort = (key: 'title' | 'artist' | 'duration') => {
+    setSort((prev) =>
+      prev?.key === key && prev.dir === 'asc' ? { key, dir: 'desc' } : { key, dir: 'asc' },
+    );
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tracks.filter((tr) => {
-      const title = (tr.title || '').toLowerCase();
-      const artist = (tr.artistName || tr.artist_name || tr.artist?.name || '').toLowerCase();
-      return !q || title.includes(q) || artist.includes(q);
+    const list = tracks
+      .map((tr) => ({
+        ...tr,
+        artistDisplay: tr.artistName || tr.artist_name || tr.artist?.name || 'Unknown',
+        durationNum: Number(tr.duration || 0),
+        isPrem: Boolean(tr.isPremiumOnly ?? tr.is_premium_only),
+      }))
+      .filter((tr) => {
+        const matchesQ =
+          !q ||
+          (tr.title || '').toLowerCase().includes(q) ||
+          tr.artistDisplay.toLowerCase().includes(q);
+        const matchesAccess =
+          accessFilter === 'all' ||
+          (accessFilter === 'premium' ? tr.isPrem : !tr.isPrem);
+        return matchesQ && matchesAccess;
+      });
+
+    if (!sort) return list;
+    return [...list].sort((a, b) => {
+      if (sort.key === 'duration') {
+        return sort.dir === 'asc' ? a.durationNum - b.durationNum : b.durationNum - a.durationNum;
+      }
+      const av = (sort.key === 'artist' ? a.artistDisplay : a.title || '').toLowerCase();
+      const bv = (sort.key === 'artist' ? b.artistDisplay : b.title || '').toLowerCase();
+      if (av < bv) return sort.dir === 'asc' ? -1 : 1;
+      if (av > bv) return sort.dir === 'asc' ? 1 : -1;
+      return 0;
     });
-  }, [tracks, search]);
+  }, [tracks, search, accessFilter, sort]);
+
+  const paginated = useMemo(
+    () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filtered, page],
+  );
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setBusy(true);
-    setError(null);
-    setFeedback(null);
     try {
       await adminApi.deleteTrack(deleteTarget.id);
-      setFeedback(`Deleted track "${deleteTarget.title}".`);
+      notify(`Deleted track "${deleteTarget.title}".`, 'success');
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to delete track.');
+      notify(err?.response?.data?.message || 'Failed to delete track.', 'error');
     } finally {
       setBusy(false);
     }
@@ -62,13 +109,25 @@ const AdminMusicPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
+          <span className={styles.pageOverline}>04 / Catalog</span>
           <h2 className={styles.pageTitle}>{t('common.manageMusic')}</h2>
-          <p className={styles.pageSub}>{filtered.length} tracks in catalog</p>
+          <p className={styles.pageSub}>Review uploaded tracks, artwork, and Premium access flags.</p>
         </div>
         <div className={styles.toolbar}>
+          <select
+            className={styles.select}
+            aria-label="Filter by access tier"
+            value={accessFilter}
+            onChange={(e) => setAccessFilter(e.target.value)}
+          >
+            <option value="all">All Access</option>
+            <option value="standard">Standard</option>
+            <option value="premium">Premium Only</option>
+          </select>
           <input
-            type="text"
+            type="search"
             className={styles.input}
+            aria-label="Search tracks"
             placeholder="Search tracks or artists..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -76,28 +135,49 @@ const AdminMusicPage = () => {
         </div>
       </header>
 
-      {feedback && <div className={styles.feedback}>{feedback}</div>}
-      {error && <div className={styles.errorBox}>{error}</div>}
+      {error && <AdminErrorState message={error} onRetry={load} />}
 
       {loading ? (
-        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading music catalog...</p>
+        <AdminLoadingSkeleton rows={6} />
+      ) : filtered.length === 0 ? (
+        <AdminEmptyState
+          icon="Music"
+          title="No matching tracks"
+          description="Try clearing your search query or access filter."
+          action={
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => {
+                setSearch('');
+                setAccessFilter('all');
+              }}
+            >
+              Reset Filters
+            </button>
+          }
+        />
       ) : (
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Track</th>
-                <th>Artist</th>
-                <th>Duration</th>
+                <th className={styles.thSortable} onClick={() => toggleSort('title')}>
+                  Track {sort?.key === 'title' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th className={styles.thSortable} onClick={() => toggleSort('artist')}>
+                  Artist {sort?.key === 'artist' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th className={styles.thSortable} onClick={() => toggleSort('duration')}>
+                  Duration {sort?.key === 'duration' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                </th>
                 <th>Access</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((tr) => {
+              {paginated.map((tr) => {
                 const cover = getCoverUrl(tr.coverUrl || tr.cover_url);
-                const dur = Number(tr.duration || 0);
-                const isPrem = Boolean(tr.isPremiumOnly ?? tr.is_premium_only);
                 return (
                   <tr key={tr.id}>
                     <td>
@@ -116,13 +196,13 @@ const AdminMusicPage = () => {
                         <strong>{tr.title}</strong>
                       </div>
                     </td>
-                    <td>{tr.artistName || tr.artist_name || tr.artist?.name || 'Unknown'}</td>
-                    <td>
-                      {Math.floor(dur / 60)}:{String(dur % 60).padStart(2, '0')}
+                    <td>{tr.artistDisplay}</td>
+                    <td className={styles.monoCell}>
+                      {Math.floor(tr.durationNum / 60)}:{String(tr.durationNum % 60).padStart(2, '0')}
                     </td>
                     <td>
-                      <span className={`${styles.badge} ${isPrem ? styles.badgeAccent : ''}`}>
-                        {isPrem ? 'Premium Only' : 'Standard'}
+                      <span className={`${styles.badge} ${tr.isPrem ? styles.badgeAccent : ''}`}>
+                        {tr.isPrem ? 'Premium Only' : 'Standard'}
                       </span>
                     </td>
                     <td>
@@ -139,32 +219,28 @@ const AdminMusicPage = () => {
               })}
             </tbody>
           </table>
+          <AdminPagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={filtered.length}
+            onPageChange={setPage}
+          />
         </div>
       )}
 
-      {deleteTarget && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modal}>
-            <h3 className={styles.modalTitle}>Delete Track</h3>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
-              Permanently delete track <strong>{deleteTarget.title}</strong>?
-            </p>
-            <div className={styles.modalActions}>
-              <button type="button" className={styles.btn} onClick={() => setDeleteTarget(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnDanger}`}
-                disabled={busy}
-                onClick={handleDelete}
-              >
-                {busy ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Track"
+        description={
+          deleteTarget
+            ? `Permanently delete track "${deleteTarget.title}"? This removes it from all playlists.`
+            : ''
+        }
+        confirmLabel="Delete Track"
+        busy={busy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 };
