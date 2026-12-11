@@ -9,6 +9,14 @@ import { getClientIp, logSecurityEvent } from '../security/security-logger';
 export const JWT_ALGORITHM = 'HS256';
 const DEFAULT_DEV_SECRET = 'your-secret-key';
 
+export function getJwtIssuer() {
+  return process.env.JWT_ISSUER || 'resonance-api';
+}
+
+export function getJwtAudience() {
+  return process.env.JWT_AUDIENCE || 'resonance-web';
+}
+
 /**
  * Resolve JWT signing secret. Fails closed in production if missing or default.
  */
@@ -46,7 +54,18 @@ export function extractAuthPayload(request) {
     const decoded = jwt.verify(token, getJwtSecret(), {
       algorithms: [JWT_ALGORITHM],
     });
-    if (!decoded || typeof decoded !== 'object' || decoded.type === 'refresh') {
+    if (
+      !decoded ||
+      typeof decoded !== 'object' ||
+      decoded.type === 'refresh' ||
+      decoded.type === 'mfa_challenge'
+    ) {
+      return null;
+    }
+    if (decoded.iss && decoded.iss !== getJwtIssuer()) {
+      return null;
+    }
+    if (decoded.aud && decoded.aud !== getJwtAudience()) {
       return null;
     }
     return {

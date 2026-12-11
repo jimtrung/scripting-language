@@ -11,6 +11,8 @@ export interface RawProfile {
   id?: string;
   user_id?: string;
   userId?: string;
+  artist_id?: string | null;
+  artistId?: string | null;
   username?: string;
   name?: string;
   email?: string;
@@ -37,6 +39,7 @@ export const normalizeProfile = (raw: RawProfile | null | undefined) => {
     ...raw,
     id: raw.id ?? raw.user_id ?? raw.userId,
     userId: raw.userId ?? raw.user_id ?? raw.id,
+    artistId: raw.artistId ?? raw.artist_id ?? null,
     username: raw.username ?? '',
     name: raw.name ?? raw.username ?? '',
     avatarUrl: raw.avatarUrl ?? raw.avatar_url ?? '',

@@ -123,7 +123,7 @@ Nền tảng nghe nhạc trực tuyến full-stack theo kiến trúc monorepo, b
 - **RustFS (S3-compatible Object Storage):** Lưu trữ tệp âm thanh MP3, ảnh bìa và ảnh đại diện thông qua client AWS SigV4 viết thuần bằng `crypto` + `http` của Node.js (`backend/src/storage/rustfs.js`).
 
 ### Công cụ phát triển và Kiểm thử
-- **Migration:** `node-pg-migrate` (`^9.0.0`) và `Makefile` (gốc và trong `backend/`).
+- **ORM & Khởi tạo Schema:** Sequelize ORM (`backend/src/database/orm.js`, `models/index.js`), lược đồ chuẩn `backend/src/database/schema.sql`, và script khởi tạo an toàn `backend/src/database/initialize.js` (`make db-init`).
 - **Testing:** `jest` (`30.4.2`) + `supertest` (`7.2.2`) cho backend; `vitest` (`^4.1.5`) + `@testing-library/react` (`^14.0.0`) + `jsdom` (`^29.1.1`) cho frontend; `go test` cho mock CLI.
 - **Chất lượng mã nguồn:** `prettier` (`3.9.6`) ở backend; `eslint` (`^9.39.1`) + `typescript-eslint` (`^8.32.1`) ở frontend; `nodemon` (`3.1.14`) hot-reload backend.
 
@@ -195,16 +195,15 @@ final_project/
 ├── TODO.md                     # Danh sách kiểm tra tích hợp RustFS, Mock và NestJS
 ├── backend/                    # Dịch vụ REST API (NestJS JavaScript + Babel)
 │   ├── index.js                # Entry point: nạp .env, @babel/register, khởi chạy src/main.js
-│   ├── Makefile                # Lệnh migration trực tiếp bằng node-pg-migrate
+│   ├── Makefile                # Lệnh khởi tạo CSDL & sao lưu (db-create, db-init, backup-db, backup-rustfs)
 │   ├── package.json            # Dependencies và npm scripts
 │   ├── .env.example            # Mẫu cấu hình biến môi trường backend
 │   ├── jest.config.js          # Cấu hình Jest unit/integration tests
-│   ├── migrations/             # 20 tệp SQL migration (0001 -> 0019)
-│   ├── scripts/                # Tiện ích CLI (create-db, force-migration, backfill-artist-avatars)
+│   ├── scripts/                # Tiện ích CLI (create-db, backup-postgres, restore-backup, backup-rustfs, restore-rustfs)
 │   ├── src/
-│   │   ├── main.js             # Bootstrap NestJS, CORS, cookie parser, multer
-│   │   ├── app.module.js       # Đăng ký ObserveModule và 8 feature modules
-│   │   ├── database/           # Kết nối PostgreSQL Pool & transaction helper
+│   │   ├── main.js             # Bootstrap NestJS, CORS, HttpOnly cookies, CSRF, rate limiting, multer
+│   │   ├── app.module.js       # Đăng ký ObserveModule, BackupController và các feature modules
+│   │   ├── database/           # Sequelize ORM (orm.js, models/), schema.sql & initialize.js
 │   │   ├── storage/            # Client RustFS (AWS SigV4)
 │   │   ├── auth/               # Đăng ký, đăng nhập, JWT, reset mật khẩu, mailer
 │   │   ├── users/              # Endpoint hồ sơ người dùng (/users/profile)
@@ -306,12 +305,16 @@ VITE_MINIO_PORT=9000
 make db-create
 # Hoặc: npm --prefix backend run db:create
 
-# Kiểm tra trạng thái migration (dry-run)
-make status
+# Kiểm tra trạng thái schema (không thay đổi dữ liệu)
+make db-check
 
-# Áp dụng toàn bộ 20 tệp SQL migration
-make up-all
-# Hoặc: npm --prefix backend run migrate:up-all
+# Khởi tạo schema chuẩn (backend/src/database/schema.sql) cho CSDL mới
+make db-init
+# Hoặc: npm --prefix backend run db:init
+
+# Sao lưu mã hóa PostgreSQL & RustFS (xem chi tiết tại BACKUP_AND_RECOVERY.md)
+make backup-db
+make backup-rustfs
 ```
 
 ### 5. Khởi chạy RustFS / S3 Object Storage (Khuyến nghị)
@@ -581,7 +584,7 @@ erDiagram
     playlists ||--o{ playlist_tracks : contains
 ```
 
-### Danh sách các bảng (từ `backend/migrations/0001` đến `0019`)
+### Danh sách các bảng (trong `backend/src/database/schema.sql`)
 
 - **Nhóm người dùng & xác thực:** `users`, `profiles`, `refresh_tokens`, `password_resets`, `subscriptions`.
 - **Nhóm nội dung âm nhạc:** `artists`, `albums`, `tracks`, `playlists`, `playlist_tracks`.

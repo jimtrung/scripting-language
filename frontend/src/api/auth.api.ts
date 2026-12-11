@@ -48,4 +48,79 @@ export const authApi = {
     http
       .post('/auth/reset-password', data)
       .then((res) => res.data as dto.ResetPasswordResponse),
+
+  // Two-Factor Authentication (TOTP 2FA)
+  getTwoFactorStatus: (): Promise<{
+    enabled: boolean;
+    enrolledAt: string | null;
+    remainingRecoveryCodes: number;
+  }> => http.get('/auth/2fa/status').then((res) => res.data),
+
+  beginTwoFactorSetup: (): Promise<{
+    secret: string;
+    otpauthUri: string;
+    qrCodeUrl: string;
+  }> => http.post('/auth/2fa/setup').then((res) => res.data),
+
+  verifyTwoFactorSetup: (code: string): Promise<{
+    enabled: boolean;
+    recoveryCodes: string[];
+  }> => http.post('/auth/2fa/verify-setup', { code }).then((res) => res.data),
+
+  verifyTwoFactorLogin: (data: {
+    mfaToken: string;
+    code?: string;
+    recoveryCode?: string;
+  }): Promise<dto.SignInResponse> =>
+    http.post('/auth/2fa/verify-login', data).then((res) => res.data),
+
+  regenerateRecoveryCodes: (data: {
+    password: string;
+    code: string;
+  }): Promise<{ recoveryCodes: string[] }> =>
+    http
+      .post('/auth/2fa/recovery-codes/regenerate', data)
+      .then((res) => res.data),
+
+  disableTwoFactor: (data: {
+    password: string;
+    code?: string;
+    recoveryCode?: string;
+  }): Promise<{ disabled: boolean }> =>
+    http.post('/auth/2fa/disable', data).then((res) => res.data),
+
+  // OAuth 2.0 / OIDC
+  getOAuthProviders: (): Promise<{
+    providers: Array<{ provider: string; enabled: boolean }>;
+  }> => http.get('/auth/oauth/providers').then((res) => res.data),
+
+  listOAuthAccounts: (): Promise<{
+    accounts: Array<{
+      id: string;
+      provider: string;
+      email: string | null;
+      displayName: string | null;
+      createdAt: string;
+    }>;
+  }> => http.get('/auth/oauth/accounts').then((res) => res.data),
+
+  startOAuth: (
+    provider: 'google' | 'github',
+  ): Promise<{ provider: string; authorizationUrl: string; state: string }> =>
+    http.get(`/auth/oauth/${provider}/start`).then((res) => res.data),
+
+  startOAuthLink: (
+    provider: 'google' | 'github',
+  ): Promise<{ provider: string; authorizationUrl: string; state: string }> =>
+    http.post(`/auth/oauth/${provider}/link`).then((res) => res.data),
+
+  unlinkOAuth: (provider: string): Promise<{ unlinked: boolean }> =>
+    http.delete(`/auth/oauth/${encodeURIComponent(provider)}/unlink`).then((res) => res.data),
+
+  // CAPTCHA public config
+  getCaptchaConfig: (): Promise<{
+    enabled: boolean;
+    provider: string;
+    siteKey: string;
+  }> => http.get('/auth/captcha/config').then((res) => res.data),
 };

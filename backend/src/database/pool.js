@@ -1,44 +1,40 @@
-import pg from 'pg';
+import { sequelize, withOrmTransaction } from './orm';
+import { models } from './models';
 
-const { Pool } = pg;
+export { sequelize, models };
 
-function buildConfig() {
-  if (process.env.DATABASE_URL) {
-    return { connectionString: process.env.DATABASE_URL };
-  }
+/**
+ * Execute a parameterized query through Sequelize ORM's managed PostgreSQL pool.
+ * Returns a `{ rows, rowCount }` object for compatibility with existing services.
+ */
+export async function query(text, params = [], options = {}) {
+  const [rows, metadata] = await sequelize.query(text, {
+    bind: Array.isArray(params) && params.length > 0 ? params : undefined,
+    raw: true,
+    transaction: options.transaction,
+  });
 
-  return {
-    host: process.env.DB_HOST || 'localhost',
-    port: Number.parseInt(process.env.DB_PORT || '5432', 10),
-    database: process.env.DB_NAME || 'scripting-language',
-    user: process.env.DB_USERNAME || 'postgres',
-    password: process.env.DB_PASSWORD || '',
-  };
+  const normalizedRows = Array.isArray(rows) ? rows : [];
+  const rowCount =
+    metadata && typeof metadata.rowCount === 'number'
+      ? metadata.rowCount
+      : normalizedRows.length;
+
+  return { rows: normalizedRows, rowCount };
 }
 
-export const pool = new Pool(buildConfig());
-
-pool.on('error', (err) => {
-  console.error('[DB] Unexpected idle client error:', err.message);
-});
-
-export function query(text, params) {
-  return pool.query(text, params);
-}
-
+/**
+ * Run a unit of work inside a Sequelize-managed ACID transaction.
+ * Passes a transaction-scoped client (`{ query, transaction }`) to `work`.
+ */
 export async function withTransaction(work) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+  return withOrmTransaction(async (transaction) => {
+    const txClient = {
+      transaction,
+      query: (text, params = []) => query(text, params, { transaction }),
+    };
+    return work(txClient);
+  });
 }
 
 export function isUuid(value) {

@@ -8,6 +8,7 @@ import {
   Patch,
   Delete,
   Param,
+  Query,
   Body,
   Req,
   HttpCode,
@@ -153,7 +154,7 @@ export class AdminController {
   @Get('moderation/queue')
   @Bind(Req())
   async getModerationQueue(req) {
-    await requireRole(req, ['admin']);
+    await requireRole(req, ['admin', 'moderator']);
     return this.adminService.getModerationQueue();
   }
 
@@ -161,14 +162,42 @@ export class AdminController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.OK)
   async handleModerationAction(body, req) {
-    const actor = await requireRole(req, ['admin']);
+    const actor = await requireRole(req, ['admin', 'moderator']);
     logSecurityEvent('admin_moderation_action', {
       actorId: actor.userId,
+      actorRole: actor.role,
       action: body?.action,
       targetId: body?.id,
       ip: getClientIp(req),
     });
     return this.adminService.handleModerationAction(body || {});
+  }
+
+  @Get('artist-applications')
+  @Bind(Query('status'), Req())
+  async getArtistApplications(status, req) {
+    await requireRole(req, ['admin', 'moderator']);
+    return this.adminService.getArtistApplications(status);
+  }
+
+  @Post('artist-applications/:id/review')
+  @Bind(Param('id'), Body(), Req())
+  @HttpCode(HttpStatus.OK)
+  async reviewArtistApplication(id, body, req) {
+    const actor = await requireRole(req, ['admin', 'moderator']);
+    const result = await this.adminService.reviewArtistApplication(
+      id,
+      actor.userId,
+      body || {},
+    );
+    logSecurityEvent('artist_application_reviewed', {
+      actorId: actor.userId,
+      actorRole: actor.role,
+      applicationId: id,
+      action: body?.action,
+      ip: getClientIp(req),
+    });
+    return result;
   }
 
   @Get('catalog')

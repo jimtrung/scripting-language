@@ -29,9 +29,11 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin': 'Dashboard Overview',
   '/admin/users': 'Users & Administrators',
   '/admin/artists': 'Artists Directory',
+  '/admin/artist-applications': 'Artist Applications',
   '/admin/music': 'Music Catalog',
   '/admin/moderation': 'Content Moderation',
   '/admin/premium': 'Premium & Payments',
+  '/admin/backups': 'Database Backups',
 };
 
 const AdminLayoutShell = () => {
@@ -45,30 +47,46 @@ const AdminLayoutShell = () => {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const navGroups: NavGroupDef[] = [
-    {
-      title: 'Overview',
-      items: [{ to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true }],
-    },
-    {
-      title: 'Directory',
-      items: [
-        { to: '/admin/users', label: t('common.manageUsers'), icon: 'Users' },
-        { to: '/admin/artists', label: t('common.manageArtists'), icon: 'Mic' },
-      ],
-    },
-    {
-      title: 'Catalog & Trust',
-      items: [
-        { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
-        { to: '/admin/moderation', label: 'Moderation', icon: 'AlertTriangle' },
-      ],
-    },
-    {
-      title: 'Monetization',
-      items: [{ to: '/admin/premium', label: 'Premium & Payments', icon: 'Headphones' }],
-    },
-  ];
+  const isModeratorOnly = profile?.role === 'moderator';
+
+  const navGroups: NavGroupDef[] = isModeratorOnly
+    ? [
+        {
+          title: 'Review & Moderation',
+          items: [
+            { to: '/admin/artist-applications', label: 'Artist Applications', icon: 'Mic' },
+            { to: '/admin/moderation', label: 'Moderation', icon: 'AlertTriangle' },
+          ],
+        },
+      ]
+    : [
+        {
+          title: 'Overview',
+          items: [{ to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true }],
+        },
+        {
+          title: 'Directory',
+          items: [
+            { to: '/admin/users', label: t('common.manageUsers'), icon: 'Users' },
+            { to: '/admin/artists', label: t('common.manageArtists'), icon: 'Mic' },
+            { to: '/admin/artist-applications', label: 'Artist Applications', icon: 'Check' },
+          ],
+        },
+        {
+          title: 'Catalog & Trust',
+          items: [
+            { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
+            { to: '/admin/moderation', label: 'Moderation', icon: 'AlertTriangle' },
+          ],
+        },
+        {
+          title: 'Monetization & Security',
+          items: [
+            { to: '/admin/premium', label: 'Premium & Payments', icon: 'Headphones' },
+            { to: '/admin/backups', label: 'Database Backups', icon: 'Lock' },
+          ],
+        },
+      ];
 
   // Close mobile drawer on route change
   useEffect(() => {
@@ -137,7 +155,7 @@ const AdminLayoutShell = () => {
             {!collapsed && (
               <>
                 <span className={styles.brandText}>resonance</span>
-                <span className={styles.brandTag}>admin</span>
+                <span className={styles.brandTag}>{isModeratorOnly ? 'mod' : 'admin'}</span>
               </>
             )}
           </Link>
@@ -181,7 +199,9 @@ const AdminLayoutShell = () => {
               </span>
               <div className={styles.adminProfileMeta}>
                 <span className={styles.adminProfileName}>{profile?.username || 'admin'}</span>
-                <span className={styles.adminProfileRole}>Administrator</span>
+                <span className={styles.adminProfileRole}>
+                  {isModeratorOnly ? 'Moderator' : 'Administrator'}
+                </span>
               </div>
             </div>
           )}

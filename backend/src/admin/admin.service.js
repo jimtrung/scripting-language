@@ -2,8 +2,15 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
-import { query, isUuid } from '../database/pool';
+import crypto from 'crypto';
+import { query, withTransaction, isUuid } from '../database/pool';
+import {
+  resolveArtistAvatar,
+  resolveStoredAvatar,
+  uploadArtistAvatar,
+} from '../artist/artist-image';
 
 const VALID_ROLES = ['listener', 'artist', 'admin', 'moderator'];
 
@@ -163,6 +170,174 @@ export class AdminService {
       action: actionData.action || 'approved',
       id: actionData.id,
     };
+  }
+
+  async getArtistApplications(statusFilter = 'all') {
+    const allowed = ['pending', 'approved', 'rejected'];
+    const normalized = String(statusFilter || 'all').toLowerCase();
+    const hasFilter = allowed.includes(normalized);
+
+    const result = await query(
+      `SELECT aa.id, aa.user_id, aa.stage_name, aa.bio, aa.genre,
+              aa.portfolio_url, aa.avatar_url, aa.status,
+              aa.reviewer_id, aa.review_notes, aa.reviewed_at,
+              aa.created_at, aa.updated_at,
+              u.username AS applicant_username,
+              u.email AS applicant_email,
+              u.role AS applicant_role,
+              p.name AS applicant_name,
+              p.avatar_url AS applicant_avatar_url,
+              r.username AS reviewer_username
+       FROM artist_applications aa
+       INNER JOIN users u ON u.id = aa.user_id
+       LEFT JOIN profiles p ON p.user_id = aa.user_id
+       LEFT JOIN users r ON r.id = aa.reviewer_id
+       ${hasFilter ? 'WHERE aa.status = $1' : ''}
+       ORDER BY
+         CASE WHEN aa.status = 'pending' THEN 0 ELSE 1 END ASC,
+         aa.created_at DESC`,
+      hasFilter ? [normalized] : [],
+    );
+
+    return result.rows.map((row) => ({
+      ...row,
+      avatar_url: row.avatar_url
+        ? resolveStoredAvatar(row.stage_name, row.avatar_url)
+        : row.applicant_avatar_url || null,
+    }));
+  }
+
+  async reviewArtistApplication(applicationId, reviewerId, { action, review_notes, reviewNotes } = {}) {
+    if (!isUuid(applicationId)) {
+      throw new NotFoundException('Artist application not found');
+    }
+
+    const rawAction = String(action || '').toLowerCase().trim();
+    const nextStatus =
+      rawAction === 'approve' || rawAction === 'approved'
+        ? 'approved'
+        : rawAction === 'reject' || rawAction === 'rejected'
+          ? 'rejected'
+          : null;
+
+    if (!nextStatus) {
+      throw new BadRequestException('Action must be "approve" or "reject"');
+    }
+
+    const notes = String(review_notes ?? reviewNotes ?? '').trim().slice(0, 1000) || null;
+
+    return withTransaction(async (client) => {
+      const appRes = await client.query(
+        `SELECT aa.*, u.role AS current_role, u.username AS applicant_username,
+                p.avatar_url AS profile_avatar_url
+         FROM artist_applications aa
+         INNER JOIN users u ON u.id = aa.user_id
+         LEFT JOIN profiles p ON p.user_id = aa.user_id
+         WHERE aa.id = $1
+         FOR UPDATE OF aa`,
+        [applicationId],
+      );
+
+      const application = appRes.rows[0];
+      if (!application) {
+        throw new NotFoundException('Artist application not found');
+      }
+
+      if (application.status !== 'pending') {
+        throw new ConflictException(
+          `Application has already been ${application.status}`,
+        );
+      }
+
+      const updatedAppRes = await client.query(
+        `UPDATE artist_applications
+         SET status = $2,
+             reviewer_id = $3,
+             review_notes = $4,
+             reviewed_at = now(),
+             updated_at = now()
+         WHERE id = $1
+         RETURNING *`,
+        [applicationId, nextStatus, isUuid(reviewerId) ? reviewerId : null, notes],
+      );
+
+      let artistRecord = null;
+
+      if (nextStatus === 'approved') {
+        // Promote listener to artist (preserve admin/moderator privileges if higher)
+        await client.query(
+          `UPDATE users
+           SET role = CASE WHEN role = 'listener' THEN 'artist'::role_type ELSE role END,
+               updated_at = now()
+           WHERE id = $1`,
+          [application.user_id],
+        );
+
+        const existingArtistRes = await client.query(
+          'SELECT id, name, avatar_url, bio, genre, is_verified, user_id FROM artists WHERE user_id = $1 LIMIT 1',
+          [application.user_id],
+        );
+
+        if (existingArtistRes.rows[0]) {
+          const existing = existingArtistRes.rows[0];
+          const updatedArtist = await client.query(
+            `UPDATE artists
+             SET name = $2,
+                 bio = COALESCE($3, bio),
+                 genre = COALESCE($4, genre),
+                 avatar_url = COALESCE($5, avatar_url),
+                 is_verified = TRUE,
+                 updated_at = now()
+             WHERE id = $1
+             RETURNING id, name, avatar_url, bio, genre, is_verified, user_id, created_at, updated_at`,
+            [
+              existing.id,
+              application.stage_name,
+              application.bio || null,
+              application.genre || null,
+              application.avatar_url || application.profile_avatar_url || null,
+            ],
+          );
+          artistRecord = updatedArtist.rows[0];
+        } else {
+          const artistId = crypto.randomUUID();
+          let avatarUrl = application.avatar_url || application.profile_avatar_url || null;
+          if (!avatarUrl) {
+            const sourceAvatar = await resolveArtistAvatar(application.stage_name);
+            avatarUrl = sourceAvatar;
+            try {
+              avatarUrl = await uploadArtistAvatar(artistId, sourceAvatar);
+            } catch (err) {
+              console.warn('[admin] Artist avatar upload fallback:', err.message);
+            }
+          }
+
+          const insertedArtist = await client.query(
+            `INSERT INTO artists (id, user_id, name, avatar_url, bio, genre, is_verified)
+             VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+             RETURNING id, name, avatar_url, bio, genre, is_verified, user_id, created_at, updated_at`,
+            [
+              artistId,
+              application.user_id,
+              application.stage_name,
+              avatarUrl,
+              application.bio || null,
+              application.genre || null,
+            ],
+          );
+          artistRecord = insertedArtist.rows[0];
+        }
+      }
+
+      return {
+        application: updatedAppRes.rows[0],
+        artist: artistRecord,
+        message:
+          nextStatus === 'approved'
+            ? `Approved "${application.stage_name}" as an artist.`
+            : `Rejected artist application for "${application.stage_name}".`,
+      };
+    });
   }
 
   async getCatalog() {

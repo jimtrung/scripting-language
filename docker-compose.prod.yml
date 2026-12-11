@@ -49,11 +49,24 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
       TRUST_PROXY: "1"
+      JWT_ISSUER: ${JWT_ISSUER:-resonance-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-resonance-web}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
       APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL in .env.production}
       FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL in .env.production}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
@@ -113,6 +126,88 @@ services:
       BANK_WEBHOOK_SECRET: ${BANK_WEBHOOK_SECRET:-}
       DISABLE_RATE_LIMIT: ${DISABLE_RATE_LIMIT:-false}
       SKIP_EMAIL_VERIFICATION: ${SKIP_EMAIL_VERIFICATION:-false}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:-}
+      TOTP_ISSUER: ${TOTP_ISSUER:-Resonance}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URL: ${GITHUB_REDIRECT_URL:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      CAPTCHA_PROVIDER: ${CAPTCHA_PROVIDER:-none}
+      CAPTCHA_SITE_KEY: ${CAPTCHA_SITE_KEY:-}
+      CAPTCHA_SECRET_KEY: ${CAPTCHA_SECRET_KEY:-}
+      CAPTCHA_EXPECTED_HOSTNAME: ${CAPTCHA_EXPECTED_HOSTNAME:-}
+      CAPTCHA_MIN_SCORE: ${CAPTCHA_MIN_SCORE:-0.5}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_DIR: ${BACKUP_DIR:-/var/backups/resonance}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 2 * * *}
+      BACKUP_RETENTION_DAILY: ${BACKUP_RETENTION_DAILY:-7}
+      BACKUP_RETENTION_WEEKLY: ${BACKUP_RETENTION_WEEKLY:-4}
+      BACKUP_RETENTION_MONTHLY: ${BACKUP_RETENTION_MONTHLY:-6}
+      BACKUP_REPOSITORY: ${BACKUP_REPOSITORY:-postgres-backups}
+      BACKUP_ACCESS_KEY: ${BACKUP_ACCESS_KEY:-}
+      BACKUP_SECRET_KEY: ${BACKUP_SECRET_KEY:-}
+      BACKUP_ENDPOINT: ${BACKUP_ENDPOINT:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_MAX_COUNT: ${BACKUP_MAX_COUNT:-20}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    volumes:
+      - backup_data:/var/backups/resonance
+
+  backup:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${DB_USERNAME:-postgres}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-music_streaming}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-music_streaming}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD}
+      RUSTFS_ENDPOINT: ${RUSTFS_ENDPOINT:-http://rustfs:9000}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      RUSTFS_BUCKET: ${RUSTFS_BUCKET:-musicstream}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      BACKUP_DIR: /var/backups/resonance
+      RUSTFS_BACKUP_DIR: /var/backups/resonance/rustfs
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      BACKUP_RETENTION_DAILY: ${BACKUP_RETENTION_DAILY:-7}
+      BACKUP_RETENTION_WEEKLY: ${BACKUP_RETENTION_WEEKLY:-4}
+      BACKUP_RETENTION_MONTHLY: ${BACKUP_RETENTION_MONTHLY:-6}
+      BACKUP_REPOSITORY: ${BACKUP_REPOSITORY:-postgres-backups}
+      BACKUP_ACCESS_KEY: ${BACKUP_ACCESS_KEY:-}
+      BACKUP_SECRET_KEY: ${BACKUP_SECRET_KEY:-}
+      BACKUP_ENDPOINT: ${BACKUP_ENDPOINT:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
+    volumes:
+      - backup_data:/var/backups/resonance
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          if [ "$${BACKUP_ENABLED:-true}" = "true" ]; then
+            node scripts/backup-postgres.js || true
+            node scripts/backup-rustfs.js || true
+          fi
+          sleep "$${BACKUP_INTERVAL_SECONDS:-86400}"
+        done
 
   web:
     build:
@@ -136,3 +231,4 @@ volumes:
   postgres_data:
   redis_data:
   rustfs_data:
+  backup_data:

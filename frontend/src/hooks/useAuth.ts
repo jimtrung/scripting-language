@@ -3,15 +3,9 @@ import { authApi } from '../api/auth.api';
 import { Profile } from '../types/profile.types';
 import { getCoverUrl } from '../utils/urlUtil';
 import { normalizeProfile } from '../utils/profile';
-import {
-  getCookie,
-  setCookie,
-  deleteCookie,
-  isTokenExpired,
-} from '../utils/cookie';
 
-// Shared in-memory session cache so navigating to /profile/me renders instantly
-// instead of waiting for redundant /auth/profile + /auth/me round-trips.
+// Shared in-memory session cache so navigating to /profile/me renders instantly.
+// Authentication tokens live exclusively in backend-managed HttpOnly cookies.
 let cachedUser: any = null;
 let cachedProfile: Profile | null = null;
 
@@ -21,28 +15,26 @@ export const useAuth = () => {
   const [profile, setProfile] = useState<Profile | null>(cachedProfile);
 
   const signup = async (username: string, email: string, password: string) => {
-    const res = await authApi.signup({ username, email, password });
-    if (res?.accessToken) {
-      setCookie('access_token', res.accessToken, 2);
-      localStorage.setItem('access_token', res.accessToken);
-    }
-    if (res?.refreshToken) {
-      setCookie('refresh_token', res.refreshToken, 168);
-      localStorage.setItem('refresh_token', res.refreshToken);
-    }
-    return res;
+    return authApi.signup({ username, email, password });
   };
 
   const signin = async (username: string, password: string) => {
-    const res = await authApi.signin({ username, password });
-    if (res?.accessToken) {
-      setCookie('access_token', res.accessToken, 2);
-      localStorage.setItem('access_token', res.accessToken);
+    const res: any = await authApi.signin({ username, password });
+    if (res?.requiresTwoFactor && res?.mfaToken) {
+      return {
+        requiresTwoFactor: true,
+        mfaToken: res.mfaToken,
+      } as any;
     }
-    if (res?.refreshToken) {
-      setCookie('refresh_token', res.refreshToken, 168);
-      localStorage.setItem('refresh_token', res.refreshToken);
-    }
+    const [profileData] = await Promise.all([getProfile(), getMe()]);
+    return profileData;
+  };
+
+  const verifyTwoFactorLogin = async (
+    mfaToken: string,
+    payload: { code?: string; recoveryCode?: string },
+  ) => {
+    await authApi.verifyTwoFactorLogin({ mfaToken, ...payload });
     const [profileData] = await Promise.all([getProfile(), getMe()]);
     return profileData;
   };
@@ -51,10 +43,6 @@ export const useAuth = () => {
     try {
       await authApi.logout();
     } finally {
-      deleteCookie('access_token');
-      deleteCookie('refresh_token');
-      localStorage.removeItem('access_token');
-      localStorage.removeItem('refresh_token');
       cachedUser = null;
       cachedProfile = null;
       setUser(null);
@@ -104,21 +92,8 @@ export const useAuth = () => {
   };
 
   const refresh = async () => {
-    const refreshToken =
-      getCookie('refresh_token') ||
-      localStorage.getItem('refresh_token') ||
-      undefined;
-    const res = await authApi.refresh({ refreshToken });
-    if (res?.accessToken) {
-      setCookie('access_token', res.accessToken, 2);
-      localStorage.setItem('access_token', res.accessToken);
-      if (res?.refreshToken) {
-        setCookie('refresh_token', res.refreshToken, 168);
-        localStorage.setItem('refresh_token', res.refreshToken);
-      }
-      return res.accessToken;
-    }
-    return null;
+    await authApi.refresh();
+    return true;
   };
 
   const forgotPassword = async (email: string) => {
@@ -131,42 +106,18 @@ export const useAuth = () => {
 
   useEffect(() => {
     const initAuth = async () => {
+      if (cachedProfile && cachedUser) {
+        setLoading(false);
+        return;
+      }
       try {
-        let token =
-          getCookie('access_token') || localStorage.getItem('access_token');
-
-        // If access token is missing or expired, search for refresh token
-        if (!token || isTokenExpired(token)) {
-          const refreshToken =
-            getCookie('refresh_token') ||
-            localStorage.getItem('refresh_token');
-
-          if (refreshToken && !isTokenExpired(refreshToken)) {
-            const res = await authApi.refresh({ refreshToken });
-            if (res?.accessToken) {
-              setCookie('access_token', res.accessToken, 2);
-              localStorage.setItem('access_token', res.accessToken);
-              if (res?.refreshToken) {
-                setCookie('refresh_token', res.refreshToken, 168);
-                localStorage.setItem('refresh_token', res.refreshToken);
-              }
-              token = res.accessToken;
-            }
-          } else {
-            // Neither access token nor refresh token is valid
-            deleteCookie('access_token');
-            deleteCookie('refresh_token');
-            localStorage.removeItem('access_token');
-            localStorage.removeItem('refresh_token');
-            token = null;
-          }
-        }
-
-        if (token) {
-          await Promise.all([getProfile(), getMe()]);
-        }
-      } catch (error) {
-        console.error('Auth initialization failed:', error);
+        await Promise.all([getProfile(), getMe()]);
+      } catch {
+        // Unauthenticated or expired session — HttpOnly cookie refresh already attempted by interceptor
+        cachedUser = null;
+        cachedProfile = null;
+        setUser(null);
+        setProfile(null);
       } finally {
         setLoading(false);
       }
@@ -182,6 +133,7 @@ export const useAuth = () => {
     isAuthenticated: profile,
     signup,
     signin,
+    verifyTwoFactorLogin,
     logout,
     getProfile,
     updateProfile,

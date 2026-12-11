@@ -1,9 +1,12 @@
 import { NestFactory } from '@nestjs/core';
+import crypto from 'crypto';
+import express from 'express';
 import multer from 'multer';
 import { AppModule, ObserveInstrument } from './app.module';
 import { getJwtSecret } from './auth/jwt-auth.guard';
 import { AllExceptionsFilter } from './security/all-exceptions.filter';
 import { createRateLimiter } from './security/rate-limit';
+import { createCsrfMiddleware } from './security/csrf.middleware';
 import { MAX_AUDIO_BYTES } from './security/file-validation';
 import { ensurePublicReadBucket } from './storage/rustfs';
 
@@ -54,6 +57,28 @@ async function bootstrap() {
   // Centralized exception handling (prevents stack trace / internal error leaks)
   app.useGlobalFilters(new AllExceptionsFilter());
 
+  // Request ID correlation & request body size / timeout hardening
+  app.use((req, res, next) => {
+    const incomingId = req.headers['x-request-id'];
+    const requestId =
+      typeof incomingId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(incomingId)
+        ? incomingId
+        : crypto.randomUUID();
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+
+    const isUploadOrBackup =
+      (req.headers['content-type'] || '').includes('multipart/form-data') ||
+      (req.url || '').startsWith('/api/admin/backups');
+    const timeoutMs = isUploadOrBackup ? 120_000 : 30_000;
+    if (typeof req.setTimeout === 'function') req.setTimeout(timeoutMs);
+    if (typeof res.setTimeout === 'function') res.setTimeout(timeoutMs);
+    next();
+  });
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+
   // HTTP security headers
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -92,7 +117,7 @@ async function bootstrap() {
     },
     credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: 'Content-Type,Accept,Authorization',
+    allowedHeaders: 'Content-Type,Accept,Authorization,X-CSRF-Token,X-Request-Id',
   });
 
   // Parse cookies safely from incoming request headers
@@ -119,24 +144,62 @@ async function bootstrap() {
     next();
   });
 
-  // Rate limiting on sensitive authentication endpoints
+  // Double-Submit Cookie CSRF protection for cookie-authenticated mutations
+  app.use(createCsrfMiddleware());
+
+  // Configurable distributed (Redis-backed) IP rate limiting
+  const envInt = (name, fallback) => {
+    const parsed = Number.parseInt(process.env[name] || '', 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  };
+
   const authSignInLimiter = createRateLimiter({
     name: 'auth-signin',
-    windowMs: 15 * 60 * 1000,
-    max: 30,
+    windowMs: envInt('RATE_LIMIT_LOGIN_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_LOGIN_MAX', 20),
     message: 'Too many authentication attempts. Please try again later.',
   });
   const authRecoveryLimiter = createRateLimiter({
     name: 'auth-recovery',
-    windowMs: 15 * 60 * 1000,
-    max: 10,
-    message: 'Too many password reset requests. Please try again later.',
+    windowMs: envInt('RATE_LIMIT_RECOVERY_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_RECOVERY_MAX', 10),
+    message: 'Too many verification or password reset requests. Please try again later.',
   });
   const authSignUpLimiter = createRateLimiter({
     name: 'auth-signup',
-    windowMs: 15 * 60 * 1000,
-    max: 15,
+    windowMs: envInt('RATE_LIMIT_SIGNUP_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_SIGNUP_MAX', 15),
     message: 'Too many registration attempts. Please try again later.',
+  });
+  const auth2faLimiter = createRateLimiter({
+    name: 'auth-2fa',
+    windowMs: envInt('RATE_LIMIT_2FA_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_2FA_MAX', 10),
+    message: 'Too many two-factor authentication attempts. Please try again later.',
+  });
+  const authOAuthLimiter = createRateLimiter({
+    name: 'auth-oauth',
+    windowMs: envInt('RATE_LIMIT_OAUTH_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_OAUTH_MAX', 20),
+    message: 'Too many OAuth requests. Please try again later.',
+  });
+  const searchLimiter = createRateLimiter({
+    name: 'api-search',
+    windowMs: envInt('RATE_LIMIT_SEARCH_WINDOW_MS', 60 * 1000),
+    max: envInt('RATE_LIMIT_SEARCH_MAX', 60),
+    message: 'Too many search requests. Please slow down.',
+  });
+  const uploadLimiter = createRateLimiter({
+    name: 'api-upload',
+    windowMs: envInt('RATE_LIMIT_UPLOAD_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_UPLOAD_MAX', 20),
+    message: 'Too many upload requests. Please try again later.',
+  });
+  const generalApiLimiter = createRateLimiter({
+    name: 'api-general',
+    windowMs: envInt('RATE_LIMIT_GENERAL_WINDOW_MS', 60 * 1000),
+    max: envInt('RATE_LIMIT_GENERAL_MAX', 200),
+    message: 'Rate limit exceeded. Please slow down.',
   });
 
   app.use('/auth/signin', authSignInLimiter);
@@ -147,7 +210,15 @@ async function bootstrap() {
   app.use('/auth/reset-password', authRecoveryLimiter);
   app.use('/auth/verify-email', authRecoveryLimiter);
   app.use('/auth/resend-verification-email', authRecoveryLimiter);
+  app.use('/auth/2fa', auth2faLimiter);
+  app.use('/auth/oauth', authOAuthLimiter);
+  app.use('/auth/google', authOAuthLimiter);
   app.use('/auth/refresh', authSignInLimiter);
+  app.use('/search', searchLimiter);
+  app.use('/track', (req, res, next) =>
+    req.method === 'POST' ? uploadLimiter(req, res, next) : next(),
+  );
+  app.use(generalApiLimiter);
 
   // Handle multipart/form-data with strict size & file-count limits
   const upload = multer({

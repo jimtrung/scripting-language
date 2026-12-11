@@ -14,17 +14,14 @@
     "test:cov": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
     "db:create": "node scripts/create-db.js",
+    "db:init": "node src/database/initialize.js",
+    "db:check": "node src/database/initialize.js --check",
+    "backup:postgres": "node scripts/backup-postgres.js",
+    "restore:postgres": "node scripts/restore-backup.js",
+    "backup:rustfs": "node scripts/backup-rustfs.js",
+    "restore:rustfs": "node scripts/restore-rustfs.js",
     "artists:avatars": "node scripts/backfill-artist-avatars.js",
-    "images:migrate": "node scripts/migrate-images.js",
-    "migrate:up": "node-pg-migrate --envPath .env up 1",
-    "migrate:down": "node-pg-migrate --envPath .env down 1",
-    "migrate:redo": "node-pg-migrate --envPath .env redo",
-    "migrate:create": "node-pg-migrate --envPath .env create",
-    "migrate:status": "node-pg-migrate --envPath .env --dry-run up",
-    "migrate:up-all": "node-pg-migrate --envPath .env up",
-    "migrate:down-all": "node-pg-migrate --envPath .env down 0",
-    "migrate:new": "node-pg-migrate --envPath .env create -j sql --migration-filename-format index",
-    "migrate:force": "node scripts/force-migration.js"
+    "images:migrate": "node scripts/migrate-images.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -39,6 +36,7 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.2.0",
+    "sequelize": "^6.37.8",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
@@ -51,7 +49,6 @@
     "@nestjs/mau": "^0.2.6",
     "@nestjs/testing": "^12.0.1",
     "jest": "30.4.2",
-    "node-pg-migrate": "^9.0.0",
     "nodemon": "3.1.14",
     "prettier": "3.9.6",
     "supertest": "7.2.2"

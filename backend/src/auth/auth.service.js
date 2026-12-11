@@ -1,4 +1,4 @@
-import { Injectable, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, Dependencies, HttpException, HttpStatus } from '@nestjs/common';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
@@ -10,12 +10,19 @@ import {
   verifyEmailOtp,
   getResendCooldown,
 } from './otp-store';
-import { getJwtSecret, JWT_ALGORITHM } from './jwt-auth.guard';
+import {
+  getJwtSecret,
+  getJwtIssuer,
+  getJwtAudience,
+  JWT_ALGORITHM,
+} from './jwt-auth.guard';
 import { escapeHtml } from '../security/file-validation';
 import { logSecurityEvent } from '../security/security-logger';
 import { resolveStoredAvatar } from '../artist/artist-image';
+import { TwoFactorService } from './two-factor.service';
+import { SessionService } from './session.service';
 
-const SALT_ROUNDS = 10;
+const SALT_ROUNDS = Math.max(Number.parseInt(process.env.BCRYPT_ROUNDS || '12', 10) || 12, 10);
 const ACCESS_TOKEN_EXPIRES_IN = '2h';
 const REFRESH_TOKEN_EXPIRES_IN = '168h';
 const ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
@@ -23,8 +30,23 @@ const REFRESH_TOKEN_TTL_MS = 168 * 60 * 60 * 1000; // 168 hours = 7 days
 const DEMO_AVATAR_URL =
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80';
 
-function hashResetToken(rawToken) {
+function hashTokenSha256(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+}
+
+function validateStrongPassword(password) {
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new HttpException(
+      'Password must be between 8 and 128 characters',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    throw new HttpException(
+      'Password must include at least one letter and one number',
+      HttpStatus.BAD_REQUEST,
+    );
+  }
 }
 
 // Demo accounts that used to be seeded in memory. They are inserted into the
@@ -43,6 +65,7 @@ const DEMO_USERS = [
   { username: 'nettie', plainPassword: '?award', isPremium: false, role: 'listener' },
   { username: 'zain', plainPassword: 'changeonfirstlogin', isPremium: false, role: 'listener' },
   { username: 'admin', plainPassword: 'adminpassword', isPremium: true, role: 'admin' },
+  { username: 'moderator', plainPassword: 'modpassword', isPremium: true, role: 'moderator' },
   { username: 'artist_jane', plainPassword: 'password123', isPremium: true, role: 'artist' },
 ];
 
@@ -52,9 +75,12 @@ const USER_FIELDS = `
 `;
 
 @Injectable()
+@Dependencies(TwoFactorService, SessionService)
 export class AuthService {
-  constructor() {
+  constructor(twoFactorService, sessionService) {
     this._seedPromise = null;
+    this.twoFactorService = twoFactorService || new TwoFactorService();
+    this.sessionService = sessionService || new SessionService();
   }
 
   async onModuleInit() {
@@ -83,12 +109,7 @@ export class AuthService {
       );
     }
 
-    if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
-      throw new HttpException(
-        'Password must be between 6 and 128 characters',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
+    validateStrongPassword(password);
 
     const existing = await query(
       'SELECT username, email FROM users WHERE username = $1 OR email = $2',
@@ -199,8 +220,9 @@ export class AuthService {
 
   /**
    * Authenticate an existing user by username + password.
+   * If TOTP 2FA is enabled, returns a short-lived MFA challenge token instead of session tokens.
    */
-  async signin(username, password) {
+  async signin(username, password, meta = {}) {
     if (!username || typeof username !== 'string' || !username.trim()) {
       throw new HttpException('Username is required', HttpStatus.BAD_REQUEST);
     }
@@ -256,32 +278,104 @@ export class AuthService {
       );
     }
 
-    const access_token = this._generateToken(foundUser);
-    const refresh_token = await this._generateRefreshToken(foundUser);
+    const twoFactorEnabled = await this.twoFactorService.isEnabled(foundUser.id);
+    if (twoFactorEnabled) {
+      const mfaToken = jwt.sign(
+        { sub: foundUser.id, type: 'mfa_challenge' },
+        getJwtSecret(),
+        { algorithm: JWT_ALGORITHM, expiresIn: '5m' },
+      );
+      logSecurityEvent('auth_2fa_challenge_issued', {
+        userId: foundUser.id,
+        username: foundUser.username,
+      });
+      return {
+        requires_two_factor: true,
+        mfa_token: mfaToken,
+        message: 'Two-factor authentication code is required.',
+      };
+    }
+
+    return this.issueSessionForUser(foundUser, meta);
+  }
+
+  /**
+   * Complete a 2FA login challenge using either a 6-digit TOTP code or a single-use recovery code.
+   */
+  async completeTwoFactorLogin(mfaToken, { code, recoveryCode } = {}, meta = {}) {
+    if (!mfaToken || typeof mfaToken !== 'string') {
+      throw new HttpException('MFA challenge token is required', HttpStatus.BAD_REQUEST);
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(mfaToken, getJwtSecret(), {
+        algorithms: [JWT_ALGORITHM],
+      });
+    } catch {
+      throw new HttpException('Invalid or expired 2FA challenge token', HttpStatus.UNAUTHORIZED);
+    }
+
+    if (!payload || payload.type !== 'mfa_challenge' || !payload.sub) {
+      throw new HttpException('Invalid 2FA challenge token', HttpStatus.UNAUTHORIZED);
+    }
+
+    const user = await this._findUserById(payload.sub);
+    await this.twoFactorService.verifySecondFactor(user.id, { code, recoveryCode });
+
+    logSecurityEvent('auth_2fa_login_completed', {
+      userId: user.id,
+      username: user.username,
+    });
+
+    return this.issueSessionForUser(user, meta);
+  }
+
+  /**
+   * Issue access & refresh tokens and track the refresh-token session family.
+   */
+  async issueSessionForUser(user, meta = {}) {
+    const access_token = this._generateToken(user);
+    const refresh_token = await this._generateRefreshToken(user);
+
+    try {
+      await this.sessionService.createSession({
+        userId: user.id,
+        refreshToken: refresh_token,
+        ipAddress: meta.ip || null,
+        userAgent: meta.userAgent || null,
+      });
+    } catch (err) {
+      // Do not break login if session tracking table is not yet migrated in legacy test mocks
+      if (err && err.code !== '42P01') {
+        console.warn('[AuthService] Session tracking skipped:', err.message);
+      }
+    }
 
     logSecurityEvent('auth_signin_success', {
-      userId: foundUser.id,
-      username: foundUser.username,
-      role: foundUser.role,
+      userId: user.id,
+      username: user.username,
+      role: user.role,
     });
 
     return {
       access_token,
       refresh_token,
       user: {
-        id: foundUser.id,
-        username: foundUser.username,
-        email: foundUser.email,
-        role: foundUser.role,
-        is_premium: foundUser.is_premium,
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        role: user.role,
+        is_premium: user.is_premium,
       },
     };
   }
 
   /**
    * Issue a fresh access_token and rotate the refresh_token given a valid signed refresh JWT.
+   * Detects refresh-token reuse and revokes the entire session family if compromised.
    */
-  async refresh(refreshToken) {
+  async refresh(refreshToken, meta = {}) {
     if (!refreshToken || typeof refreshToken !== 'string') {
       throw new HttpException('Refresh token is required', HttpStatus.UNAUTHORIZED);
     }
@@ -303,15 +397,26 @@ export class AuthService {
 
     const userId = payload.sub;
     const jti = payload.jti;
+    const hashedRefresh = hashTokenSha256(refreshToken);
 
     const tokenQuery = jti
       ? 'SELECT * FROM refresh_tokens WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()'
-      : 'SELECT * FROM refresh_tokens WHERE token = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()';
-    const params = jti ? [jti, userId] : [refreshToken, userId];
+      : 'SELECT * FROM refresh_tokens WHERE (token = $1 OR token = $2) AND user_id = $3 AND revoked_at IS NULL AND expired_at > now()';
+    const params = jti ? [jti, userId] : [hashedRefresh, refreshToken, userId];
 
     const tokenRes = await query(tokenQuery, params);
     const existingRow = tokenRes.rows[0];
     if (!existingRow) {
+      // Check if this revoked token belongs to a tracked session family -> revoke entire family
+      try {
+        await this.sessionService.rotateSession({
+          oldRefreshToken: refreshToken,
+          newRefreshToken: 'revoked',
+          userId,
+          ipAddress: meta.ip || null,
+          userAgent: meta.userAgent || null,
+        });
+      } catch (_) {}
       logSecurityEvent(
         'auth_refresh_failed',
         { userId, reason: 'revoked_or_unknown' },
@@ -329,6 +434,14 @@ export class AuthService {
     ]);
     const nextRefreshToken = await this._generateRefreshToken(user);
 
+    await this.sessionService.rotateSession({
+      oldRefreshToken: refreshToken,
+      newRefreshToken: nextRefreshToken,
+      userId,
+      ipAddress: meta.ip || null,
+      userAgent: meta.userAgent || null,
+    });
+
     return {
       access_token,
       refresh_token: nextRefreshToken,
@@ -343,7 +456,7 @@ export class AuthService {
   }
 
   /**
-   * Revoke refresh tokens on logout.
+   * Revoke refresh tokens and active sessions on logout.
    */
   async logout(refreshToken, userId) {
     if (refreshToken) {
@@ -356,17 +469,19 @@ export class AuthService {
           );
         } else {
           await query(
-            'UPDATE refresh_tokens SET revoked_at = now() WHERE token = $1',
-            [refreshToken],
+            'UPDATE refresh_tokens SET revoked_at = now() WHERE token = $1 OR token = $2',
+            [hashTokenSha256(refreshToken), refreshToken],
           );
         }
       } catch (_) {}
+      await this.sessionService.revokeByRefreshToken(refreshToken);
     }
     if (userId && isUuid(userId)) {
       await query(
         'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
         [userId],
       );
+      await this.sessionService.revokeAllUserSessions(userId, 'logout');
     }
     return { message: 'Logged out successfully' };
   }
@@ -566,7 +681,7 @@ export class AuthService {
     }
 
     const resetToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = hashResetToken(resetToken);
+    const tokenHash = hashTokenSha256(resetToken);
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
 
     // Invalidate previous pending tokens for this user
@@ -633,14 +748,9 @@ export class AuthService {
     if (!token || typeof token !== 'string' || !token.trim()) {
       throw new HttpException('Reset token is required', HttpStatus.BAD_REQUEST);
     }
-    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
-      throw new HttpException(
-        'Password must be between 6 and 128 characters long',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
+    validateStrongPassword(newPassword);
 
-    const tokenHash = hashResetToken(token.trim());
+    const tokenHash = hashTokenSha256(token.trim());
     const result = await query(
       `SELECT * FROM password_resets
        WHERE token = $1 AND used_at IS NULL AND expires_at > now()
@@ -675,6 +785,11 @@ export class AuthService {
       );
     });
 
+    await this.sessionService.revokeAllUserSessions(
+      resetRecord.user_id,
+      'password_changed',
+    );
+
     return {
       message: 'Password has been reset successfully. Please sign in with your new password.',
     };
@@ -704,9 +819,16 @@ export class AuthService {
               u.created_at AS user_created_at, u.updated_at AS user_updated_at,
               p.name, p.avatar_url,
               p.created_at AS profile_created_at,
-              p.updated_at AS profile_updated_at
+              p.updated_at AS profile_updated_at,
+              a.id AS artist_id,
+              a.bio AS artist_bio,
+              a.genre AS artist_genre,
+              (SELECT count(*)::int FROM user_follow_artists f WHERE f.artist_id = a.id) AS followers,
+              (SELECT count(*)::int FROM user_follow_artists f2 WHERE f2.user_id = u.id) AS following,
+              (SELECT count(*)::int FROM playlists pl WHERE pl.owner_id = u.id) AS playlists
        FROM users u
        LEFT JOIN profiles p ON p.user_id = u.id
+       LEFT JOIN artists a ON a.user_id = u.id
        WHERE u.id = $1`,
       [userId],
     );
@@ -719,16 +841,19 @@ export class AuthService {
     return {
       id: user.id,
       user_id: user.id,
+      artist_id: user.artist_id || null,
       username: user.username,
       name: user.name || user.username,
       email: user.email,
       avatar_url: user.avatar_url,
+      bio: user.artist_bio || undefined,
+      genre: user.artist_genre || undefined,
       is_verified: user.is_verified,
       is_premium: user.is_premium,
       role: user.role,
-      followers: 0,
-      following: 0,
-      playlists: 0,
+      followers: Number(user.followers || 0),
+      following: Number(user.following || 0),
+      playlists: Number(user.playlists || 0),
       created_at: user.profile_created_at || user.user_created_at,
       updated_at: user.profile_updated_at || user.user_updated_at,
     };
@@ -920,12 +1045,7 @@ export class AuthService {
         });
       } catch (err) {
         if (err.code === '23505' && err.constraint === 'users_email_key') {
-          if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
-      throw new HttpException(
-        'Password must be between 6 and 128 characters',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
+          validateStrongPassword(password);
 
     const existing = await query(
             'SELECT * FROM users WHERE email = $1',
@@ -1023,9 +1143,20 @@ export class AuthService {
 
   _generateToken(user) {
     return jwt.sign(
-      { sub: user.id, role: user.role, username: user.username, email: user.email },
+      {
+        sub: user.id,
+        role: user.role,
+        username: user.username,
+        email: user.email,
+        type: 'access',
+      },
       getJwtSecret(),
-      { algorithm: JWT_ALGORITHM, expiresIn: ACCESS_TOKEN_EXPIRES_IN },
+      {
+        algorithm: JWT_ALGORITHM,
+        expiresIn: ACCESS_TOKEN_EXPIRES_IN,
+        issuer: getJwtIssuer(),
+        audience: getJwtAudience(),
+      },
     );
   }
 
@@ -1034,13 +1165,19 @@ export class AuthService {
     const token = jwt.sign(
       { sub: user.id, jti: id, type: 'refresh' },
       getJwtSecret(),
-      { algorithm: JWT_ALGORITHM, expiresIn: REFRESH_TOKEN_EXPIRES_IN },
+      {
+        algorithm: JWT_ALGORITHM,
+        expiresIn: REFRESH_TOKEN_EXPIRES_IN,
+        issuer: getJwtIssuer(),
+        audience: getJwtAudience(),
+      },
     );
 
+    const tokenHash = hashTokenSha256(token);
     await query(
       `INSERT INTO refresh_tokens (id, user_id, token, expired_at)
        VALUES ($1, $2, $3, $4)`,
-      [id, user.id, token, new Date(Date.now() + REFRESH_TOKEN_TTL_MS)],
+      [id, user.id, tokenHash, new Date(Date.now() + REFRESH_TOKEN_TTL_MS)],
     );
 
     return token;

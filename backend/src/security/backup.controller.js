@@ -1,0 +1,44 @@
+import {
+  Controller,
+  Dependencies,
+  Bind,
+  Get,
+  Post,
+  Param,
+  Req,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { BackupService } from './backup.service';
+import { requireRole } from '../auth/jwt-auth.guard';
+
+@Controller('api/admin/backups')
+@Dependencies(BackupService)
+export class BackupController {
+  constructor(backupService) {
+    this.backupService = backupService;
+  }
+
+  @Get()
+  @Bind(Req())
+  async listBackups(req) {
+    await requireRole(req, ['admin']);
+    return this.backupService.listBackups();
+  }
+
+  @Post()
+  @Bind(Req())
+  @HttpCode(HttpStatus.CREATED)
+  async createBackup(req) {
+    const actor = await requireRole(req, ['admin']);
+    return this.backupService.createBackup({ triggeredBy: actor.userId });
+  }
+
+  @Post(':id/verify')
+  @Bind(Param('id'), Req())
+  @HttpCode(HttpStatus.OK)
+  async verifyBackup(id, req) {
+    await requireRole(req, ['admin']);
+    return this.backupService.verifyBackup(id);
+  }
+}

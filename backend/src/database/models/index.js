@@ -1,0 +1,392 @@
+import { sequelize, DataTypes } from '../orm';
+
+// ---------------------------------------------------------------------------
+// Core Domain Models (matching SQL migrations 0001–0022)
+// ---------------------------------------------------------------------------
+
+export const User = sequelize.define(
+  'User',
+  {
+    id: {
+      type: DataTypes.UUID,
+      primaryKey: true,
+      defaultValue: DataTypes.UUIDV4,
+    },
+    username: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    email: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    password: { type: DataTypes.TEXT, allowNull: true },
+    role: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'listener' },
+    provider: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'local' },
+    token: { type: DataTypes.TEXT, allowNull: true },
+    is_verified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    is_premium: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    password_changed_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'users', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const Profile = sequelize.define(
+  'Profile',
+  {
+    user_id: { type: DataTypes.UUID, primaryKey: true },
+    name: { type: DataTypes.TEXT, allowNull: true },
+    avatar_url: { type: DataTypes.TEXT, allowNull: true },
+  },
+  { tableName: 'profiles', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const Artist = sequelize.define(
+  'Artist',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: true },
+    name: { type: DataTypes.TEXT, allowNull: false },
+    avatar_url: { type: DataTypes.TEXT, allowNull: true },
+    bio: { type: DataTypes.TEXT, allowNull: true },
+    genre: { type: DataTypes.TEXT, allowNull: true },
+    is_verified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  },
+  { tableName: 'artists', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const ArtistApplication = sequelize.define(
+  'ArtistApplication',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    stage_name: { type: DataTypes.TEXT, allowNull: false },
+    bio: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    genre: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    portfolio_url: { type: DataTypes.TEXT, allowNull: true },
+    avatar_url: { type: DataTypes.TEXT, allowNull: true },
+    status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'pending' },
+    reviewer_id: { type: DataTypes.UUID, allowNull: true },
+    review_notes: { type: DataTypes.TEXT, allowNull: true },
+    reviewed_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'artist_applications', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const Album = sequelize.define(
+  'Album',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    artist_id: { type: DataTypes.UUID, allowNull: false },
+    title: { type: DataTypes.TEXT, allowNull: false },
+    cover_url: { type: DataTypes.TEXT, allowNull: true },
+    release_date: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'albums', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const Track = sequelize.define(
+  'Track',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    album_id: { type: DataTypes.UUID, allowNull: true },
+    artist_id: { type: DataTypes.UUID, allowNull: false },
+    title: { type: DataTypes.TEXT, allowNull: false },
+    audio_url: { type: DataTypes.TEXT, allowNull: false },
+    cover_url: { type: DataTypes.TEXT, allowNull: true },
+    track_number: { type: DataTypes.INTEGER, allowNull: true },
+    duration: { type: DataTypes.INTEGER, allowNull: true },
+    is_premium: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  },
+  { tableName: 'tracks', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const Playlist = sequelize.define(
+  'Playlist',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    owner_id: { type: DataTypes.UUID, allowNull: false },
+    name: { type: DataTypes.TEXT, allowNull: false },
+    is_public: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  },
+  { tableName: 'playlists', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const PlaylistTrack = sequelize.define(
+  'PlaylistTrack',
+  {
+    playlist_id: { type: DataTypes.UUID, primaryKey: true },
+    track_id: { type: DataTypes.UUID, primaryKey: true },
+    position: { type: DataTypes.INTEGER, allowNull: false },
+    added_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'playlist_tracks', timestamps: false },
+);
+
+export const UserLikesTrack = sequelize.define(
+  'UserLikesTrack',
+  {
+    user_id: { type: DataTypes.UUID, primaryKey: true },
+    track_id: { type: DataTypes.UUID, primaryKey: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'user_likes_tracks', timestamps: false },
+);
+
+export const UserFollowArtist = sequelize.define(
+  'UserFollowArtist',
+  {
+    user_id: { type: DataTypes.UUID, primaryKey: true },
+    artist_id: { type: DataTypes.UUID, primaryKey: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'user_follow_artists', timestamps: false },
+);
+
+export const RefreshToken = sequelize.define(
+  'RefreshToken',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    token: { type: DataTypes.TEXT, allowNull: false },
+    expired_at: { type: DataTypes.DATE, allowNull: false },
+    revoked_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'refresh_tokens', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const PasswordReset = sequelize.define(
+  'PasswordReset',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    email: { type: DataTypes.TEXT, allowNull: false },
+    token: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    expires_at: { type: DataTypes.DATE, allowNull: false },
+    used_at: { type: DataTypes.DATE, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'password_resets', timestamps: false },
+);
+
+// ---------------------------------------------------------------------------
+// Subscription & Payment Models
+// ---------------------------------------------------------------------------
+
+export const SubscriptionPlan = sequelize.define(
+  'SubscriptionPlan',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    code: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    name: { type: DataTypes.TEXT, allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    plan_type: { type: DataTypes.TEXT, allowNull: false },
+    monthly_price: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    annual_price: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    discount_percent: { type: DataTypes.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
+    discount_label: { type: DataTypes.TEXT, allowNull: true },
+    is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    display_order: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    features_json: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  },
+  { tableName: 'subscription_plans', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const UserSubscription = sequelize.define(
+  'UserSubscription',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    plan_id: { type: DataTypes.UUID, allowNull: false },
+    pending_plan_id: { type: DataTypes.UUID, allowNull: true },
+    status: { type: DataTypes.TEXT, allowNull: false },
+    billing_interval: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'monthly' },
+    amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    auto_renew: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    start_date: { type: DataTypes.DATE, allowNull: true },
+    end_date: { type: DataTypes.DATE, allowNull: true },
+    next_billing_date: { type: DataTypes.DATE, allowNull: true },
+    cancelled_at: { type: DataTypes.DATE, allowNull: true },
+    suspended_at: { type: DataTypes.DATE, allowNull: true },
+    suspension_reason: { type: DataTypes.TEXT, allowNull: true },
+    idempotency_key: { type: DataTypes.TEXT, allowNull: true, unique: true },
+  },
+  { tableName: 'user_subscriptions', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const Payment = sequelize.define(
+  'Payment',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    subscription_id: { type: DataTypes.UUID, allowNull: true },
+    plan_id: { type: DataTypes.UUID, allowNull: true },
+    provider: { type: DataTypes.TEXT, allowNull: false },
+    amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    status: { type: DataTypes.TEXT, allowNull: false },
+    payment_reference: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    provider_transaction_id: { type: DataTypes.TEXT, allowNull: true },
+    idempotency_key: { type: DataTypes.TEXT, allowNull: true, unique: true },
+    paid_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'payments', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+// ---------------------------------------------------------------------------
+// Security Hardening Models (Migration 0022)
+// ---------------------------------------------------------------------------
+
+export const UserTwoFactor = sequelize.define(
+  'UserTwoFactor',
+  {
+    user_id: { type: DataTypes.UUID, primaryKey: true },
+    secret_encrypted: { type: DataTypes.TEXT, allowNull: false },
+    is_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    enrolled_at: { type: DataTypes.DATE, allowNull: true },
+    last_used_step: { type: DataTypes.BIGINT, allowNull: true },
+  },
+  { tableName: 'user_two_factor', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const UserRecoveryCode = sequelize.define(
+  'UserRecoveryCode',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    code_hash: { type: DataTypes.TEXT, allowNull: false },
+    used_at: { type: DataTypes.DATE, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'user_recovery_codes', timestamps: false },
+);
+
+export const UserOAuthAccount = sequelize.define(
+  'UserOAuthAccount',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    provider: { type: DataTypes.TEXT, allowNull: false },
+    provider_user_id: { type: DataTypes.TEXT, allowNull: false },
+    email: { type: DataTypes.TEXT, allowNull: true },
+    email_verified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  },
+  { tableName: 'user_oauth_accounts', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const UserSession = sequelize.define(
+  'UserSession',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    family_id: { type: DataTypes.UUID, allowNull: false },
+    token_hash: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    ip_address: { type: DataTypes.TEXT, allowNull: true },
+    user_agent: { type: DataTypes.TEXT, allowNull: true },
+    expires_at: { type: DataTypes.DATE, allowNull: false },
+    revoked_at: { type: DataTypes.DATE, allowNull: true },
+    replaced_by: { type: DataTypes.UUID, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'user_sessions', timestamps: false },
+);
+
+export const DatabaseBackup = sequelize.define(
+  'DatabaseBackup',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    database_name: { type: DataTypes.TEXT, allowNull: false },
+    file_name: { type: DataTypes.TEXT, allowNull: false },
+    file_path: { type: DataTypes.TEXT, allowNull: false },
+    file_size: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
+    sha256_hash: { type: DataTypes.TEXT, allowNull: false },
+    plaintext_sha256: { type: DataTypes.TEXT, allowNull: true },
+    encryption_alg: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'aes-256-gcm' },
+    iv_hex: { type: DataTypes.TEXT, allowNull: false },
+    auth_tag_hex: { type: DataTypes.TEXT, allowNull: false },
+    status: { type: DataTypes.TEXT, allowNull: false },
+    triggered_by: { type: DataTypes.UUID, allowNull: true },
+    error_message: { type: DataTypes.TEXT, allowNull: true },
+    verified_at: { type: DataTypes.DATE, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'database_backups', timestamps: false },
+);
+
+// ---------------------------------------------------------------------------
+// Associations
+// ---------------------------------------------------------------------------
+
+User.hasOne(Profile, { foreignKey: 'user_id', as: 'profile' });
+Profile.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+User.hasOne(Artist, { foreignKey: 'user_id', as: 'artist' });
+Artist.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+User.hasMany(ArtistApplication, { foreignKey: 'user_id', as: 'artistApplications' });
+ArtistApplication.belongsTo(User, { foreignKey: 'user_id', as: 'applicant' });
+ArtistApplication.belongsTo(User, { foreignKey: 'reviewer_id', as: 'reviewer' });
+
+Artist.hasMany(Album, { foreignKey: 'artist_id', as: 'albums' });
+Album.belongsTo(Artist, { foreignKey: 'artist_id', as: 'artist' });
+
+Artist.hasMany(Track, { foreignKey: 'artist_id', as: 'tracks' });
+Track.belongsTo(Artist, { foreignKey: 'artist_id', as: 'artist' });
+
+Album.hasMany(Track, { foreignKey: 'album_id', as: 'tracks' });
+Track.belongsTo(Album, { foreignKey: 'album_id', as: 'album' });
+
+User.hasMany(Playlist, { foreignKey: 'owner_id', as: 'playlists' });
+Playlist.belongsTo(User, { foreignKey: 'owner_id', as: 'owner' });
+
+Playlist.belongsToMany(Track, {
+  through: PlaylistTrack,
+  foreignKey: 'playlist_id',
+  otherKey: 'track_id',
+  as: 'tracks',
+});
+Track.belongsToMany(Playlist, {
+  through: PlaylistTrack,
+  foreignKey: 'track_id',
+  otherKey: 'playlist_id',
+  as: 'playlists',
+});
+
+User.hasOne(UserTwoFactor, { foreignKey: 'user_id', as: 'twoFactor' });
+UserTwoFactor.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+User.hasMany(UserRecoveryCode, { foreignKey: 'user_id', as: 'recoveryCodes' });
+UserRecoveryCode.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+User.hasMany(UserOAuthAccount, { foreignKey: 'user_id', as: 'oauthAccounts' });
+UserOAuthAccount.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+User.hasMany(UserSession, { foreignKey: 'user_id', as: 'sessions' });
+UserSession.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+User.hasMany(UserSubscription, { foreignKey: 'user_id', as: 'subscriptions' });
+UserSubscription.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+SubscriptionPlan.hasMany(UserSubscription, { foreignKey: 'plan_id', as: 'subscriptions' });
+UserSubscription.belongsTo(SubscriptionPlan, { foreignKey: 'plan_id', as: 'plan' });
+
+UserSubscription.hasMany(Payment, { foreignKey: 'subscription_id', as: 'payments' });
+Payment.belongsTo(UserSubscription, { foreignKey: 'subscription_id', as: 'subscription' });
+
+export const models = {
+  User,
+  Profile,
+  Artist,
+  ArtistApplication,
+  Album,
+  Track,
+  Playlist,
+  PlaylistTrack,
+  UserLikesTrack,
+  UserFollowArtist,
+  RefreshToken,
+  PasswordReset,
+  SubscriptionPlan,
+  UserSubscription,
+  Payment,
+  UserTwoFactor,
+  UserRecoveryCode,
+  UserOAuthAccount,
+  UserSession,
+  DatabaseBackup,
+};

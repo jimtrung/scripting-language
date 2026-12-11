@@ -4,6 +4,7 @@ import type { RootState } from '../../store/store';
 import { setTheme } from '../../store/uiSlice';
 import { Icon } from '../../components/Icons/Icons';
 import Button from '../../components/Shared/Button';
+import { authApi } from '../../api/auth.api';
 import styles from './SettingsPage.module.css';
 import { useTranslation } from 'react-i18next';
 
@@ -24,9 +25,146 @@ const SettingsPage = () => {
 
   const [saveStatus, setSaveStatus] = useState('');
 
+  // Security: TOTP 2FA & Linked OAuth state
+  const [tfaEnabled, setTfaEnabled] = useState(false);
+  const [remainingCodes, setRemainingCodes] = useState(0);
+  const [tfaSetup, setTfaSetup] = useState<{ secret: string; otpauthUri: string; qrCodeUrl: string } | null>(null);
+  const [tfaCode, setTfaCode] = useState('');
+  const [tfaPassword, setTfaPassword] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [securityMsg, setSecurityMsg] = useState<string | null>(null);
+  const [securityErr, setSecurityErr] = useState<string | null>(null);
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [oauthAccounts, setOauthAccounts] = useState<Array<{ id: string; provider: string; email: string | null }>>([]);
+  const [oauthProviders, setOauthProviders] = useState<Array<{ provider: string; enabled: boolean }>>([]);
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', currentTheme);
   }, [currentTheme]);
+
+  useEffect(() => {
+    authApi
+      .getTwoFactorStatus()
+      .then((res) => {
+        setTfaEnabled(Boolean(res?.enabled));
+        setRemainingCodes(Number(res?.remainingRecoveryCodes || 0));
+      })
+      .catch(() => {});
+    authApi
+      .listOAuthAccounts()
+      .then((res) => setOauthAccounts(res?.accounts || []))
+      .catch(() => {});
+    authApi
+      .getOAuthProviders()
+      .then((res) => setOauthProviders((res?.providers || []).filter((p) => p.enabled)))
+      .catch(() => {});
+  }, []);
+
+  const handleBegin2fa = async () => {
+    setSecurityErr(null);
+    setSecurityMsg(null);
+    setSecurityBusy(true);
+    try {
+      const setup = await authApi.beginTwoFactorSetup();
+      setTfaSetup(setup);
+      setTfaCode('');
+    } catch (err: any) {
+      setSecurityErr(err?.response?.data?.message || 'Failed to start 2FA setup');
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleVerify2faSetup = async () => {
+    if (!tfaCode.trim()) return;
+    setSecurityErr(null);
+    setSecurityBusy(true);
+    try {
+      const res = await authApi.verifyTwoFactorSetup(tfaCode.trim());
+      setTfaEnabled(true);
+      setTfaSetup(null);
+      setTfaCode('');
+      setRecoveryCodes(res.recoveryCodes || []);
+      setRemainingCodes((res.recoveryCodes || []).length);
+      setSecurityMsg('Two-factor authentication enabled! Save your recovery codes now.');
+    } catch (err: any) {
+      setSecurityErr(err?.response?.data?.message || 'Invalid verification code');
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleRegenerateCodes = async () => {
+    if (!tfaPassword || !tfaCode.trim()) {
+      setSecurityErr('Enter your current password and a 6-digit authenticator code to regenerate recovery codes.');
+      return;
+    }
+    setSecurityErr(null);
+    setSecurityBusy(true);
+    try {
+      const res = await authApi.regenerateRecoveryCodes({
+        password: tfaPassword,
+        code: tfaCode.trim(),
+      });
+      setRecoveryCodes(res.recoveryCodes || []);
+      setRemainingCodes((res.recoveryCodes || []).length);
+      setTfaCode('');
+      setTfaPassword('');
+      setSecurityMsg('New recovery codes generated. Previous codes are now invalid.');
+    } catch (err: any) {
+      setSecurityErr(err?.response?.data?.message || 'Could not regenerate recovery codes');
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleDisable2fa = async () => {
+    if (!tfaPassword || !tfaCode.trim()) {
+      setSecurityErr('Enter your password and a valid authenticator/recovery code to disable 2FA.');
+      return;
+    }
+    setSecurityErr(null);
+    setSecurityBusy(true);
+    try {
+      await authApi.disableTwoFactor({
+        password: tfaPassword,
+        code: tfaCode.trim(),
+      });
+      setTfaEnabled(false);
+      setRemainingCodes(0);
+      setRecoveryCodes(null);
+      setTfaCode('');
+      setTfaPassword('');
+      setSecurityMsg('Two-factor authentication has been disabled.');
+    } catch (err: any) {
+      setSecurityErr(err?.response?.data?.message || 'Could not disable 2FA');
+    } finally {
+      setSecurityBusy(false);
+    }
+  };
+
+  const handleLinkOAuth = async (provider: 'google' | 'github') => {
+    setSecurityErr(null);
+    try {
+      const res = await authApi.startOAuthLink(provider);
+      if (res?.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+      }
+    } catch (err: any) {
+      setSecurityErr(err?.response?.data?.message || `Unable to link ${provider}`);
+    }
+  };
+
+  const handleUnlinkOAuth = async (provider: string) => {
+    setSecurityErr(null);
+    try {
+      await authApi.unlinkOAuth(provider);
+      setOauthAccounts((prev) => prev.filter((a) => a.provider !== provider));
+      setSecurityMsg(`Unlinked ${provider} account.`);
+    } catch (err: any) {
+      setSecurityErr(err?.response?.data?.message || `Unable to unlink ${provider}`);
+    }
+  };
 
   const handleToggle = (key: keyof Settings) => {
     setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -138,6 +276,146 @@ const SettingsPage = () => {
             >
               <span className={styles.toggleThumb} />
             </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Security Section: 2FA & Linked OAuth Accounts */}
+      <section className={styles.section}>
+        <h2 className={styles.sectionTitle}>Security & Authentication</h2>
+        <div className={styles.card}>
+          {securityErr && (
+            <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(239,68,68,0.14)', color: '#f87171', fontSize: 13, marginBottom: 12 }}>
+              {securityErr}
+            </div>
+          )}
+          {securityMsg && (
+            <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(200,255,61,0.12)', color: 'var(--accent)', fontSize: 13, marginBottom: 12 }}>
+              {securityMsg}
+            </div>
+          )}
+
+          <div className={styles.settingRow}>
+            <div className={styles.settingInfo}>
+              <span className={styles.settingLabel}>Two-Factor Authentication (TOTP)</span>
+              <span className={styles.settingDesc}>
+                {tfaEnabled
+                  ? `Enabled (${remainingCodes} single-use recovery codes remaining)`
+                  : 'Protect your account with Google Authenticator, Microsoft Authenticator, or Authy.'}
+              </span>
+            </div>
+            {!tfaEnabled && !tfaSetup && (
+              <Button onClick={handleBegin2fa} disabled={securityBusy}>
+                Enable 2FA
+              </Button>
+            )}
+          </div>
+
+          {tfaSetup && !tfaEnabled && (
+            <div style={{ padding: '16px 0', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                Scan this QR code in your authenticator app or enter the manual key below, then verify with a 6-digit code:
+              </p>
+              <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+                <img
+                  src={tfaSetup.qrCodeUrl}
+                  alt="2FA QR Code"
+                  width={160}
+                  height={160}
+                  style={{ borderRadius: 8, background: '#fff', padding: 6 }}
+                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minWidth: 220 }}>
+                  <code style={{ fontSize: 13, padding: '8px 10px', borderRadius: 6, background: 'var(--surface-2)', wordBreak: 'break-all' }}>
+                    {tfaSetup.secret}
+                  </code>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Enter 6-digit code"
+                      value={tfaCode}
+                      onChange={(e) => setTfaCode(e.target.value)}
+                      style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
+                    />
+                    <Button onClick={handleVerify2faSetup} disabled={securityBusy}>
+                      Verify & Activate
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tfaEnabled && (
+            <div style={{ padding: '14px 0', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  type="password"
+                  placeholder="Current password"
+                  value={tfaPassword}
+                  onChange={(e) => setTfaPassword(e.target.value)}
+                  style={{ flex: 1, minWidth: 160, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
+                />
+                <input
+                  type="text"
+                  placeholder="6-digit OTP code"
+                  value={tfaCode}
+                  onChange={(e) => setTfaCode(e.target.value)}
+                  style={{ width: 160, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
+                />
+                <Button variant="secondary" onClick={handleRegenerateCodes} disabled={securityBusy}>
+                  Regenerate Codes
+                </Button>
+                <Button variant="secondary" onClick={handleDisable2fa} disabled={securityBusy}>
+                  Disable 2FA
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {recoveryCodes && recoveryCodes.length > 0 && (
+            <div style={{ padding: 14, borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--border-subtle)', marginTop: 10 }}>
+              <strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+                Save these single-use recovery codes (shown once):
+              </strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 6, fontFamily: 'var(--font-mono)', fontSize: 13 }}>
+                {recoveryCodes.map((c) => (
+                  <span key={c} style={{ padding: '4px 8px', borderRadius: 4, background: 'var(--surface-1)' }}>
+                    {c}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className={styles.settingRow} style={{ marginTop: 12, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+            <div className={styles.settingInfo}>
+              <span className={styles.settingLabel}>Linked OAuth Accounts</span>
+              <span className={styles.settingDesc}>
+                Connect Google or GitHub for passwordless sign-in.
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {oauthAccounts.map((acc) => (
+                <Button
+                  key={acc.id}
+                  variant="secondary"
+                  onClick={() => handleUnlinkOAuth(acc.provider)}
+                >
+                  Unlink {acc.provider} ({acc.email || 'linked'})
+                </Button>
+              ))}
+              {oauthProviders
+                .filter((p) => !oauthAccounts.some((a) => a.provider === p.provider))
+                .map((p) => (
+                  <Button
+                    key={p.provider}
+                    variant="secondary"
+                    onClick={() => handleLinkOAuth(p.provider as 'google' | 'github')}
+                  >
+                    Link {p.provider === 'google' ? 'Google' : 'GitHub'}
+                  </Button>
+                ))}
+            </div>
           </div>
         </div>
       </section>

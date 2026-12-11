@@ -70,3 +70,11 @@ mock/mock_logs/
 .opencode/*
 .agents/*
 design-system/*
+
+# Encrypted database backups (never commit to git)
+backups/
+backend/backups/
+*.sql.enc
+
+# Legacy SQL migrations (kept locally, not tracked in git)
+backend/migrations/

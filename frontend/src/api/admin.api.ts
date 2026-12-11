@@ -19,6 +19,28 @@ export interface ModerationItem {
   status: string;
 }
 
+export interface AdminArtistApplication {
+  id: string;
+  userId: string;
+  stageName: string;
+  bio: string;
+  genre: string;
+  portfolioUrl?: string | null;
+  avatarUrl?: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewerId?: string | null;
+  reviewerUsername?: string | null;
+  reviewNotes?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  applicantUsername: string;
+  applicantEmail: string;
+  applicantRole: string;
+  applicantName?: string | null;
+  applicantAvatarUrl?: string | null;
+}
+
 export const adminApi = {
   getStats: (): Promise<DashboardStats> =>
     http.get('/admin/stats').then((res) => res.data),
@@ -56,4 +78,38 @@ export const adminApi = {
 
   handleModerationAction: (id: string, action: 'approved' | 'rejected'): Promise<any> =>
     http.post('/admin/moderation/action', { id, action }).then((res) => res.data),
+
+  getArtistApplications: (status = 'all'): Promise<AdminArtistApplication[]> =>
+    http
+      .get(`/admin/artist-applications?status=${encodeURIComponent(status)}`)
+      .then((res) => (Array.isArray(res.data) ? res.data : [])),
+
+  reviewArtistApplication: (
+    id: string,
+    action: 'approve' | 'reject',
+    reviewNotes?: string,
+  ): Promise<{ application: AdminArtistApplication; artist: any; message: string }> =>
+    http
+      .post(`/admin/artist-applications/${encodeURIComponent(id)}/review`, {
+        action,
+        review_notes: reviewNotes || undefined,
+      })
+      .then((res) => res.data),
+
+  listBackups: (): Promise<{ backups: any[]; retentionPolicy: any }> =>
+    http.get('/api/admin/backups').then((res) => res.data),
+
+  createBackup: (): Promise<{ backup: any }> =>
+    http.post('/api/admin/backups').then((res) => res.data),
+
+  verifyBackup: (id: string): Promise<{
+    backupId: string;
+    verified: boolean;
+    ciphertextMatches: boolean;
+    plaintextMatches: boolean;
+    decryptedBytes: number;
+  }> =>
+    http
+      .post(`/api/admin/backups/${encodeURIComponent(id)}/verify`)
+      .then((res) => res.data),
 };

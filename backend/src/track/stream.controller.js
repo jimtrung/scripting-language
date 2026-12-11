@@ -13,6 +13,7 @@ import { TrackService } from './track.service';
 import { EntitlementService, FEATURES } from '../premium/entitlement.service';
 import { extractUserId } from '../auth/jwt-auth.guard';
 import { isSafeMediaUrl } from '../security/file-validation';
+import { query, isUuid } from '../database/pool';
 
 @Controller('stream')
 @Dependencies(TrackService, EntitlementService)
@@ -64,6 +65,26 @@ export class StreamController {
                   ? 'Lossless audio requires an active Premium subscription.'
                   : 'This track is exclusive to Premium members.',
             });
+          }
+        }
+
+        // Record play count & listening event asynchronously without blocking playback
+        if (isUuid(track.id)) {
+          const listenerId = extractUserId(actualReq);
+          query(
+            `INSERT INTO track_stats (track_id, play_count, last_played_at)
+             VALUES ($1, 1, now())
+             ON CONFLICT (track_id) DO UPDATE
+             SET play_count = track_stats.play_count + 1,
+                 last_played_at = now()`,
+            [track.id],
+          ).catch(() => {});
+          if (isUuid(listenerId)) {
+            query(
+              `INSERT INTO listening_events (user_id, track_id, listen_duration)
+               VALUES ($1, $2, $3)`,
+              [listenerId, track.id, Number(track.duration) || 30],
+            ).catch(() => {});
           }
         }
 

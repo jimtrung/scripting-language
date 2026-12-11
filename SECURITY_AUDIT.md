@@ -92,7 +92,7 @@ Hệ thống gồm 3 thành phần chính:
 | **VULN-12** | **Medium** | A07 | `backend/src/auth/auth.service.js` (`signin`) | Trả về `404 User not found` khác với `401 Invalid credentials`, cho phép dò quét danh sách tên đăng nhập hợp lệ. | **FIXED** |
 | **VULN-13** | **Medium** | A02 | `backend/src/auth/auth.controller.js` (`resendVerificationEmail`), `main.js` | Tiết lộ `EMAIL_USERNAME` và `host:port` SMTP trong response; thiếu các HTTP security headers; bật `x-powered-by`. | **FIXED** |
 | **VULN-14** | **Medium** | A01/A05 | `backend/src/track/stream.controller.js`, `auth.service.js` | Không kiểm tra URL chuyển hướng ở `/stream/:trackId` (nguy cơ open redirect / `javascript:`) và không escape `username` trong email HTML. | **FIXED** |
-| **VULN-15** | **Medium** | A02/A07 | `frontend/src/api/http.ts`, `backend/src/auth/auth.controller.js` | JWT `access_token` và `refresh_token` đang lưu ở `localStorage` và cookie `httpOnly: false`, làm tăng mức độ ảnh hưởng nếu xảy ra XSS. | **OPEN (Rủi ro còn lại)** |
+| **VULN-15** | **Medium** | A02/A07 | `frontend/src/api/http.ts`, `backend/src/auth/auth.controller.js`, `backend/src/security/csrf.middleware.js` | JWT `access_token` và `refresh_token` từng lưu ở `localStorage` và cookie `httpOnly: false`. Đã chuyển hoàn toàn sang cookie `HttpOnly` + bảo vệ CSRF Double-Submit (`X-CSRF-Token`) + băm SHA-256 cho `refresh_tokens.token` trong DB + xác thực `iss`/`aud` cho JWT. | **FIXED** |
 
 ---
 

@@ -1,72 +1,50 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../constants/env';
-import {
-  getCookie,
-  setCookie,
-  deleteCookie,
-  isTokenExpired,
-} from '../utils/cookie';
+import { getCookie } from '../utils/cookie';
+
+// Scrub any legacy JWTs left in localStorage from earlier versions
+if (typeof window !== 'undefined' && window.localStorage) {
+  window.localStorage.removeItem('access_token');
+  window.localStorage.removeItem('refresh_token');
+}
 
 export const http = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
 });
 
-// Interceptor makes sure to send access_token from cookie or localStorage in the request
+const MUTATING_METHODS = new Set(['post', 'put', 'patch', 'delete']);
+
+// Attach Double-Submit CSRF token header for cookie-authenticated mutating requests.
+// Authentication JWTs are carried exclusively via HttpOnly cookies (never localStorage).
 http.interceptors.request.use((config) => {
-  const token =
-    getCookie('access_token') || localStorage.getItem('access_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  const method = (config.method || 'get').toLowerCase();
+  if (MUTATING_METHODS.has(method)) {
+    const csrfToken = getCookie('csrf_token');
+    if (csrfToken) {
+      config.headers = config.headers || {};
+      config.headers['X-CSRF-Token'] = csrfToken;
+    }
   }
   return config;
 });
 
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<boolean> | null = null;
 
-async function executeTokenRefresh(): Promise<string | null> {
-  const refreshToken =
-    getCookie('refresh_token') || localStorage.getItem('refresh_token');
-
-  // Check if refresh token is present and valid
-  if (!refreshToken || isTokenExpired(refreshToken)) {
-    deleteCookie('access_token');
-    deleteCookie('refresh_token');
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    return null;
-  }
-
+async function executeTokenRefresh(): Promise<boolean> {
   try {
-    const response = await axios.post(
+    const csrfToken = getCookie('csrf_token');
+    await axios.post(
       `${API_BASE_URL}/auth/refresh`,
-      { refreshToken, refresh_token: refreshToken },
-      { withCredentials: true },
+      {},
+      {
+        withCredentials: true,
+        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
+      },
     );
-
-    const data = response.data || {};
-    const newAccessToken = data.access_token || data.accessToken;
-    const newRefreshToken =
-      data.refresh_token || data.refreshToken || refreshToken;
-
-    if (newAccessToken) {
-      setCookie('access_token', newAccessToken, 2); // 2 hours
-      localStorage.setItem('access_token', newAccessToken);
-
-      if (newRefreshToken) {
-        setCookie('refresh_token', newRefreshToken, 168); // 168 hours
-        localStorage.setItem('refresh_token', newRefreshToken);
-      }
-
-      return newAccessToken;
-    }
-    return null;
+    return true;
   } catch {
-    deleteCookie('access_token');
-    deleteCookie('refresh_token');
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    return null;
+    return false;
   }
 }
 
@@ -101,10 +79,8 @@ http.interceptors.response.use(
         });
       }
 
-      const newToken = await refreshPromise;
-      if (newToken) {
-        originalRequest.headers = originalRequest.headers || {};
-        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+      const refreshed = await refreshPromise;
+      if (refreshed) {
         return http(originalRequest);
       }
 

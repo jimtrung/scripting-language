@@ -15,14 +15,63 @@ import {
   HttpStatus,
   HttpException,
 } from '@nestjs/common';
+import crypto from 'crypto';
 import { ArtistService } from './artist.service';
-import { extractUserId, requireAuth } from '../auth/jwt-auth.guard';
+import { extractUserId, requireAuth, requireRole } from '../auth/jwt-auth.guard';
+import { uploadToRustFS } from '../storage/rustfs';
+import { ImageOptimizationService } from '../storage/image-optimization.service';
+import {
+  validateAudioUpload,
+  validateImageUpload,
+} from '../security/file-validation';
 
 @Controller('artist')
-@Dependencies(ArtistService)
+@Dependencies(ArtistService, ImageOptimizationService)
 export class ArtistController {
-  constructor(artistService) {
+  constructor(artistService, imageOptimizationService) {
     this.artistService = artistService;
+    this.imageOptimizationService =
+      imageOptimizationService || new ImageOptimizationService();
+  }
+
+  // ----------------------------------------------------
+  // Artist Registration Applications
+  // ----------------------------------------------------
+  @Post('applications')
+  @Bind(Body(), Req())
+  @HttpCode(HttpStatus.CREATED)
+  async submitApplication(body, req) {
+    const { userId } = requireAuth(req);
+    const data = { ...(body || {}) };
+
+    if (req && Array.isArray(req.files)) {
+      const avatarFile = req.files.find((f) => f.fieldname === 'avatar');
+      if (avatarFile && avatarFile.buffer) {
+        validateImageUpload(avatarFile, 'avatar');
+        try {
+          const optimized = await this.imageOptimizationService.processAndUpload(
+            avatarFile.buffer,
+            {
+              category: 'artist-avatar',
+              entityId: userId,
+            },
+          );
+          data.avatar_url = optimized.primaryUrl;
+        } catch (err) {
+          if (err?.status === 400) throw err;
+          console.warn('[artist] Application avatar upload fallback:', err.message);
+        }
+      }
+    }
+
+    return this.artistService.submitApplication(userId, data);
+  }
+
+  @Get('applications/me')
+  @Bind(Req())
+  async getMyApplication(req) {
+    const { userId } = requireAuth(req);
+    return this.artistService.getMyApplication(userId);
   }
 
   // ----------------------------------------------------
@@ -48,26 +97,25 @@ export class ArtistController {
   @Get('profile')
   @Bind(Req())
   async getProfile(req) {
-    const { userId } = requireAuth(req);
-    return {
-      id: userId,
-      name: 'Artist Display Name',
-      bio: 'Music creator bio and information',
-      banner_url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4',
-      avatar_url: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f',
-      role: 'artist',
-    };
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.getArtistProfileByUser(actor.userId);
   }
 
   @Put('profile')
   @Bind(Body(), Req())
   async updateProfile(body, req) {
-    requireAuth(req);
-    return {
-      message: 'Profile updated successfully',
-      ...(body || {}),
-      updated_at: new Date().toISOString(),
-    };
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.updateArtistProfileByUser(actor.userId, body || {});
+  }
+
+  // ----------------------------------------------------
+  // Artist Stats
+  // ----------------------------------------------------
+  @Get('stats')
+  @Bind(Req())
+  async getStats(req) {
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.getArtistStats(actor.userId);
   }
 
   // ----------------------------------------------------
@@ -77,29 +125,115 @@ export class ArtistController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async uploadTrack(body, req) {
-    const { userId } = requireAuth(req);
-    return this.artistService.uploadTrack(userId, body || {});
+    const actor = await requireRole(req, ['artist', 'admin']);
+    const data = { ...(body || {}) };
+    const trackId = crypto.randomUUID();
+    data.id = trackId;
+
+    if (req && Array.isArray(req.files)) {
+      const audioFile = req.files.find((f) => f.fieldname === 'audio');
+      const coverFile = req.files.find((f) => f.fieldname === 'cover');
+
+      if (audioFile) {
+        const { ext: fileExt, contentType } = validateAudioUpload(audioFile);
+        if (audioFile.buffer) {
+          const audioKey = `audio/tracks/${trackId}${fileExt}`;
+          try {
+            const res = await uploadToRustFS(
+              audioFile.buffer,
+              audioKey,
+              contentType,
+            );
+            data.audio_url = res.url;
+          } catch (err) {
+            console.warn('[RustFS] Artist track audio upload fallback:', err.message);
+            if (!data.audio_url) {
+              data.audio_url = `/audio/${trackId}${fileExt}`;
+            }
+          }
+        } else if (!data.audio_url) {
+          data.audio_url = `/audio/${trackId}${fileExt}`;
+        }
+      }
+
+      if (coverFile) {
+        const { ext: fileExt } = validateImageUpload(coverFile, 'cover');
+        if (coverFile.buffer) {
+          try {
+            const optimized = await this.imageOptimizationService.processAndUpload(
+              coverFile.buffer,
+              {
+                category: 'track-cover',
+                entityId: trackId,
+              },
+            );
+            data.cover_url = optimized.primaryUrl;
+          } catch (err) {
+            if (err?.status === 400) throw err;
+            console.warn('[RustFS] Artist track cover upload fallback:', err.message);
+            if (!data.cover_url) {
+              data.cover_url = `/covers/${trackId}${fileExt}`;
+            }
+          }
+        } else if (!data.cover_url) {
+          data.cover_url = `/covers/${trackId}${fileExt}`;
+        }
+      }
+    }
+
+    return this.artistService.uploadTrack(actor.userId, data);
   }
 
   @Get('tracks')
   @Bind(Req())
   async getArtistTracks(req) {
-    const { userId } = requireAuth(req);
-    return this.artistService.getArtistTracks(userId);
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.getArtistTracks(actor.userId);
   }
 
   @Patch('tracks/:id')
   @Bind(Param('id'), Body(), Req())
   async updateTrack(id, body, req) {
-    requireAuth(req);
-    return this.artistService.updateTrack(id, body || {});
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.updateTrack(actor.userId, actor.role, id, body || {});
   }
 
   @Delete('tracks/:id')
   @Bind(Param('id'), Req())
   async deleteTrack(id, req) {
-    requireAuth(req);
-    return this.artistService.deleteTrack(id);
+    const actor = await requireRole(req, ['artist', 'admin']);
+    const result = await this.artistService.deleteTrack(actor.userId, actor.role, id);
+    if (result?.cover_url) {
+      this.imageOptimizationService
+        .deleteVariantsByUrl(result.cover_url)
+        .catch(() => {});
+    }
+    return { message: result.message, id: result.id };
+  }
+
+  // ----------------------------------------------------
+  // Playlists Management (Artist)
+  // ----------------------------------------------------
+  @Get('playlists')
+  @Bind(Req())
+  async getArtistPlaylists(req) {
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.getArtistPlaylists(actor.userId);
+  }
+
+  @Post('playlists')
+  @Bind(Body(), Req())
+  @HttpCode(HttpStatus.CREATED)
+  async createArtistPlaylist(body, req) {
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.createArtistPlaylist(actor.userId, body || {});
+  }
+
+  @Delete('playlists/:id')
+  @Bind(Param('id'), Req())
+  async deleteArtistPlaylist(id, req) {
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.deleteArtistPlaylist(actor.userId, actor.role, id);
   }
 
   // ----------------------------------------------------
@@ -109,21 +243,21 @@ export class ArtistController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async createAlbum(body, req) {
-    const { userId } = requireAuth(req);
-    return this.artistService.createAlbum(userId, body || {});
+    const actor = await requireRole(req, ['artist', 'admin']);
+    return this.artistService.createAlbum(actor.userId, body || {});
   }
 
   @Patch('albums/:id')
   @Bind(Param('id'), Body(), Req())
   async updateAlbum(id, body, req) {
-    requireAuth(req);
+    await requireRole(req, ['artist', 'admin']);
     return this.artistService.updateAlbum(id, body || {});
   }
 
   @Delete('albums/:id')
   @Bind(Param('id'), Req())
   async deleteAlbum(id, req) {
-    requireAuth(req);
+    await requireRole(req, ['artist', 'admin']);
     return this.artistService.deleteAlbum(id);
   }
 
@@ -131,14 +265,14 @@ export class ArtistController {
   @Bind(Param('id'), Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async addTrackToAlbum(id, body, req) {
-    requireAuth(req);
+    await requireRole(req, ['artist', 'admin']);
     return this.artistService.addTrackToAlbum(id, body || {});
   }
 
   @Delete('albums/:id/tracks/:trackId')
   @Bind(Param('id'), Param('trackId'), Req())
   async removeTrackFromAlbum(id, trackId, req) {
-    requireAuth(req);
+    await requireRole(req, ['artist', 'admin']);
     return this.artistService.removeTrackFromAlbum(id, trackId);
   }
 
@@ -149,9 +283,9 @@ export class ArtistController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async createArtist(body, req) {
-    const { userId } = requireAuth(req);
+    const actor = await requireRole(req, ['admin']);
     const name = (body && body.name) || 'Artist';
-    return this.artistService.createArtist(name, userId);
+    return this.artistService.createArtist(name, actor.userId);
   }
 
   @Get()

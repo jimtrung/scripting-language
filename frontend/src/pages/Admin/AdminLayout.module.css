@@ -5,7 +5,9 @@
 
 .shell {
   display: flex;
-  min-height: 100vh;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
   background-color: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-body);
@@ -40,7 +42,7 @@
   padding: 14px 10px 12px;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100%;
   transition: width var(--transition-fast);
   z-index: var(--z-sidebar, 200);
 }
@@ -272,6 +274,10 @@
 .bodyCol {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
 }
@@ -280,6 +286,7 @@
   position: sticky;
   top: 0;
   z-index: var(--z-sticky, 100);
+  flex-shrink: 0;
   height: 54px;
   padding: 0 24px;
   background-color: var(--bg-secondary);

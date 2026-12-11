@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
+import { authApi } from '../../api/auth.api';
 import AuthLayout from '../../components/common/AuthLayout';
 import FormField from '../../components/common/FormField/FormField';
 import PasswordField from '../../components/common/FormField/PasswordField';
@@ -14,7 +15,8 @@ const REMEMBERED_USERNAME_KEY = 'resonance.rememberedUsername';
 const SigninPage = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { signin } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { signin, verifyTwoFactorLogin } = useAuth();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -22,6 +24,10 @@ const SigninPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+  const [otpInput, setOtpInput] = useState('');
+  const [oauthProviders, setOauthProviders] = useState<Array<{ provider: string; enabled: boolean }>>([]);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
 
   // Restore a remembered username (never the password) on mount
@@ -31,7 +37,17 @@ const SigninPage = () => {
       setUsername(remembered);
       setRememberMe(true);
     }
-  }, []);
+    const oauthErr = searchParams.get('oauth_error');
+    if (oauthErr) {
+      setError(oauthErr);
+    }
+    authApi
+      .getOAuthProviders()
+      .then((res) => {
+        setOauthProviders((res?.providers || []).filter((p) => p.enabled));
+      })
+      .catch(() => {});
+  }, [searchParams]);
 
   // Focus the error summary once it has rendered (after an API failure)
   useEffect(() => {
@@ -59,7 +75,14 @@ const SigninPage = () => {
 
     setIsLoading(true);
     try {
-      const profileData = await signin(username.trim(), password);
+      const profileData: any = await signin(username.trim(), password);
+
+      if (profileData?.requiresTwoFactor && profileData?.mfaToken) {
+        setMfaToken(profileData.mfaToken);
+        setOtpInput('');
+        setUseRecoveryCode(false);
+        return;
+      }
 
       if (rememberMe) {
         localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
@@ -94,11 +117,57 @@ const SigninPage = () => {
     }
   };
 
+  const handleVerifyTwoFactor = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!mfaToken || !otpInput.trim()) {
+      setError(useRecoveryCode ? 'Please enter a recovery code.' : 'Please enter your 6-digit authenticator code.');
+      return;
+    }
+    setError(null);
+    setIsLoading(true);
+    try {
+      const profileData: any = await verifyTwoFactorLogin(
+        mfaToken,
+        useRecoveryCode
+          ? { recoveryCode: otpInput.trim() }
+          : { code: otpInput.trim() },
+      );
+      if (rememberMe) {
+        localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
+      } else {
+        localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+      }
+      navigate(profileData?.role === 'admin' ? '/admin' : '/');
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'Invalid verification code');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleOAuthStart = async (provider: 'google' | 'github') => {
+    setError(null);
+    try {
+      const res = await authApi.startOAuth(provider);
+      if (res?.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.message || `Unable to start ${provider} sign-in`);
+    }
+  };
+
   return (
     <AuthLayout
-      overline={t('auth.signinOverline')}
-      title={t('auth.signinTitle')}
-      subtitle={t('auth.signinSubtitle')}
+      overline={mfaToken ? 'TWO-FACTOR AUTHENTICATION' : t('auth.signinOverline')}
+      title={mfaToken ? 'Verify your identity' : t('auth.signinTitle')}
+      subtitle={
+        mfaToken
+          ? useRecoveryCode
+            ? 'Enter one of your single-use recovery codes.'
+            : 'Enter the 6-digit code from your authenticator app.'
+          : t('auth.signinSubtitle')
+      }
       footer={
         <p className={styles.footerLine}>
           {t('auth.noAccount')}{' '}
@@ -114,7 +183,57 @@ const SigninPage = () => {
         </div>
       )}
 
-      <form className={styles.form} onSubmit={handleSubmit} noValidate>
+      {mfaToken ? (
+        <form className={styles.form} onSubmit={handleVerifyTwoFactor} noValidate>
+          <FormField
+            id="signin-2fa-code"
+            name="code"
+            type="text"
+            label={useRecoveryCode ? 'Recovery Code' : 'Authenticator Code'}
+            icon="Lock"
+            placeholder={useRecoveryCode ? 'XXXX-XXXX' : '123456'}
+            autoComplete="one-time-code"
+            autoFocus
+            value={otpInput}
+            onChange={(e) => setOtpInput(e.target.value)}
+            required
+          />
+
+          <div className={styles.formRow}>
+            <button
+              type="button"
+              className={styles.forgotLink}
+              onClick={() => {
+                setUseRecoveryCode((v) => !v);
+                setOtpInput('');
+                setError(null);
+              }}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+            >
+              {useRecoveryCode ? 'Use authenticator app code' : 'Use a recovery code instead'}
+            </button>
+            <button
+              type="button"
+              className={styles.forgotLink}
+              onClick={() => {
+                setMfaToken(null);
+                setOtpInput('');
+                setError(null);
+              }}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+            >
+              Back to password
+            </button>
+          </div>
+
+          <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>
+            {isLoading && <span className={styles.spinner} aria-hidden="true" />}
+            {isLoading ? 'Verifying...' : 'Verify & Sign In'}
+          </Button>
+        </form>
+      ) : (
+        <>
+          <form className={styles.form} onSubmit={handleSubmit} noValidate>
         <FormField
           id="signin-username"
           name="username"
@@ -167,11 +286,35 @@ const SigninPage = () => {
           </Link>
         </div>
 
-        <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>
-          {isLoading && <span className={styles.spinner} aria-hidden="true" />}
-          {isLoading ? t('auth.signingIn') : t('auth.signin')}
-        </Button>
-      </form>
+            <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>
+              {isLoading && <span className={styles.spinner} aria-hidden="true" />}
+              {isLoading ? t('auth.signingIn') : t('auth.signin')}
+            </Button>
+          </form>
+
+          {oauthProviders.length > 0 && (
+            <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                Or continue with
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {oauthProviders.map((p) => (
+                  <Button
+                    key={p.provider}
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    onClick={() => handleOAuthStart(p.provider as 'google' | 'github')}
+                  >
+                    {p.provider === 'google' ? 'Google' : 'GitHub'}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </AuthLayout>
   );
 };

@@ -85,11 +85,34 @@ const Sidebar = () => {
               <span>{t('premium.navSubscription')}</span>
             </NavLink>
           </li>
+          {profile?.role === 'artist' ? (
+            <li>
+              <NavLink to="/artist/studio" className={navItemClass}>
+                <Icon name="Mic" size={20} />
+                <span>Artist Studio</span>
+              </NavLink>
+            </li>
+          ) : (
+            <li>
+              <NavLink to="/become-artist" className={navItemClass}>
+                <Icon name="Mic" size={20} />
+                <span>Become an Artist</span>
+              </NavLink>
+            </li>
+          )}
           {profile?.role === 'admin' && (
             <li>
               <NavLink to="/admin" className={navItemClass}>
                 <Icon name="Settings" size={20} />
                 <span>{t('common.adminPanel')}</span>
+              </NavLink>
+            </li>
+          )}
+          {profile?.role === 'moderator' && (
+            <li>
+              <NavLink to="/admin/artist-applications" className={navItemClass}>
+                <Icon name="AlertTriangle" size={20} />
+                <span>Moderation Panel</span>
               </NavLink>
             </li>
           )}
