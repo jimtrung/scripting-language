@@ -6,7 +6,7 @@ This guide deploys the complete **Resonance Music Streaming** stack (PostgreSQL,
 
 ## 1. VPS Prerequisites
 - **OS:** Ubuntu 22.04 / 24.04 LTS or Debian 12 (minimum 2 vCPU, 2 GB RAM, 20 GB SSD).
-- **Domain:** Point `A` records for `odersport.click` and `www.odersport.click` to your VPS IPv4 address.
+- **Domain:** Point `A` records for `jimtrung.xyz` and `www.jimtrung.xyz` to your VPS IPv4 address.
 - **Software:** Docker Engine + Docker Compose plugin (`docker compose version`).
 
 ```bash
@@ -46,7 +46,7 @@ Generate strong secrets for `JWT_SECRET`, `DB_PASSWORD`, `RUSTFS_SECRET_KEY`, an
 openssl rand -hex 32
 ```
 
-Set `APP_BASE_URL`, `FRONTEND_URL`, and `ALLOWED_HOSTS` to `https://odersport.click` (already configured in `.env.production`).
+Set `APP_BASE_URL`, `FRONTEND_URL`, and `ALLOWED_HOSTS` to `https://jimtrung.xyz` (already configured in `.env.production`).
 
 ---
 
@@ -74,18 +74,18 @@ Run Caddy on the host (or host Nginx + Certbot) to terminate HTTPS automatically
 1. In `.env.production`, set `HTTP_PORT=8080` and restart `web`.
 2. Install Caddy and copy `deploy/Caddyfile` to `/etc/caddy/Caddyfile`:
    ```caddyfile
-   www.odersport.click {
-       redir https://odersport.click{uri} permanent
+   www.jimtrung.xyz {
+       redir https://jimtrung.xyz{uri} permanent
    }
 
-   odersport.click {
+   jimtrung.xyz {
        encode gzip zstd
        reverse_proxy 127.0.0.1:8080
    }
    ```
 3. Reload Caddy: `sudo systemctl reload caddy`.
 
-Your VNPay IPN URL is now `https://odersport.click/api/payments/vnpay/ipn` (and MoMo IPN is `https://odersport.click/api/payments/momo/callback`).
+Your VNPay IPN URL is now `https://jimtrung.xyz/api/payments/vnpay/ipn` (and MoMo IPN is `https://jimtrung.xyz/api/payments/momo/callback`).
 
 ---
 

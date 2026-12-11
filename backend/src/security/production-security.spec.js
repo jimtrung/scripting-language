@@ -273,14 +273,14 @@ describe('Production Security Hardening Suite', () => {
     it('verifies Turnstile tokens, rejects token replay, and fails secure when provider is unreachable', async () => {
       process.env.CAPTCHA_PROVIDER = 'turnstile';
       process.env.CAPTCHA_SECRET_KEY = 'turnstile-secret';
-      process.env.CAPTCHA_EXPECTED_HOSTNAME = 'odersport.click';
+      process.env.CAPTCHA_EXPECTED_HOSTNAME = 'jimtrung.xyz';
 
       const svc = new CaptchaService();
       const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({
         ok: true,
         json: async () => ({
           success: true,
-          hostname: 'odersport.click',
+          hostname: 'jimtrung.xyz',
           action: 'signup',
         }),
       });

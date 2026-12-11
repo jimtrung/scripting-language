@@ -86,7 +86,7 @@ const SettingsPage = () => {
       setTfaCode('');
       setRecoveryCodes(res.recoveryCodes || []);
       setRemainingCodes((res.recoveryCodes || []).length);
-      setSecurityMsg('Two-factor authentication enabled! Save your recovery codes now.');
+      setSecurityMsg(t('security.enabledSuccess'));
     } catch (err: any) {
       setSecurityErr(err?.response?.data?.message || 'Invalid verification code');
     } finally {
@@ -110,7 +110,7 @@ const SettingsPage = () => {
       setRemainingCodes((res.recoveryCodes || []).length);
       setTfaCode('');
       setTfaPassword('');
-      setSecurityMsg('New recovery codes generated. Previous codes are now invalid.');
+      setSecurityMsg(t('security.regeneratedSuccess'));
     } catch (err: any) {
       setSecurityErr(err?.response?.data?.message || 'Could not regenerate recovery codes');
     } finally {
@@ -135,7 +135,7 @@ const SettingsPage = () => {
       setRecoveryCodes(null);
       setTfaCode('');
       setTfaPassword('');
-      setSecurityMsg('Two-factor authentication has been disabled.');
+      setSecurityMsg(t('security.disabledSuccess'));
     } catch (err: any) {
       setSecurityErr(err?.response?.data?.message || 'Could not disable 2FA');
     } finally {
@@ -160,7 +160,7 @@ const SettingsPage = () => {
     try {
       await authApi.unlinkOAuth(provider);
       setOauthAccounts((prev) => prev.filter((a) => a.provider !== provider));
-      setSecurityMsg(`Unlinked ${provider} account.`);
+      setSecurityMsg(t('security.unlinkedSuccess', { provider }));
     } catch (err: any) {
       setSecurityErr(err?.response?.data?.message || `Unable to unlink ${provider}`);
     }
@@ -282,7 +282,7 @@ const SettingsPage = () => {
 
       {/* Security Section: 2FA & Linked OAuth Accounts */}
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Security & Authentication</h2>
+        <h2 className={styles.sectionTitle}>{t('security.sectionTitle')}</h2>
         <div className={styles.card}>
           {securityErr && (
             <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(239,68,68,0.14)', color: '#f87171', fontSize: 13, marginBottom: 12 }}>
@@ -297,16 +297,16 @@ const SettingsPage = () => {
 
           <div className={styles.settingRow}>
             <div className={styles.settingInfo}>
-              <span className={styles.settingLabel}>Two-Factor Authentication (TOTP)</span>
+              <span className={styles.settingLabel}>{t('security.twoFactorTitle')}</span>
               <span className={styles.settingDesc}>
                 {tfaEnabled
-                  ? `Enabled (${remainingCodes} single-use recovery codes remaining)`
-                  : 'Protect your account with Google Authenticator, Microsoft Authenticator, or Authy.'}
+                  ? t('security.twoFactorEnabledDesc', { count: remainingCodes })
+                  : t('security.twoFactorDisabledDesc')}
               </span>
             </div>
             {!tfaEnabled && !tfaSetup && (
               <Button onClick={handleBegin2fa} disabled={securityBusy}>
-                Enable 2FA
+                {t('security.enable2fa')}
               </Button>
             )}
           </div>
@@ -314,7 +314,7 @@ const SettingsPage = () => {
           {tfaSetup && !tfaEnabled && (
             <div style={{ padding: '16px 0', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-                Scan this QR code in your authenticator app or enter the manual key below, then verify with a 6-digit code:
+                {t('security.scanQrPrompt')}
               </p>
               <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
                 <img
@@ -331,13 +331,13 @@ const SettingsPage = () => {
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       type="text"
-                      placeholder="Enter 6-digit code"
+                      placeholder={t('security.enter6Digit')}
                       value={tfaCode}
                       onChange={(e) => setTfaCode(e.target.value)}
                       style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
                     />
                     <Button onClick={handleVerify2faSetup} disabled={securityBusy}>
-                      Verify & Activate
+                      {t('security.verifyAndActivate')}
                     </Button>
                   </div>
                 </div>
@@ -350,23 +350,23 @@ const SettingsPage = () => {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
                   type="password"
-                  placeholder="Current password"
+                  placeholder={t('security.currentPassword')}
                   value={tfaPassword}
                   onChange={(e) => setTfaPassword(e.target.value)}
                   style={{ flex: 1, minWidth: 160, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
                 />
                 <input
                   type="text"
-                  placeholder="6-digit OTP code"
+                  placeholder={t('security.otpPlaceholder')}
                   value={tfaCode}
                   onChange={(e) => setTfaCode(e.target.value)}
                   style={{ width: 160, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-subtle)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
                 />
                 <Button variant="secondary" onClick={handleRegenerateCodes} disabled={securityBusy}>
-                  Regenerate Codes
+                  {t('security.regenerateCodes')}
                 </Button>
                 <Button variant="secondary" onClick={handleDisable2fa} disabled={securityBusy}>
-                  Disable 2FA
+                  {t('security.disable2fa')}
                 </Button>
               </div>
             </div>
@@ -375,7 +375,7 @@ const SettingsPage = () => {
           {recoveryCodes && recoveryCodes.length > 0 && (
             <div style={{ padding: 14, borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--border-subtle)', marginTop: 10 }}>
               <strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
-                Save these single-use recovery codes (shown once):
+                {t('security.saveRecoveryCodes')}
               </strong>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 6, fontFamily: 'var(--font-mono)', fontSize: 13 }}>
                 {recoveryCodes.map((c) => (
@@ -389,9 +389,9 @@ const SettingsPage = () => {
 
           <div className={styles.settingRow} style={{ marginTop: 12, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
             <div className={styles.settingInfo}>
-              <span className={styles.settingLabel}>Linked OAuth Accounts</span>
+              <span className={styles.settingLabel}>{t('security.linkedOAuthTitle')}</span>
               <span className={styles.settingDesc}>
-                Connect Google or GitHub for passwordless sign-in.
+                {t('security.linkedOAuthDesc')}
               </span>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -401,7 +401,7 @@ const SettingsPage = () => {
                   variant="secondary"
                   onClick={() => handleUnlinkOAuth(acc.provider)}
                 >
-                  Unlink {acc.provider} ({acc.email || 'linked'})
+                  {t('security.unlinkProvider', { provider: acc.provider, email: acc.email || t('security.linked') })}
                 </Button>
               ))}
               {oauthProviders
@@ -412,7 +412,7 @@ const SettingsPage = () => {
                     variant="secondary"
                     onClick={() => handleLinkOAuth(p.provider as 'google' | 'github')}
                   >
-                    Link {p.provider === 'google' ? 'Google' : 'GitHub'}
+                    {t('security.linkProvider', { provider: p.provider === 'google' ? 'Google' : 'GitHub' })}
                   </Button>
                 ))}
             </div>

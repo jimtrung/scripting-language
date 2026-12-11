@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time Ubuntu / Debian VPS bootstrap script for Resonance (odersport.click)
+# One-time Ubuntu / Debian VPS bootstrap script for Resonance (jimtrung.xyz)
 # Run as root on the VPS:
 #   curl -fsSL https://raw.githubusercontent.com/jimtrung/scripting-language/master/deploy/setup-vps.sh | bash
 set -euo pipefail
@@ -16,7 +16,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 systemctl enable --now docker
 
-echo "=== 2. Installing Caddy (automatic HTTPS for odersport.click) ==="
+echo "=== 2. Installing Caddy (automatic HTTPS for jimtrung.xyz) ==="
 if ! command -v caddy >/dev/null 2>&1; then
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
@@ -39,7 +39,7 @@ else
   git reset --hard origin/master
 fi
 
-echo "=== 5. Configuring Caddy for odersport.click ==="
+echo "=== 5. Configuring Caddy for jimtrung.xyz ==="
 cp "${DEPLOY_DIR}/deploy/Caddyfile" /etc/caddy/Caddyfile
 systemctl enable --now caddy
 systemctl reload caddy

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { authApi } from '../../api/auth.api';
-import { setCookie } from '../../utils/cookie';
 import AuthLayout from '../../components/common/AuthLayout';
 import FormField from '../../components/common/FormField/FormField';
 import Alert from '../../components/common/Alert';
@@ -11,6 +11,7 @@ import styles from './SigninPage.module.css';
 const RESEND_COOLDOWN = 60;
 
 const VerifyEmailPage = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -23,9 +24,7 @@ const VerifyEmailPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(
-    initialEmail
-      ? `We sent a 6-digit verification code to ${initialEmail}.`
-      : null,
+    initialEmail ? t('verifyEmail.sentTo', { email: initialEmail }) : null,
   );
   const [cooldown, setCooldown] = useState(initialEmail ? RESEND_COOLDOWN : 0);
 
@@ -45,11 +44,11 @@ const VerifyEmailPage = () => {
     const trimmedEmail = email.trim();
     const trimmedOtp = otp.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError('Please enter a valid email address.');
+      setError(t('verifyEmail.invalidEmail'));
       return;
     }
     if (!/^\d{6}$/.test(trimmedOtp)) {
-      setError('Please enter the 6-digit OTP code from your email.');
+      setError(t('verifyEmail.invalidOtp'));
       return;
     }
 
@@ -60,28 +59,10 @@ const VerifyEmailPage = () => {
         otp: trimmedOtp,
       });
 
-      const accessToken = res?.accessToken || res?.access_token;
-      const refreshToken = res?.refreshToken || res?.refresh_token;
-
-      if (accessToken) {
-        setCookie('access_token', accessToken, 2);
-        localStorage.setItem('access_token', accessToken);
-      }
-      if (refreshToken) {
-        setCookie('refresh_token', refreshToken, 168);
-        localStorage.setItem('refresh_token', refreshToken);
-      }
-
-      if (accessToken) {
-        navigate('/');
-      } else {
-        navigate('/signin');
-      }
+      const hasSession = Boolean(res?.accessToken || res?.access_token || res?.verified);
+      navigate(hasSession ? '/' : '/signin');
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message ||
-          'Invalid or expired verification code. Please try again.',
-      );
+      setError(err?.response?.data?.message || t('verifyEmail.verifyFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -90,33 +71,30 @@ const VerifyEmailPage = () => {
   const handleResend = async () => {
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError('Please enter your email address first.');
+      setError(t('verifyEmail.enterEmailFirst'));
       return;
     }
     setError(null);
     setInfo(null);
     try {
       const res = await authApi.resendVerificationEmail({ email: trimmedEmail });
-      setInfo(res?.message || 'A new verification code has been sent.');
+      setInfo(res?.message || t('verifyEmail.resentSuccess'));
       setCooldown(RESEND_COOLDOWN);
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message ||
-          'Could not resend verification code. Please try again later.',
-      );
+      setError(err?.response?.data?.message || t('verifyEmail.resendFailed'));
     }
   };
 
   return (
     <AuthLayout
-      overline="EMAIL VERIFICATION"
-      title="Verify your account"
-      subtitle="Enter the 6-digit OTP sent to your email to activate your account."
+      overline={t('verifyEmail.overline')}
+      title={t('verifyEmail.title')}
+      subtitle={t('verifyEmail.subtitle')}
       footer={
         <p className={styles.footerLine}>
-          Already verified?{' '}
+          {t('verifyEmail.alreadyVerified')}{' '}
           <Link to="/signin" className={styles.inlineLink}>
-            Sign in
+            {t('auth.signin')}
           </Link>
         </p>
       }
@@ -149,7 +127,7 @@ const VerifyEmailPage = () => {
           id="verify-otp"
           name="otp"
           type="text"
-          label="6-Digit OTP Code"
+          label={t('verifyEmail.otpLabel')}
           icon="Lock"
           placeholder="123456"
           maxLength={6}

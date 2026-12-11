@@ -40,7 +40,7 @@ jobs:
           npm --prefix frontend run build
 
   deploy:
-    name: Deploy to VPS (odersport.click)
+    name: Deploy to VPS (jimtrung.xyz)
     needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

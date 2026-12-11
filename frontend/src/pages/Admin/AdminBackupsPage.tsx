@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { adminApi } from '../../api/admin.api';
 import { useAdminToast } from './components/AdminToast';
 import {
@@ -30,6 +31,7 @@ function formatBytes(bytes: number): string {
 }
 
 export const AdminBackupsPage = () => {
+  const { t } = useTranslation();
   const { notify } = useAdminToast();
   const [backups, setBackups] = useState<BackupRecord[]>([]);
   const [retention, setRetention] = useState<{ retentionDays?: number; maxCount?: number } | null>(null);
@@ -46,7 +48,7 @@ export const AdminBackupsPage = () => {
       setBackups(res?.backups || []);
       setRetention(res?.retentionPolicy || null);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Unable to load backup history');
+      setError(err?.response?.data?.message || t('admin.backups.loadError'));
     } finally {
       setLoading(false);
     }
@@ -60,10 +62,10 @@ export const AdminBackupsPage = () => {
     setCreating(true);
     try {
       await adminApi.createBackup();
-      notify('Encrypted database backup created and checksummed.', 'success');
+      notify(t('admin.backups.createSuccess'), 'success');
       await loadBackups();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Backup failed', 'error');
+      notify(err?.response?.data?.message || t('admin.backups.createError'), 'error');
     } finally {
       setCreating(false);
     }
@@ -75,15 +77,15 @@ export const AdminBackupsPage = () => {
       const res = await adminApi.verifyBackup(id);
       if (res?.verified) {
         notify(
-          `Integrity verified (${formatBytes(res.decryptedBytes)} plaintext, SHA-256 & AES-256-GCM OK).`,
+          t('admin.backups.verifySuccess', { size: formatBytes(res.decryptedBytes) }),
           'success',
         );
       } else {
-        notify('Backup integrity verification failed!', 'error');
+        notify(t('admin.backups.verifyFailed'), 'error');
       }
       await loadBackups();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Verification failed', 'error');
+      notify(err?.response?.data?.message || t('admin.backups.verifyFailed'), 'error');
     } finally {
       setVerifyingId(null);
     }
@@ -96,11 +98,11 @@ export const AdminBackupsPage = () => {
     <div className={ui.pageStack}>
       <div className={ui.pageHeader}>
         <div>
-          <h1 className={ui.pageTitle}>Database Backups & Integrity</h1>
+          <h1 className={ui.pageTitle}>{t('admin.backups.title')}</h1>
           <p className={ui.pageSubtitle}>
-            AES-256-GCM encrypted PostgreSQL snapshots with SHA-256 integrity verification.
+            {t('admin.backups.subtitle')}
             {retention
-              ? ` Retention: ${retention.retentionDays ?? 14} days / max ${retention.maxCount ?? 20} snapshots.`
+              ? ` ${t('admin.backups.retention', { days: retention.retentionDays ?? 14, max: retention.maxCount ?? 20 })}`
               : ''}
           </p>
         </div>
@@ -111,7 +113,7 @@ export const AdminBackupsPage = () => {
             onClick={handleCreateBackup}
             disabled={creating}
           >
-            {creating ? 'Creating Encrypted Backup...' : 'Run Manual Backup'}
+            {creating ? t('admin.backups.creating') : t('admin.backups.runManual')}
           </button>
         </div>
       </div>
@@ -119,21 +121,21 @@ export const AdminBackupsPage = () => {
       <section className={ui.panel}>
         {backups.length === 0 ? (
           <AdminEmptyState
-            title="No backups recorded yet"
-            description="Run a manual backup to create an AES-256-GCM encrypted snapshot with SHA-256 checksums."
+            title={t('admin.backups.emptyTitle')}
+            description={t('admin.backups.emptyDesc')}
           />
         ) : (
           <div className={ui.tableWrap}>
             <table className={ui.table}>
               <thead>
                 <tr>
-                  <th>Backup File</th>
-                  <th>Size</th>
-                  <th>Algorithm</th>
-                  <th>Ciphertext SHA-256</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th>{t('admin.backups.colFile')}</th>
+                  <th>{t('admin.backups.colSize')}</th>
+                  <th>{t('admin.backups.colAlgorithm')}</th>
+                  <th>{t('admin.backups.colSha256')}</th>
+                  <th>{t('admin.backups.colStatus')}</th>
+                  <th>{t('admin.backups.colCreated')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('admin.backups.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -171,7 +173,7 @@ export const AdminBackupsPage = () => {
                         onClick={() => handleVerifyBackup(b.id)}
                         disabled={verifyingId === b.id}
                       >
-                        {verifyingId === b.id ? 'Verifying...' : 'Verify Integrity'}
+                        {verifyingId === b.id ? t('admin.backups.verifying') : t('admin.backups.verifyBtn')}
                       </button>
                     </td>
                   </tr>

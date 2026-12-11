@@ -159,13 +159,13 @@ const SigninPage = () => {
 
   return (
     <AuthLayout
-      overline={mfaToken ? 'TWO-FACTOR AUTHENTICATION' : t('auth.signinOverline')}
-      title={mfaToken ? 'Verify your identity' : t('auth.signinTitle')}
+      overline={mfaToken ? t('security.twoFactorOverline') : t('auth.signinOverline')}
+      title={mfaToken ? t('security.verifyIdentityTitle') : t('auth.signinTitle')}
       subtitle={
         mfaToken
           ? useRecoveryCode
-            ? 'Enter one of your single-use recovery codes.'
-            : 'Enter the 6-digit code from your authenticator app.'
+            ? t('security.enterRecoverySubtitle')
+            : t('security.enterOtpSubtitle')
           : t('auth.signinSubtitle')
       }
       footer={
@@ -189,7 +189,7 @@ const SigninPage = () => {
             id="signin-2fa-code"
             name="code"
             type="text"
-            label={useRecoveryCode ? 'Recovery Code' : 'Authenticator Code'}
+            label={useRecoveryCode ? t('security.recoveryCodeLabel') : t('security.authenticatorCodeLabel')}
             icon="Lock"
             placeholder={useRecoveryCode ? 'XXXX-XXXX' : '123456'}
             autoComplete="one-time-code"
@@ -210,7 +210,7 @@ const SigninPage = () => {
               }}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
             >
-              {useRecoveryCode ? 'Use authenticator app code' : 'Use a recovery code instead'}
+              {useRecoveryCode ? t('security.useAuthenticatorInstead') : t('security.useRecoveryInstead')}
             </button>
             <button
               type="button"
@@ -222,13 +222,13 @@ const SigninPage = () => {
               }}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
             >
-              Back to password
+              {t('security.backToPassword')}
             </button>
           </div>
 
           <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>
             {isLoading && <span className={styles.spinner} aria-hidden="true" />}
-            {isLoading ? 'Verifying...' : 'Verify & Sign In'}
+            {isLoading ? t('security.verifying') : t('security.verifyAndSignIn')}
           </Button>
         </form>
       ) : (
@@ -295,7 +295,7 @@ const SigninPage = () => {
           {oauthProviders.length > 0 && (
             <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                Or continue with
+                {t('auth.orContinueWith')}
               </div>
               <div style={{ display: 'flex', gap: 10 }}>
                 {oauthProviders.map((p) => (
