@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../../../components/Icons/Icons';
 import styles from '../AdminLayout.module.css';
 
@@ -79,26 +80,29 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   open,
   title,
   description,
-  confirmLabel = 'Confirm',
+  confirmLabel,
   danger = true,
   busy = false,
   onCancel,
   onConfirm,
-}) => (
-  <AdminDialog open={open} title={title} onClose={onCancel}>
-    <p className={styles.modalBodyText}>{description}</p>
-    <div className={styles.modalActions}>
-      <button type="button" className={styles.btn} onClick={onCancel} disabled={busy}>
-        Cancel
-      </button>
-      <button
-        type="button"
-        className={`${styles.btn} ${danger ? styles.btnDanger : styles.btnPrimary}`}
-        onClick={onConfirm}
-        disabled={busy}
-      >
-        {busy ? 'Processing...' : confirmLabel}
-      </button>
-    </div>
-  </AdminDialog>
-);
+}) => {
+  const { t } = useTranslation();
+  return (
+    <AdminDialog open={open} title={title} onClose={onCancel}>
+      <p className={styles.modalBodyText}>{description}</p>
+      <div className={styles.modalActions}>
+        <button type="button" className={styles.btn} onClick={onCancel} disabled={busy}>
+          {t('admin.common.cancel')}
+        </button>
+        <button
+          type="button"
+          className={`${styles.btn} ${danger ? styles.btnDanger : styles.btnPrimary}`}
+          onClick={onConfirm}
+          disabled={busy}
+        >
+          {busy ? t('admin.dialog.processing') : confirmLabel || t('admin.dialog.confirm')}
+        </button>
+      </div>
+    </AdminDialog>
+  );
+};

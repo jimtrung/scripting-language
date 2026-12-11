@@ -147,7 +147,7 @@ async function bootstrap() {
   // Double-Submit Cookie CSRF protection for cookie-authenticated mutations
   app.use(createCsrfMiddleware());
 
-  // Configurable distributed (Redis-backed) IP rate limiting
+  // Configurable distributed (Redis-backed) per-user rate limiting
   const envInt = (name, fallback) => {
     const parsed = Number.parseInt(process.env[name] || '', 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   premiumApi,
   formatVnd,
@@ -15,6 +16,7 @@ type SubTab = 'plans' | 'subscriptions' | 'payments';
 const PAGE_SIZE = 10;
 
 const AdminPremiumSection = () => {
+  const { t } = useTranslation();
   const { notify } = useAdminToast();
   const [subTab, setSubTab] = useState<SubTab>('plans');
   const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
@@ -201,18 +203,16 @@ const AdminPremiumSection = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>06 / Monetization</span>
-          <h2 className={styles.pageTitle}>Premium & Payments</h2>
-          <p className={styles.pageSub}>
-            Configure Monthly & Yearly Premium pricing, manage memberships, and reconcile VNPay transactions.
-          </p>
+          <span className={styles.pageOverline}>{t('admin.premium.overline')}</span>
+          <h2 className={styles.pageTitle}>{t('admin.premium.title')}</h2>
+          <p className={styles.pageSub}>{t('admin.premium.subtitle')}</p>
         </div>
         <div className={styles.tabStrip} role="tablist" aria-label="Premium management tabs">
           {(
             [
-              ['plans', 'Pricing'],
-              ['subscriptions', 'Subscriptions'],
-              ['payments', 'Payments'],
+              ['plans', t('admin.premium.tabPricing')],
+              ['subscriptions', t('admin.premium.tabSubscriptions')],
+              ['payments', t('admin.premium.tabPayments')],
             ] as [SubTab, string][]
           ).map(([key, label]) => (
             <button
@@ -237,34 +237,38 @@ const AdminPremiumSection = () => {
         plans.length === 0 ? (
           <AdminEmptyState
             icon="Headphones"
-            title="No billing plans configured"
-            description="Run database migration 0021 to seed Premium Monthly and Yearly options."
+            title={t('admin.premium.emptyPlansTitle')}
+            description={t('admin.premium.emptyPlansDesc')}
           />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Billing Option</th>
-                  <th>Interval</th>
-                  <th>Duration</th>
-                  <th>Price</th>
-                  <th>Status</th>
-                  <th>Actions</th>
+                  <th>{t('admin.premium.colBillingOption')}</th>
+                  <th>{t('admin.premium.colInterval')}</th>
+                  <th>{t('admin.premium.colDuration')}</th>
+                  <th>{t('admin.premium.colPrice')}</th>
+                  <th>{t('admin.common.status')}</th>
+                  <th>{t('admin.common.actions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {plans.map((p) => (
                   <tr key={p.id}>
                     <td><strong>{p.name}</strong></td>
-                    <td><span className={styles.badge}>{p.billingInterval}</span></td>
+                    <td>
+                      <span className={styles.badge}>
+                        {p.billingInterval === 'yearly' ? t('premium.yearly') : t('premium.monthly')}
+                      </span>
+                    </td>
                     <td className={styles.monoCell}>
-                      {p.durationMonths} {p.durationMonths === 1 ? 'month' : 'months'}
+                      {p.durationMonths} {p.durationMonths === 1 ? t('premium.monthUnit') : t('premium.monthsUnit')}
                     </td>
                     <td className={styles.monoCell}>{formatVnd(p.price)}</td>
                     <td>
                       <span className={`${styles.badge} ${p.isActive ? styles.badgeAccent : styles.badgeWarn}`}>
-                        {p.isActive ? 'Active' : 'Inactive'}
+                        {p.isActive ? t('admin.premium.active') : t('admin.premium.inactive')}
                       </span>
                     </td>
                     <td>
@@ -275,7 +279,7 @@ const AdminPremiumSection = () => {
                           disabled={busyId === p.id}
                           onClick={() => setPriceModal({ plan: p, value: String(p.price), err: '' })}
                         >
-                          Edit Price
+                          {t('admin.premium.editPrice')}
                         </button>
                         <button
                           type="button"
@@ -283,7 +287,7 @@ const AdminPremiumSection = () => {
                           disabled={busyId === p.id}
                           onClick={() => handleTogglePlanActive(p)}
                         >
-                          {p.isActive ? 'Deactivate' : 'Activate'}
+                          {p.isActive ? t('admin.premium.deactivate') : t('admin.premium.activate')}
                         </button>
                       </div>
                     </td>
@@ -300,7 +304,7 @@ const AdminPremiumSection = () => {
               type="search"
               className={styles.input}
               aria-label="Search subscriptions"
-              placeholder="Search user by username or email..."
+              placeholder={t('admin.premium.searchSubsPlaceholder')}
               value={subSearch}
               onChange={(e) => setSubSearch(e.target.value)}
             />
@@ -308,19 +312,19 @@ const AdminPremiumSection = () => {
           {subscriptions.length === 0 ? (
             <AdminEmptyState
               icon="Users"
-              title="No subscriptions found"
-              description="Active and historical Premium subscriptions will appear here."
+              title={t('admin.premium.emptySubsTitle')}
+              description={t('admin.premium.emptySubsDesc')}
             />
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>User</th>
-                    <th>Billing</th>
-                    <th>Status</th>
-                    <th>Expires</th>
-                    <th>Actions</th>
+                    <th>{t('admin.users.colUser')}</th>
+                    <th>{t('admin.premium.colBilling')}</th>
+                    <th>{t('admin.common.status')}</th>
+                    <th>{t('admin.premium.colExpires')}</th>
+                    <th>{t('admin.common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -330,9 +334,11 @@ const AdminPremiumSection = () => {
                         <div style={{ fontWeight: 600 }}>{s.username}</div>
                         <div className={styles.monoCell}>{s.email}</div>
                       </td>
-                      <td>Premium ({s.billingInterval === 'yearly' ? 'Yearly' : 'Monthly'})</td>
+                      <td>Premium ({s.billingInterval === 'yearly' ? t('premium.yearly') : t('premium.monthly')})</td>
                       <td>
-                        <span className={`${styles.badge} ${statusBadge(s.status)}`}>{s.status}</span>
+                        <span className={`${styles.badge} ${statusBadge(s.status)}`}>
+                          {t(`subscription.statuses.${s.status}`, { defaultValue: s.status })}
+                        </span>
                       </td>
                       <td className={styles.monoCell}>
                         {s.endDate ? new Date(s.endDate).toLocaleDateString() : '—'}
@@ -345,7 +351,7 @@ const AdminPremiumSection = () => {
                             disabled={busyId === s.id}
                             onClick={() => handleReactivateSub(s)}
                           >
-                            Reactivate
+                            {t('admin.premium.reactivate')}
                           </button>
                         ) : (
                           <button
@@ -354,7 +360,7 @@ const AdminPremiumSection = () => {
                             disabled={busyId === s.id}
                             onClick={() => setSuspendModal({ sub: s, reason: '' })}
                           >
-                            Suspend
+                            {t('admin.premium.suspend')}
                           </button>
                         )}
                       </td>
@@ -380,31 +386,31 @@ const AdminPremiumSection = () => {
               value={payStatusFilter}
               onChange={(e) => setPayStatusFilter(e.target.value)}
             >
-              <option value="">All Statuses</option>
-              <option value="Pending">Pending</option>
-              <option value="Succeeded">Succeeded</option>
-              <option value="Failed">Failed</option>
-              <option value="Expired">Expired</option>
-              <option value="Refunded">Refunded</option>
+              <option value="">{t('subscription.allStatuses')}</option>
+              <option value="Pending">{t('subscription.statuses.Pending')}</option>
+              <option value="Succeeded">{t('subscription.statuses.Succeeded')}</option>
+              <option value="Failed">{t('subscription.statuses.Failed')}</option>
+              <option value="Expired">{t('subscription.statuses.Expired')}</option>
+              <option value="Refunded">{t('subscription.statuses.Refunded')}</option>
             </select>
           </div>
           {payments.length === 0 ? (
             <AdminEmptyState
               icon="Headphones"
-              title="No payment transactions"
-              description="VNPay checkout transactions matching this filter will appear here."
+              title={t('admin.premium.emptyPaymentsTitle')}
+              description={t('admin.premium.emptyPaymentsDesc')}
             />
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Reference</th>
-                    <th>User</th>
-                    <th>Provider</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th>{t('admin.premium.colReference')}</th>
+                    <th>{t('admin.users.colUser')}</th>
+                    <th>{t('admin.premium.colProvider')}</th>
+                    <th>{t('admin.premium.colAmount')}</th>
+                    <th>{t('admin.common.status')}</th>
+                    <th>{t('admin.common.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -415,7 +421,9 @@ const AdminPremiumSection = () => {
                       <td><span className={styles.badge}>{p.provider}</span></td>
                       <td className={styles.monoCell}>{formatVnd(p.amount)}</td>
                       <td>
-                        <span className={`${styles.badge} ${statusBadge(p.status)}`}>{p.status}</span>
+                        <span className={`${styles.badge} ${statusBadge(p.status)}`}>
+                          {t(`subscription.statuses.${p.status}`, { defaultValue: p.status })}
+                        </span>
                       </td>
                       <td>
                         <div className={styles.actions}>
@@ -431,7 +439,7 @@ const AdminPremiumSection = () => {
                                 })
                               }
                             >
-                              Reconcile
+                              {t('admin.premium.reconcile')}
                             </button>
                           )}
                           {p.status === 'Succeeded' && (
@@ -448,7 +456,7 @@ const AdminPremiumSection = () => {
                                 })
                               }
                             >
-                              Refund
+                              {t('admin.premium.refund')}
                             </button>
                           )}
                         </div>
@@ -471,15 +479,15 @@ const AdminPremiumSection = () => {
       {/* Edit Price Dialog */}
       <AdminDialog
         open={Boolean(priceModal)}
-        title={priceModal ? `Update Price: ${priceModal.plan.name}` : 'Update Price'}
-        description="Changes take effect immediately for new Premium checkouts."
+        title={priceModal ? t('admin.premium.updatePriceTitle', { name: priceModal.plan.name }) : t('admin.premium.editPrice')}
+        description={t('admin.premium.updatePriceDesc')}
         onClose={() => setPriceModal(null)}
       >
         {priceModal && (
           <form onSubmit={handleSavePrice}>
             <div className={styles.fieldGroup}>
               <label htmlFor="plan-price-input" className={styles.fieldLabel}>
-                Price (VND)
+                {t('admin.premium.priceVndLabel')}
               </label>
               <input
                 id="plan-price-input"
@@ -495,14 +503,14 @@ const AdminPremiumSection = () => {
             </div>
             <div className={styles.modalActions}>
               <button type="button" className={styles.btn} onClick={() => setPriceModal(null)}>
-                Cancel
+                {t('admin.common.cancel')}
               </button>
               <button
                 type="submit"
                 className={`${styles.btn} ${styles.btnPrimary}`}
                 disabled={busyId === priceModal.plan.id}
               >
-                {busyId === priceModal.plan.id ? 'Saving...' : 'Save Price'}
+                {busyId === priceModal.plan.id ? t('admin.common.saving') : t('admin.premium.savePrice')}
               </button>
             </div>
           </form>
@@ -512,10 +520,10 @@ const AdminPremiumSection = () => {
       {/* Suspend Subscription Dialog */}
       <AdminDialog
         open={Boolean(suspendModal)}
-        title="Suspend Subscription"
+        title={t('admin.premium.suspendTitle')}
         description={
           suspendModal
-            ? `Suspend Premium access for ${suspendModal.sub.username}?`
+            ? t('admin.premium.suspendDesc', { username: suspendModal.sub.username })
             : undefined
         }
         onClose={() => setSuspendModal(null)}
@@ -524,13 +532,13 @@ const AdminPremiumSection = () => {
           <form onSubmit={handleConfirmSuspend}>
             <div className={styles.fieldGroup}>
               <label htmlFor="suspend-reason-input" className={styles.fieldLabel}>
-                Reason
+                {t('admin.premium.reasonLabel')}
               </label>
               <input
                 id="suspend-reason-input"
                 type="text"
                 className={styles.input}
-                placeholder="e.g. Policy violation or chargeback"
+                placeholder={t('admin.premium.suspendPlaceholder')}
                 value={suspendModal.reason}
                 onChange={(e) => setSuspendModal({ ...suspendModal, reason: e.target.value })}
                 required
@@ -538,14 +546,14 @@ const AdminPremiumSection = () => {
             </div>
             <div className={styles.modalActions}>
               <button type="button" className={styles.btn} onClick={() => setSuspendModal(null)}>
-                Cancel
+                {t('admin.common.cancel')}
               </button>
               <button
                 type="submit"
                 className={`${styles.btn} ${styles.btnDanger}`}
                 disabled={busyId === suspendModal.sub.id}
               >
-                {busyId === suspendModal.sub.id ? 'Suspending...' : 'Suspend Subscription'}
+                {busyId === suspendModal.sub.id ? t('admin.premium.suspending') : t('admin.premium.suspendConfirm')}
               </button>
             </div>
           </form>
@@ -555,10 +563,13 @@ const AdminPremiumSection = () => {
       {/* Reconcile Payment Dialog */}
       <AdminDialog
         open={Boolean(reconcileModal)}
-        title="Reconcile Payment"
+        title={t('admin.premium.reconcileTitle')}
         description={
           reconcileModal
-            ? `Confirm settlement for ${reconcileModal.payment.referenceCode} (${formatVnd(reconcileModal.payment.amount)}) and activate Premium.`
+            ? t('admin.premium.reconcileDesc', {
+                ref: reconcileModal.payment.referenceCode,
+                amount: formatVnd(reconcileModal.payment.amount),
+              })
             : undefined
         }
         onClose={() => setReconcileModal(null)}
@@ -567,7 +578,7 @@ const AdminPremiumSection = () => {
           <form onSubmit={handleConfirmReconcile}>
             <div className={styles.fieldGroup}>
               <label htmlFor="reconcile-note-input" className={styles.fieldLabel}>
-                Audit Note
+                {t('admin.premium.auditNoteLabel')}
               </label>
               <input
                 id="reconcile-note-input"
@@ -580,14 +591,14 @@ const AdminPremiumSection = () => {
             </div>
             <div className={styles.modalActions}>
               <button type="button" className={styles.btn} onClick={() => setReconcileModal(null)}>
-                Cancel
+                {t('admin.common.cancel')}
               </button>
               <button
                 type="submit"
                 className={`${styles.btn} ${styles.btnPrimary}`}
                 disabled={busyId === reconcileModal.payment.id}
               >
-                {busyId === reconcileModal.payment.id ? 'Reconciling...' : 'Confirm & Activate'}
+                {busyId === reconcileModal.payment.id ? t('admin.premium.reconciling') : t('admin.premium.reconcileConfirm')}
               </button>
             </div>
           </form>
@@ -597,10 +608,10 @@ const AdminPremiumSection = () => {
       {/* Refund Payment Dialog */}
       <AdminDialog
         open={Boolean(refundModal)}
-        title="Process Refund"
+        title={t('admin.premium.refundTitle')}
         description={
           refundModal
-            ? `Record full or partial refund for ${refundModal.payment.referenceCode}. Full refunds revoke Premium access.`
+            ? t('admin.premium.refundDesc', { ref: refundModal.payment.referenceCode })
             : undefined
         }
         onClose={() => setRefundModal(null)}
@@ -609,7 +620,7 @@ const AdminPremiumSection = () => {
           <form onSubmit={handleConfirmRefund}>
             <div className={styles.fieldGroup}>
               <label htmlFor="refund-amount-input" className={styles.fieldLabel}>
-                Refund Amount (VND)
+                {t('admin.premium.refundAmountLabel')}
               </label>
               <input
                 id="refund-amount-input"
@@ -625,13 +636,13 @@ const AdminPremiumSection = () => {
             </div>
             <div className={styles.fieldGroup}>
               <label htmlFor="refund-reason-input" className={styles.fieldLabel}>
-                Reason
+                {t('admin.premium.reasonLabel')}
               </label>
               <input
                 id="refund-reason-input"
                 type="text"
                 className={styles.input}
-                placeholder="Customer refund request"
+                placeholder={t('admin.premium.refundPlaceholder')}
                 value={refundModal.reason}
                 onChange={(e) => setRefundModal({ ...refundModal, reason: e.target.value })}
                 required
@@ -639,14 +650,14 @@ const AdminPremiumSection = () => {
             </div>
             <div className={styles.modalActions}>
               <button type="button" className={styles.btn} onClick={() => setRefundModal(null)}>
-                Cancel
+                {t('admin.common.cancel')}
               </button>
               <button
                 type="submit"
                 className={`${styles.btn} ${styles.btnDanger}`}
                 disabled={busyId === refundModal.payment.id}
               >
-                {busyId === refundModal.payment.id ? 'Refunding...' : 'Confirm Refund'}
+                {busyId === refundModal.payment.id ? t('admin.premium.refunding') : t('admin.premium.refundConfirm')}
               </button>
             </div>
           </form>

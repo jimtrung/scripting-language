@@ -16,7 +16,7 @@ import {
 } from './totp';
 import { generatePkcePair, verifyGoogleIdToken } from '../auth/oauth.service';
 import { getClientIp } from './security-logger';
-import { createRateLimiter } from './rate-limit';
+import { createRateLimiter, resetRateLimiters } from './rate-limit';
 import { createCsrfMiddleware, CSRF_COOKIE_NAME } from './csrf.middleware';
 import { CaptchaService } from './captcha.service';
 import {
@@ -33,6 +33,7 @@ import {
   getJwtSecret,
   getJwtIssuer,
   getJwtAudience,
+  JWT_ALGORITHM,
 } from '../auth/jwt-auth.guard';
 import { REQUIRED_TABLES } from '../database/initialize';
 
@@ -256,6 +257,70 @@ describe('Production Security Hardening Suite', () => {
       expect(nextCount).toBe(2);
       expect(blockedRes.statusCode).toBe(429);
       expect(Number(blockedRes.headers['Retry-After'])).toBeGreaterThan(0);
+    });
+
+    it('rate limits per authenticated user rather than blocking other users on the same IP', () => {
+      process.env.DISABLE_RATE_LIMIT = 'false';
+      resetRateLimiters();
+      const limiter = createRateLimiter({
+        name: 'test-per-user',
+        windowMs: 60_000,
+        max: 2,
+      });
+
+      const makeRes = () => {
+        const headers = {};
+        const res = {
+          statusCode: 200,
+          headers,
+          body: null,
+          setHeader: (k, v) => { headers[k] = v; },
+          status: (code) => { res.statusCode = code; return res; },
+          json: (b) => { res.body = b; return res; },
+        };
+        return res;
+      };
+
+      const tokenA = jwt.sign(
+        { sub: '11111111-1111-4111-8111-111111111111', role: 'listener', type: 'access' },
+        getJwtSecret(),
+        { algorithm: JWT_ALGORITHM, issuer: getJwtIssuer(), audience: getJwtAudience(), expiresIn: '1h' },
+      );
+      const tokenB = jwt.sign(
+        { sub: '22222222-2222-4222-8222-222222222222', role: 'listener', type: 'access' },
+        getJwtSecret(),
+        { algorithm: JWT_ALGORITHM, issuer: getJwtIssuer(), audience: getJwtAudience(), expiresIn: '1h' },
+      );
+
+      const sharedIp = '198.51.100.88';
+      const reqUserA = {
+        socket: { remoteAddress: sharedIp },
+        headers: { authorization: `Bearer ${tokenA}` },
+        method: 'GET',
+        url: '/track',
+      };
+      const reqUserB = {
+        socket: { remoteAddress: sharedIp },
+        headers: { authorization: `Bearer ${tokenB}` },
+        method: 'GET',
+        url: '/track',
+      };
+
+      let allowedA = 0;
+      limiter(reqUserA, makeRes(), () => allowedA++);
+      limiter(reqUserA, makeRes(), () => allowedA++);
+      const blockedA = makeRes();
+      limiter(reqUserA, blockedA, () => allowedA++);
+
+      expect(allowedA).toBe(2);
+      expect(blockedA.statusCode).toBe(429);
+
+      // User B on the exact same IP is completely unaffected
+      let allowedB = 0;
+      const resB = makeRes();
+      limiter(reqUserB, resB, () => allowedB++);
+      expect(allowedB).toBe(1);
+      expect(resB.statusCode).toBe(200);
     });
   });
 

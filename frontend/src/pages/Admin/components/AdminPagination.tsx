@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../../../components/Icons/Icons';
 import styles from '../AdminLayout.module.css';
 
@@ -15,6 +16,7 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
   total,
   onPageChange,
 }) => {
+  const { t } = useTranslation();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(total, page * pageSize);
@@ -22,7 +24,7 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
   return (
     <div className={styles.paginationBar}>
       <span className={styles.paginationMeta}>
-        Showing <strong>{start}–{end}</strong> of <strong>{total}</strong>
+        {t('admin.pagination.showing')} <strong>{start}–{end}</strong> {t('admin.pagination.of')} <strong>{total}</strong>
       </span>
       <div className={styles.paginationControls}>
         <button
@@ -30,10 +32,10 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
           className={styles.btn}
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
-          aria-label="Previous page"
+          aria-label={t('admin.pagination.previous')}
         >
           <Icon name="ChevronLeft" size={14} />
-          <span>Previous</span>
+          <span>{t('admin.pagination.previous')}</span>
         </button>
         <span className={styles.paginationPage}>
           {page} / {totalPages}
@@ -43,9 +45,9 @@ export const AdminPagination: React.FC<AdminPaginationProps> = ({
           className={styles.btn}
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
-          aria-label="Next page"
+          aria-label={t('admin.pagination.next')}
         >
-          <span>Next</span>
+          <span>{t('admin.pagination.next')}</span>
           <Icon name="ChevronRight" size={14} />
         </button>
       </div>

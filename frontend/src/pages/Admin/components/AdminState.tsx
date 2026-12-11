@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Icon, type IconName } from '../../../components/Icons/Icons';
 import styles from '../AdminLayout.module.css';
 
@@ -29,16 +30,19 @@ export const AdminEmptyState: React.FC<{
 export const AdminErrorState: React.FC<{
   message: string;
   onRetry?: () => void;
-}> = ({ message, onRetry }) => (
-  <div className={styles.errorStateBox} role="alert">
-    <div className={styles.errorStateHead}>
-      <Icon name="AlertTriangle" size={18} />
-      <span>{message}</span>
+}> = ({ message, onRetry }) => {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.errorStateBox} role="alert">
+      <div className={styles.errorStateHead}>
+        <Icon name="AlertTriangle" size={18} />
+        <span>{message}</span>
+      </div>
+      {onRetry && (
+        <button type="button" className={styles.btn} onClick={onRetry}>
+          {t('admin.retry')}
+        </button>
+      )}
     </div>
-    {onRetry && (
-      <button type="button" className={styles.btn} onClick={onRetry}>
-        Retry
-      </button>
-    )}
-  </div>
-);
+  );
+};

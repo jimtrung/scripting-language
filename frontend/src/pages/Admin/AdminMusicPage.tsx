@@ -142,8 +142,8 @@ const AdminMusicPage = () => {
       ) : filtered.length === 0 ? (
         <AdminEmptyState
           icon="Music"
-          title="No matching tracks"
-          description="Try clearing your search query or access filter."
+          title={t('admin.music.emptyTitle')}
+          description={t('admin.music.emptyDesc')}
           action={
             <button
               type="button"
@@ -153,7 +153,7 @@ const AdminMusicPage = () => {
                 setAccessFilter('all');
               }}
             >
-              Reset Filters
+              {t('admin.common.clearFilters')}
             </button>
           }
         />
@@ -163,16 +163,16 @@ const AdminMusicPage = () => {
             <thead>
               <tr>
                 <th className={styles.thSortable} onClick={() => toggleSort('title')}>
-                  Track {sort?.key === 'title' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.music.colTrack')} {sort?.key === 'title' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th className={styles.thSortable} onClick={() => toggleSort('artist')}>
-                  Artist {sort?.key === 'artist' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.music.colArtist')} {sort?.key === 'artist' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th className={styles.thSortable} onClick={() => toggleSort('duration')}>
-                  Duration {sort?.key === 'duration' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.music.colDuration')} {sort?.key === 'duration' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
-                <th>Access</th>
-                <th>Actions</th>
+                <th>{t('admin.music.colAccess')}</th>
+                <th>{t('admin.common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -202,7 +202,7 @@ const AdminMusicPage = () => {
                     </td>
                     <td>
                       <span className={`${styles.badge} ${tr.isPrem ? styles.badgeAccent : ''}`}>
-                        {tr.isPrem ? 'Premium Only' : 'Standard'}
+                        {tr.isPrem ? t('admin.music.premiumOnly') : t('admin.music.standard')}
                       </span>
                     </td>
                     <td>
@@ -211,7 +211,7 @@ const AdminMusicPage = () => {
                         className={`${styles.btn} ${styles.btnDanger}`}
                         onClick={() => setDeleteTarget(tr)}
                       >
-                        Delete
+                        {t('admin.common.delete')}
                       </button>
                     </td>
                   </tr>
@@ -230,13 +230,13 @@ const AdminMusicPage = () => {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete Track"
+        title={t('admin.music.deleteTitle')}
         description={
           deleteTarget
-            ? `Permanently delete track "${deleteTarget.title}"? This removes it from all playlists.`
+            ? t('admin.music.deleteConfirm', { title: deleteTarget.title })
             : ''
         }
-        confirmLabel="Delete Track"
+        confirmLabel={t('admin.common.delete')}
         busy={busy}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
