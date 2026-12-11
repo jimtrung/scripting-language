@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { addPlaylist } from '../../store/homeDataSlice';
 import { setLikedSongIds } from '../../store/uiSlice';
@@ -20,13 +21,13 @@ interface Tab {
   label: string;
 }
 
-const tabs: Tab[] = [
-  { id: 'playlists', label: 'Playlists' },
-  { id: 'liked', label: 'Liked Songs' },
-];
-
 const LibraryPage = () => {
+  const { t } = useTranslation();
   const dispatch = useDispatch();
+  const tabs: Tab[] = [
+    { id: 'playlists', label: t('library.playlists') },
+    { id: 'liked', label: t('library.likedSongs') },
+  ];
   const navigate = useNavigate();
   const location = useLocation();
   const [activeTab, setActiveTab] = useState<'playlists' | 'liked'>(
@@ -67,7 +68,7 @@ const LibraryPage = () => {
     e.preventDefault();
     const trimmed = playlistName.trim();
     if (!trimmed) {
-      setCreateError('Please enter a playlist name.');
+      setCreateError(t('library.nameRequired'));
       return;
     }
 
@@ -82,7 +83,7 @@ const LibraryPage = () => {
       setShowCreateModal(false);
     } catch (err) {
       console.error('Failed to create playlist:', err);
-      setCreateError('Could not create playlist. Please try again.');
+      setCreateError(t('library.createError'));
     } finally {
       setCreating(false);
     }
@@ -92,14 +93,14 @@ const LibraryPage = () => {
     <div className={styles.page}>
       {/* Header */}
       <header className={styles.header}>
-        <h1 className={styles.title}>Your Library</h1>
+        <h1 className={styles.title}>{t('library.title')}</h1>
         <div className={styles.actions}>
           <button
             type="button"
             className={styles.actionBtn}
             onClick={() => navigate('/search')}
-            aria-label="Search library"
-            title="Search"
+            aria-label={t('library.searchLibrary')}
+            title={t('common.search')}
           >
             <Icon name="Search" size={18} />
           </button>
@@ -112,7 +113,7 @@ const LibraryPage = () => {
             }}
           >
             <Icon name="Plus" size={16} />
-            <span>New Playlist</span>
+            <span>{t('library.newPlaylist')}</span>
           </Button>
         </div>
       </header>
@@ -146,8 +147,8 @@ const LibraryPage = () => {
             <div className={styles.likedCardIcon}>
               <Icon name="Heart" size={28} />
             </div>
-            <h3 className={styles.likedCardTitle}>Liked Songs</h3>
-            <p className={styles.likedCardMeta}>{likedSongIds.length} songs</p>
+            <h3 className={styles.likedCardTitle}>{t('library.likedSongs')}</h3>
+            <p className={styles.likedCardMeta}>{t('library.songsCount', { count: likedSongIds.length })}</p>
           </div>
 
           {apiPlaylists.map((playlist: Playlist) => (

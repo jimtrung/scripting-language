@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { setQueue, setIsPlaying, toggleShuffle } from '../../store/playerSlice';
 import { upsertPlaylist } from '../../store/homeDataSlice';
@@ -17,6 +18,7 @@ import { useEffect, useState } from 'react';
 import { playlistApi, mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
 
 const PlaylistPage = () => {
+  const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -92,7 +94,7 @@ const PlaylistPage = () => {
   if (loading) {
     return (
       <div className={styles.page}>
-        <div style={{ padding: '2rem' }}>Loading playlist...</div>
+        <div style={{ padding: '2rem' }}>{t('playlist.loading')}</div>
       </div>
     );
   }
@@ -101,8 +103,8 @@ const PlaylistPage = () => {
     return (
       <div className={styles.page}>
         <div style={{ padding: '2rem' }}>
-          <h1>Playlist not found</h1>
-          <p>{error || 'The playlist could not be loaded. Please try again.'}</p>
+          <h1>{t('playlist.notFound')}</h1>
+          <p>{error || t('playlist.loadError')}</p>
         </div>
       </div>
     );

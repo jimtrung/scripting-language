@@ -49,41 +49,52 @@ const AdminLayoutShell = () => {
 
   const isModeratorOnly = profile?.role === 'moderator';
 
+  const routeTitleKeys: Record<string, string> = {
+    '/admin': 'admin.routes.overview',
+    '/admin/users': 'admin.routes.users',
+    '/admin/artists': 'admin.routes.artists',
+    '/admin/artist-applications': 'admin.routes.artistApplications',
+    '/admin/music': 'admin.routes.music',
+    '/admin/moderation': 'admin.routes.moderation',
+    '/admin/premium': 'admin.routes.premium',
+    '/admin/backups': 'admin.routes.backups',
+  };
+
   const navGroups: NavGroupDef[] = isModeratorOnly
     ? [
         {
-          title: 'Review & Moderation',
+          title: t('admin.groups.catalogTrust'),
           items: [
-            { to: '/admin/artist-applications', label: 'Artist Applications', icon: 'Mic' },
-            { to: '/admin/moderation', label: 'Moderation', icon: 'AlertTriangle' },
+            { to: '/admin/artist-applications', label: t('admin.nav.applications'), icon: 'Mic' },
+            { to: '/admin/moderation', label: t('admin.nav.moderation'), icon: 'AlertTriangle' },
           ],
         },
       ]
     : [
         {
-          title: 'Overview',
+          title: t('admin.groups.overview'),
           items: [{ to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true }],
         },
         {
-          title: 'Directory',
+          title: t('admin.groups.directory'),
           items: [
             { to: '/admin/users', label: t('common.manageUsers'), icon: 'Users' },
             { to: '/admin/artists', label: t('common.manageArtists'), icon: 'Mic' },
-            { to: '/admin/artist-applications', label: 'Artist Applications', icon: 'Check' },
+            { to: '/admin/artist-applications', label: t('admin.nav.applications'), icon: 'Check' },
           ],
         },
         {
-          title: 'Catalog & Trust',
+          title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
-            { to: '/admin/moderation', label: 'Moderation', icon: 'AlertTriangle' },
+            { to: '/admin/moderation', label: t('admin.nav.moderation'), icon: 'AlertTriangle' },
           ],
         },
         {
-          title: 'Monetization & Security',
+          title: t('admin.groups.monetizationSecurity'),
           items: [
-            { to: '/admin/premium', label: 'Premium & Payments', icon: 'Headphones' },
-            { to: '/admin/backups', label: 'Database Backups', icon: 'Lock' },
+            { to: '/admin/premium', label: t('admin.nav.premium'), icon: 'Headphones' },
+            { to: '/admin/backups', label: t('admin.nav.backups'), icon: 'Lock' },
           ],
         },
       ];
@@ -120,7 +131,9 @@ const AdminLayoutShell = () => {
     navigate('/signin', { replace: true });
   };
 
-  const currentTitle = ROUTE_TITLES[location.pathname] || 'Admin';
+  const currentTitle = routeTitleKeys[location.pathname]
+    ? t(routeTitleKeys[location.pathname])
+    : ROUTE_TITLES[location.pathname] || 'Admin';
   const isOverview = location.pathname === '/admin';
   const adminInitial = (profile?.username || profile?.name || 'A').charAt(0).toUpperCase();
 

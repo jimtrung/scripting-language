@@ -140,7 +140,7 @@ const VerifyEmailPage = () => {
         />
 
         <Button type="submit" fullWidth disabled={isLoading}>
-          {isLoading ? 'Verifying...' : 'Verify Email'}
+          {isLoading ? t('verifyEmail.verifying') : t('verifyEmail.verifyButton')}
         </Button>
 
         <Button
@@ -150,7 +150,9 @@ const VerifyEmailPage = () => {
           disabled={cooldown > 0}
           onClick={handleResend}
         >
-          {cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend verification code'}
+          {cooldown > 0
+            ? t('verifyEmail.resendIn', { seconds: cooldown })
+            : t('verifyEmail.resendButton')}
         </Button>
       </form>
     </AuthLayout>
