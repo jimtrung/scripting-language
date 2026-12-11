@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { adminApi, type AdminArtistApplication } from '../../api/admin.api';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
@@ -6,6 +7,7 @@ import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
 
 const AdminArtistApplicationsPage = () => {
+  const { t } = useTranslation();
   const { notify } = useAdminToast();
   const [applications, setApplications] = useState<AdminArtistApplication[]>([]);
   const [statusFilter, setStatusFilter] = useState('pending');
@@ -82,12 +84,9 @@ const AdminArtistApplicationsPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>Creator Onboarding</span>
-          <h2 className={styles.pageTitle}>Artist Applications</h2>
-          <p className={styles.pageSub}>
-            Review listener requests to become verified artists. Approving promotes the user role to
-            Artist and creates their artist profile.
-          </p>
+          <span className={styles.pageOverline}>{t('admin.applications.overline')}</span>
+          <h2 className={styles.pageTitle}>{t('admin.applications.title')}</h2>
+          <p className={styles.pageSub}>{t('admin.applications.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <select
@@ -96,21 +95,21 @@ const AdminArtistApplicationsPage = () => {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="all">All Statuses</option>
+            <option value="pending">{t('admin.moderation.pending')}</option>
+            <option value="approved">{t('admin.moderation.approved')}</option>
+            <option value="rejected">{t('admin.moderation.rejected')}</option>
+            <option value="all">{t('admin.moderation.allStatuses')}</option>
           </select>
           <input
             type="search"
             className={styles.input}
             aria-label="Search artist applications"
-            placeholder="Search stage name, user, genre..."
+            placeholder={t('admin.applications.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
-            Refresh
+            {t('admin.common.refresh')}
           </button>
         </div>
       </header>
@@ -122,11 +121,11 @@ const AdminArtistApplicationsPage = () => {
       ) : filtered.length === 0 ? (
         <AdminEmptyState
           icon="Mic"
-          title="No artist applications"
+          title={t('admin.applications.emptyTitle')}
           description={
             statusFilter === 'pending'
-              ? 'All pending artist registration requests have been reviewed.'
-              : 'No applications match the selected filter.'
+              ? t('admin.applications.emptyPending')
+              : t('admin.applications.emptyFiltered')
           }
         />
       ) : (
@@ -134,10 +133,10 @@ const AdminArtistApplicationsPage = () => {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Applicant / Stage Name</th>
-                <th>Genre & Bio</th>
-                <th>Portfolio</th>
-                <th>Submitted</th>
+                <th>{t('admin.applications.colApplicant')}</th>
+                <th>{t('admin.applications.colGenreBio')}</th>
+                <th>{t('admin.applications.colPortfolio')}</th>
+                <th>{t('admin.applications.colSubmitted')}</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>

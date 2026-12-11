@@ -13,12 +13,16 @@ interface BackupRecord {
   id: string;
   databaseName: string;
   fileName: string;
-  fileSizeBytes: number;
-  sha256Ciphertext: string;
-  sha256Plaintext: string;
-  encryptionAlgorithm: string;
+  fileSize?: number;
+  fileSizeBytes?: number;
+  sha256Hash?: string;
+  sha256Ciphertext?: string;
+  plaintextSha256?: string;
+  encryptionAlg?: string;
+  encryptionAlgorithm?: string;
   status: string;
-  triggerType: string;
+  triggerType?: string;
+  errorMessage?: string | null;
   verifiedAt?: string | null;
   createdAt: string;
 }
@@ -44,8 +48,8 @@ export const AdminBackupsPage = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await adminApi.listBackups();
-      setBackups(res?.backups || []);
+      const res: any = await adminApi.listBackups();
+      setBackups(Array.isArray(res) ? res : res?.backups || []);
       setRetention(res?.retentionPolicy || null);
     } catch (err: any) {
       setError(err?.response?.data?.message || t('admin.backups.loadError'));
@@ -139,29 +143,32 @@ export const AdminBackupsPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {backups.map((b) => (
+                {backups.map((b) => {
+                  const sizeVal = Number(b.fileSize ?? b.fileSizeBytes ?? 0);
+                  const algVal = b.encryptionAlg || b.encryptionAlgorithm || 'aes-256-gcm';
+                  const hashVal = b.sha256Hash || b.sha256Ciphertext || '';
+                  const statusLower = (b.status || '').toLowerCase();
+                  const isOk = statusLower === 'verified' || statusLower === 'completed';
+                  return (
                   <tr key={b.id}>
                     <td>
                       <strong>{b.fileName}</strong>
-                      <div className={ui.mutedCell}>{b.databaseName} ({b.triggerType})</div>
+                      <div className={ui.mutedCell}>
+                        {b.databaseName}
+                        {b.errorMessage ? ` — ${b.errorMessage}` : ''}
+                      </div>
                     </td>
-                    <td>{formatBytes(b.fileSizeBytes)}</td>
+                    <td>{formatBytes(sizeVal)}</td>
                     <td>
-                      <span className={ui.badgeNeutral}>{b.encryptionAlgorithm || 'aes-256-gcm'}</span>
+                      <span className={ui.badgeNeutral}>{algVal}</span>
                     </td>
                     <td>
                       <code style={{ fontSize: 12 }}>
-                        {(b.sha256Ciphertext || '').slice(0, 16)}…
+                        {hashVal ? `${hashVal.slice(0, 16)}…` : '—'}
                       </code>
                     </td>
                     <td>
-                      <span
-                        className={
-                          b.status === 'verified' || b.status === 'completed'
-                            ? ui.badgeSuccess
-                            : ui.badgeDanger
-                        }
-                      >
+                      <span className={isOk ? ui.badgeSuccess : ui.badgeDanger}>
                         {b.status}
                       </span>
                     </td>
@@ -171,13 +178,14 @@ export const AdminBackupsPage = () => {
                         type="button"
                         className={ui.btnSecondary}
                         onClick={() => handleVerifyBackup(b.id)}
-                        disabled={verifyingId === b.id}
+                        disabled={verifyingId === b.id || !isOk}
                       >
                         {verifyingId === b.id ? t('admin.backups.verifying') : t('admin.backups.verifyBtn')}
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

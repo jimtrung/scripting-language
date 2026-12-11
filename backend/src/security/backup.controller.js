@@ -23,7 +23,11 @@ export class BackupController {
   @Bind(Req())
   async listBackups(req) {
     await requireRole(req, ['admin']);
-    return this.backupService.listBackups();
+    const backups = await this.backupService.listBackups();
+    return {
+      backups,
+      retentionPolicy: this.backupService.getRetentionPolicy(),
+    };
   }
 
   @Post()
@@ -31,7 +35,8 @@ export class BackupController {
   @HttpCode(HttpStatus.CREATED)
   async createBackup(req) {
     const actor = await requireRole(req, ['admin']);
-    return this.backupService.createBackup({ triggeredBy: actor.userId });
+    const backup = await this.backupService.createBackup({ triggeredBy: actor.userId });
+    return { backup };
   }
 
   @Post(':id/verify')

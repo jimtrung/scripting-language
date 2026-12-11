@@ -102,9 +102,9 @@ const AdminArtistsPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>03 / Directory</span>
+          <span className={styles.pageOverline}>{t('admin.artists.overline')}</span>
           <h2 className={styles.pageTitle}>{t('common.manageArtists')}</h2>
-          <p className={styles.pageSub}>Browse, inspect, and moderate artist profiles.</p>
+          <p className={styles.pageSub}>{t('admin.artists.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <select
@@ -113,15 +113,15 @@ const AdminArtistsPage = () => {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
-            <option value="all">All Status</option>
-            <option value="verified">Verified</option>
-            <option value="pending">Unverified</option>
+            <option value="all">{t('admin.common.allStatus')}</option>
+            <option value="verified">{t('admin.common.verified')}</option>
+            <option value="pending">{t('admin.common.unverified')}</option>
           </select>
           <input
             type="search"
             className={styles.input}
             aria-label="Search artists"
-            placeholder="Search artists..."
+            placeholder={t('admin.artists.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -135,8 +135,8 @@ const AdminArtistsPage = () => {
       ) : filtered.length === 0 ? (
         <AdminEmptyState
           icon="Mic"
-          title="No matching artists"
-          description="Try clearing your search or verification filter."
+          title={t('admin.artists.emptyTitle')}
+          description={t('admin.artists.emptyDesc')}
           action={
             <button
               type="button"
@@ -146,7 +146,7 @@ const AdminArtistsPage = () => {
                 setFilter('all');
               }}
             >
-              Reset Filters
+              {t('admin.common.clearFilters')}
             </button>
           }
         />
@@ -156,13 +156,13 @@ const AdminArtistsPage = () => {
             <thead>
               <tr>
                 <th className={styles.thSortable} onClick={() => toggleSort('name')}>
-                  Artist {sort?.key === 'name' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.artists.colArtist')} {sort?.key === 'name' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th className={styles.thSortable} onClick={() => toggleSort('followers')}>
-                  Followers {sort?.key === 'followers' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.artists.colFollowers')} {sort?.key === 'followers' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
-                <th>Verification</th>
-                <th>Actions</th>
+                <th>{t('admin.artists.colStatus')}</th>
+                <th>{t('admin.common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -190,7 +190,7 @@ const AdminArtistsPage = () => {
                     <td className={styles.monoCell}>{a.followersNum.toLocaleString()}</td>
                     <td>
                       <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
-                        {verified ? 'Verified' : 'Pending'}
+                        {verified ? t('admin.common.verified') : t('admin.common.pending')}
                       </span>
                     </td>
                     <td>
@@ -199,14 +199,14 @@ const AdminArtistsPage = () => {
                           to={`/profile/${encodeURIComponent(a.username || a.name || a.id)}`}
                           className={styles.btn}
                         >
-                          View Profile
+                          {t('admin.common.view')}
                         </Link>
                         <button
                           type="button"
                           className={`${styles.btn} ${styles.btnDanger}`}
                           onClick={() => setDeleteTarget(a)}
                         >
-                          Delete
+                          {t('admin.common.delete')}
                         </button>
                       </div>
                     </td>
@@ -226,13 +226,13 @@ const AdminArtistsPage = () => {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete Artist"
+        title={t('admin.artists.deleteTitle')}
         description={
           deleteTarget
-            ? `Permanently remove artist "${deleteTarget.name}" from the catalog?`
+            ? t('admin.artists.deleteConfirm', { name: deleteTarget.name })
             : ''
         }
-        confirmLabel="Delete Artist"
+        confirmLabel={t('admin.common.delete')}
         busy={busy}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}

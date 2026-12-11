@@ -9,7 +9,7 @@ import {
   BadRequestException,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { Op } from '../database/orm';
+import { Op, sequelize } from '../database/orm';
 import { DatabaseBackup } from '../database/models';
 import { isUuid } from '../database/pool';
 import { logSecurityEvent } from './security-logger';
@@ -90,6 +90,38 @@ export function decryptAndVerifyBackupBuffer(
 export class BackupService {
   constructor() {
     this._timer = null;
+    this._tableReady = false;
+  }
+
+  async _ensureBackupTable() {
+    if (this._tableReady) return;
+    await sequelize.query(`
+      CREATE TABLE IF NOT EXISTS database_backups (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        database_name TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        file_size BIGINT NOT NULL DEFAULT 0,
+        sha256_hash TEXT NOT NULL,
+        plaintext_sha256 TEXT,
+        encryption_alg TEXT NOT NULL DEFAULT 'aes-256-gcm',
+        iv_hex TEXT NOT NULL,
+        auth_tag_hex TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('Completed', 'Verified', 'Failed', 'Pruned')),
+        triggered_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        error_message TEXT,
+        verified_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    this._tableReady = true;
+  }
+
+  getRetentionPolicy() {
+    return {
+      retentionDays: Math.max(parseInt(process.env.BACKUP_RETENTION_DAYS || '14', 10) || 14, 1),
+      maxCount: Math.max(parseInt(process.env.BACKUP_MAX_COUNT || '20', 10) || 20, 1),
+    };
   }
 
   _getBackupDir() {
@@ -121,6 +153,7 @@ export class BackupService {
   }
 
   async listBackups(limit = 30) {
+    await this._ensureBackupTable();
     const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 30, 1), 100);
     return DatabaseBackup.findAll({
       attributes: [
@@ -147,6 +180,7 @@ export class BackupService {
    * Execute an encrypted PostgreSQL backup (pg_dump -> AES-256-GCM -> SHA-256 -> private disk).
    */
   async createBackup({ triggeredBy = null } = {}) {
+    await this._ensureBackupTable();
     const backupDir = this._getBackupDir();
     fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
 
@@ -245,6 +279,7 @@ export class BackupService {
    * Verify both ciphertext SHA-256 integrity and AES-256-GCM decryption + plaintext SHA-256.
    */
   async verifyBackup(backupId) {
+    await this._ensureBackupTable();
     if (!isUuid(backupId)) {
       throw new NotFoundException('Backup not found');
     }

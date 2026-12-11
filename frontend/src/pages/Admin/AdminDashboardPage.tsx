@@ -59,18 +59,16 @@ const AdminDashboardPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>01 / Overview</span>
+          <span className={styles.pageOverline}>{t('admin.dashboard.overline')}</span>
           <h2 className={styles.pageTitle}>{t('common.dashboard')}</h2>
-          <p className={styles.pageSub}>
-            Live catalog totals, active Premium subscriptions, and recent platform transactions.
-          </p>
+          <p className={styles.pageSub}>{t('admin.dashboard.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
-            Refresh
+            {t('admin.common.refresh')}
           </button>
           <Link to="/admin/premium" className={`${styles.btn} ${styles.btnPrimary}`}>
-            Manage Premium
+            {t('admin.nav.premium')}
           </Link>
         </div>
       </header>
@@ -130,9 +128,9 @@ const AdminDashboardPage = () => {
 
             <article className={styles.statCard}>
               <div>
-                <span className={styles.statLabel}>Total Revenue</span>
+                <span className={styles.statLabel}>{t('common.revenue')}</span>
                 <span className={styles.statValue}>{formatVnd(stats?.totalRevenue ?? 0)}</span>
-                <span className={styles.statHint}>VND settled</span>
+                <span className={styles.statHint}>VND</span>
               </div>
               <span className={styles.statIcon} aria-hidden="true">
                 <Icon name="Check" size={18} />

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { artistApi, type MyArtistApplicationResponse } from '@/api/artist.api';
 import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/Icons/Icons';
@@ -21,6 +22,7 @@ const GENRE_OPTIONS = [
 ];
 
 const BecomeArtistPage: React.FC = () => {
+  const { t } = useTranslation();
   const { profile, getProfile } = useAuth();
   const navigate = useNavigate();
 
@@ -36,6 +38,7 @@ const BecomeArtistPage: React.FC = () => {
   const [portfolioUrl, setPortfolioUrl] = useState('');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarImgError, setAvatarImgError] = useState(false);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -55,17 +58,18 @@ const BecomeArtistPage: React.FC = () => {
         setStageName(profile.name);
       }
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load your artist registration status.');
+      setError(err?.response?.data?.message || t('becomeArtist.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [profile?.role, profile?.name]);
+  }, [profile?.role, profile?.name, t]);
 
   useEffect(() => {
     loadStatus();
   }, [loadStatus]);
 
   useEffect(() => {
+    setAvatarImgError(false);
     if (!avatarFile) {
       setAvatarPreview(null);
       return;
@@ -73,7 +77,7 @@ const BecomeArtistPage: React.FC = () => {
     const objectUrl = URL.createObjectURL(avatarFile);
     setAvatarPreview(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  }, [avatarFile]);
+  }, [avatarFile, profile?.avatarUrl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,7 +85,7 @@ const BecomeArtistPage: React.FC = () => {
     setSuccessMsg(null);
 
     if (stageName.trim().length < 2) {
-      setError('Stage name must be at least 2 characters.');
+      setError(t('becomeArtist.stageNameMin'));
       return;
     }
 
@@ -94,13 +98,11 @@ const BecomeArtistPage: React.FC = () => {
         portfolioUrl: portfolioUrl.trim() || undefined,
         avatar: avatarFile,
       });
-      setSuccessMsg(
-        'Your artist application has been submitted! An administrator or moderator will review it shortly.',
-      );
+      setSuccessMsg(t('becomeArtist.submitSuccess'));
       setAvatarFile(null);
       await loadStatus();
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Could not submit your artist application.');
+      setError(err?.response?.data?.message || t('becomeArtist.submitError'));
     } finally {
       setSubmitting(false);
     }
@@ -114,22 +116,19 @@ const BecomeArtistPage: React.FC = () => {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.overline}>Creator Program</span>
-          <h1 className={styles.title}>Become an Artist</h1>
-          <p className={styles.subtitle}>
-            Apply for a verified artist account to publish tracks, curate playlists, build your
-            follower base, and inspect real-time listening statistics.
-          </p>
+          <span className={styles.overline}>{t('becomeArtist.overline')}</span>
+          <h1 className={styles.title}>{t('becomeArtist.title')}</h1>
+          <p className={styles.subtitle}>{t('becomeArtist.subtitle')}</p>
         </div>
         <div className={styles.headerActions}>
           {isApprovedArtist && (
             <Link to="/artist/studio" className={styles.btnPrimary}>
               <Icon name="Mic" size={16} />
-              <span>Open Artist Studio</span>
+              <span>{t('becomeArtist.openStudio')}</span>
             </Link>
           )}
           <button type="button" className={styles.btn} onClick={loadStatus} disabled={loading}>
-            Refresh Status
+            {t('becomeArtist.refreshStatus')}
           </button>
         </div>
       </header>
@@ -139,7 +138,7 @@ const BecomeArtistPage: React.FC = () => {
 
       {loading ? (
         <div className={styles.card}>
-          <p className={styles.cardSub}>Loading your artist application status...</p>
+          <p className={styles.cardSub}>{t('becomeArtist.loading')}</p>
         </div>
       ) : isApprovedArtist ? (
         <div className={styles.card}>
@@ -147,15 +146,12 @@ const BecomeArtistPage: React.FC = () => {
             <div>
               <span className={`${styles.badge} ${styles.badgeApproved}`}>
                 <Icon name="Check" size={14} />
-                Artist Role Active
+                {t('becomeArtist.roleActive')}
               </span>
               <h2 className={styles.cardTitle} style={{ marginTop: 10 }}>
-                Welcome to Artist Studio, {statusData?.artist?.name || profile?.name}!
+                {t('becomeArtist.welcomeStudio', { name: statusData?.artist?.name || profile?.name || '' })}
               </h2>
-              <p className={styles.cardSub}>
-                Your account has been upgraded to the Artist role. You can now upload tracks,
-                create public playlists, receive followers, and track your performance stats.
-              </p>
+              <p className={styles.cardSub}>{t('becomeArtist.approvedDesc')}</p>
             </div>
             <div className={styles.headerActions}>
               <button
@@ -164,13 +160,13 @@ const BecomeArtistPage: React.FC = () => {
                 onClick={() => navigate('/artist/studio')}
               >
                 <Icon name="Music" size={16} />
-                <span>Go to Artist Studio</span>
+                <span>{t('becomeArtist.goToStudio')}</span>
               </button>
               <Link
                 to={`/profile/${encodeURIComponent(profile?.username || 'me')}`}
                 className={styles.btn}
               >
-                View Public Profile
+                {t('becomeArtist.viewPublicProfile')}
               </Link>
             </div>
           </div>
@@ -181,32 +177,29 @@ const BecomeArtistPage: React.FC = () => {
             {hasPending && latest ? (
               <>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                  <h2 className={styles.cardTitle}>Application Under Review</h2>
-                  <span className={`${styles.badge} ${styles.badgePending}`}>Pending Review</span>
+                  <h2 className={styles.cardTitle}>{t('becomeArtist.underReview')}</h2>
+                  <span className={`${styles.badge} ${styles.badgePending}`}>{t('becomeArtist.pendingBadge')}</span>
                 </div>
-                <p className={styles.cardSub}>
-                  An administrator or moderator is reviewing your artist registration request. Once
-                  approved, your account role will automatically become <strong>Artist</strong>.
-                </p>
+                <p className={styles.cardSub}>{t('becomeArtist.pendingDesc')}</p>
 
                 <div className={styles.statusMetaGrid}>
                   <div>
-                    <span className={styles.metaLabel}>Stage Name</span>
+                    <span className={styles.metaLabel}>{t('becomeArtist.stageName')}</span>
                     <span className={styles.metaValue}>{latest.stageName}</span>
                   </div>
                   <div>
-                    <span className={styles.metaLabel}>Primary Genre</span>
+                    <span className={styles.metaLabel}>{t('becomeArtist.primaryGenre')}</span>
                     <span className={styles.metaValue}>{latest.genre || '—'}</span>
                   </div>
                   <div>
-                    <span className={styles.metaLabel}>Submitted</span>
+                    <span className={styles.metaLabel}>{t('becomeArtist.submitted')}</span>
                     <span className={styles.metaValue}>
                       {new Date(latest.createdAt).toLocaleDateString()}
                     </span>
                   </div>
                   {latest.portfolioUrl && (
                     <div>
-                      <span className={styles.metaLabel}>Portfolio</span>
+                      <span className={styles.metaLabel}>{t('becomeArtist.portfolio')}</span>
                       <a
                         href={latest.portfolioUrl}
                         target="_blank"
@@ -214,7 +207,7 @@ const BecomeArtistPage: React.FC = () => {
                         className={styles.metaValue}
                         style={{ color: 'var(--accent-primary)' }}
                       >
-                        Open link
+                        {t('becomeArtist.openLink')}
                       </a>
                     </div>
                   )}
@@ -222,7 +215,7 @@ const BecomeArtistPage: React.FC = () => {
 
                 {latest.bio && (
                   <div>
-                    <span className={styles.metaLabel}>Artist Bio</span>
+                    <span className={styles.metaLabel}>{t('becomeArtist.artistBio')}</span>
                     <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                       {latest.bio}
                     </p>
@@ -232,39 +225,45 @@ const BecomeArtistPage: React.FC = () => {
             ) : (
               <>
                 <div>
-                  <h2 className={styles.cardTitle}>Artist Registration Form</h2>
-                  <p className={styles.cardSub}>
-                    Complete your creator profile below. Applications are reviewed by our Admin and
-                    Moderator team.
-                  </p>
+                  <h2 className={styles.cardTitle}>{t('becomeArtist.formTitle')}</h2>
+                  <p className={styles.cardSub}>{t('becomeArtist.formSubtitle')}</p>
                 </div>
 
                 {latest?.status === 'rejected' && (
                   <div className={styles.alertError}>
-                    <strong>Previous application was not approved.</strong>
+                    <strong>{t('becomeArtist.rejectedTitle')}</strong>
                     {latest.reviewNotes && (
-                      <div style={{ marginTop: 4 }}>Reviewer note: {latest.reviewNotes}</div>
+                      <div style={{ marginTop: 4 }}>
+                        {t('becomeArtist.reviewerNote', { note: latest.reviewNotes })}
+                      </div>
                     )}
-                    <div style={{ marginTop: 4 }}>
-                      You can update your details below and submit a new application.
-                    </div>
+                    <div style={{ marginTop: 4 }}>{t('becomeArtist.rejectedRetry')}</div>
                   </div>
                 )}
 
                 <form className={styles.form} onSubmit={handleSubmit}>
                   <div className={styles.avatarRow}>
                     <div className={styles.avatarPreview}>
-                      {avatarPreview ? (
-                        <img src={avatarPreview} alt="Avatar preview" />
-                      ) : profile?.avatarUrl ? (
-                        <img src={getCoverUrl(profile.avatarUrl)} alt="Current avatar" />
+                      {avatarPreview && !avatarImgError ? (
+                        <img
+                          src={avatarPreview}
+                          alt={t('becomeArtist.artistPhoto')}
+                          onError={() => setAvatarImgError(true)}
+                        />
+                      ) : profile?.avatarUrl && !avatarImgError ? (
+                        <img
+                          src={getCoverUrl(profile.avatarUrl)}
+                          alt={t('becomeArtist.artistPhoto')}
+                          onError={() => setAvatarImgError(true)}
+                        />
                       ) : (
-                        (stageName || profile?.username || 'A').charAt(0).toUpperCase()
+                        <span>{(stageName || profile?.username || 'A').charAt(0).toUpperCase()}</span>
                       )}
                     </div>
                     <div className={styles.fileInputWrap}>
                       <label className={styles.label} htmlFor="artist-avatar">
-                        Artist Photo <span className={styles.labelHint}>Optional · JPG/PNG/WebP</span>
+                        {t('becomeArtist.artistPhoto')}{' '}
+                        <span className={styles.labelHint}>{t('becomeArtist.photoHint')}</span>
                       </label>
                       <input
                         id="artist-avatar"
@@ -279,7 +278,7 @@ const BecomeArtistPage: React.FC = () => {
                   <div className={styles.formRow}>
                     <div className={styles.field}>
                       <label className={styles.label} htmlFor="stage-name">
-                        Stage / Artist Name *
+                        {t('becomeArtist.stageNameLabel')}
                       </label>
                       <input
                         id="stage-name"
@@ -287,7 +286,7 @@ const BecomeArtistPage: React.FC = () => {
                         required
                         minLength={2}
                         maxLength={80}
-                        placeholder="e.g. Luna Waves"
+                        placeholder={t('becomeArtist.stageNamePlaceholder')}
                         className={styles.input}
                         value={stageName}
                         onChange={(e) => setStageName(e.target.value)}
@@ -296,7 +295,7 @@ const BecomeArtistPage: React.FC = () => {
 
                     <div className={styles.field}>
                       <label className={styles.label} htmlFor="artist-genre">
-                        Primary Genre
+                        {t('becomeArtist.primaryGenre')}
                       </label>
                       <select
                         id="artist-genre"
@@ -315,13 +314,13 @@ const BecomeArtistPage: React.FC = () => {
 
                   <div className={styles.field}>
                     <label className={styles.label} htmlFor="artist-bio">
-                      Artist Bio
+                      {t('becomeArtist.artistBio')}
                       <span className={styles.labelHint}>{bio.length}/1000</span>
                     </label>
                     <textarea
                       id="artist-bio"
                       maxLength={1000}
-                      placeholder="Tell listeners and reviewers about your music, style, and upcoming releases..."
+                      placeholder={t('becomeArtist.bioPlaceholder')}
                       className={styles.textarea}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
@@ -330,12 +329,13 @@ const BecomeArtistPage: React.FC = () => {
 
                   <div className={styles.field}>
                     <label className={styles.label} htmlFor="portfolio-url">
-                      Portfolio / Demo Link <span className={styles.labelHint}>Optional</span>
+                      {t('becomeArtist.portfolioLabel')}{' '}
+                      <span className={styles.labelHint}>{t('becomeArtist.optional')}</span>
                     </label>
                     <input
                       id="portfolio-url"
                       type="url"
-                      placeholder="https://soundcloud.com/your-name or https://your-site.com"
+                      placeholder={t('becomeArtist.portfolioPlaceholder')}
                       className={styles.input}
                       value={portfolioUrl}
                       onChange={(e) => setPortfolioUrl(e.target.value)}
@@ -345,7 +345,9 @@ const BecomeArtistPage: React.FC = () => {
                   <div>
                     <button type="submit" className={styles.btnPrimary} disabled={submitting}>
                       <Icon name="Send" size={16} />
-                      <span>{submitting ? 'Submitting...' : 'Submit Artist Application'}</span>
+                      <span>
+                        {submitting ? t('becomeArtist.submitting') : t('becomeArtist.submitButton')}
+                      </span>
                     </button>
                   </div>
                 </form>
@@ -355,10 +357,8 @@ const BecomeArtistPage: React.FC = () => {
 
           <aside className={styles.card}>
             <div>
-              <h2 className={styles.cardTitle}>What You Unlock</h2>
-              <p className={styles.cardSub}>
-                Once approved by an Admin or Moderator, your account transitions to the Artist role.
-              </p>
+              <h2 className={styles.cardTitle}>{t('becomeArtist.unlockTitle')}</h2>
+              <p className={styles.cardSub}>{t('becomeArtist.unlockSubtitle')}</p>
             </div>
             <ul className={styles.perksList}>
               <li className={styles.perkItem}>
@@ -366,10 +366,8 @@ const BecomeArtistPage: React.FC = () => {
                   <Icon name="Music" size={18} />
                 </span>
                 <div>
-                  <p className={styles.perkTitle}>Upload & Manage Tracks</p>
-                  <p className={styles.perkDesc}>
-                    Publish audio tracks with custom cover art and optional Premium-only releases.
-                  </p>
+                  <p className={styles.perkTitle}>{t('becomeArtist.perk1Title')}</p>
+                  <p className={styles.perkDesc}>{t('becomeArtist.perk1Desc')}</p>
                 </div>
               </li>
               <li className={styles.perkItem}>
@@ -377,10 +375,8 @@ const BecomeArtistPage: React.FC = () => {
                   <Icon name="Playlist" size={18} />
                 </span>
                 <div>
-                  <p className={styles.perkTitle}>Create Artist Playlists</p>
-                  <p className={styles.perkDesc}>
-                    Curate public or private playlists featuring your catalog for fans to stream.
-                  </p>
+                  <p className={styles.perkTitle}>{t('becomeArtist.perk2Title')}</p>
+                  <p className={styles.perkDesc}>{t('becomeArtist.perk2Desc')}</p>
                 </div>
               </li>
               <li className={styles.perkItem}>
@@ -388,10 +384,8 @@ const BecomeArtistPage: React.FC = () => {
                   <Icon name="Users" size={18} />
                 </span>
                 <div>
-                  <p className={styles.perkTitle}>Receive Followers</p>
-                  <p className={styles.perkDesc}>
-                    Listeners can follow your verified artist profile and keep up with your music.
-                  </p>
+                  <p className={styles.perkTitle}>{t('becomeArtist.perk3Title')}</p>
+                  <p className={styles.perkDesc}>{t('becomeArtist.perk3Desc')}</p>
                 </div>
               </li>
               <li className={styles.perkItem}>
@@ -399,10 +393,8 @@ const BecomeArtistPage: React.FC = () => {
                   <Icon name="Headphones" size={18} />
                 </span>
                 <div>
-                  <p className={styles.perkTitle}>Real-Time Artist Stats</p>
-                  <p className={styles.perkDesc}>
-                    Monitor total plays, track likes, top songs, and recent followers in Artist Studio.
-                  </p>
+                  <p className={styles.perkTitle}>{t('becomeArtist.perk4Title')}</p>
+                  <p className={styles.perkDesc}>{t('becomeArtist.perk4Desc')}</p>
                 </div>
               </li>
             </ul>

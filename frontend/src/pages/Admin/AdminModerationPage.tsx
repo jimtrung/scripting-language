@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { adminApi, type ModerationItem } from '../../api/admin.api';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
 import styles from './AdminLayout.module.css';
 
 const AdminModerationPage = () => {
+  const { t } = useTranslation();
   const { notify } = useAdminToast();
   const [items, setItems] = useState<ModerationItem[]>([]);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -57,8 +59,8 @@ const AdminModerationPage = () => {
       <header className={styles.pageHeader}>
         <div>
           <span className={styles.pageOverline}>05 / Trust & Safety</span>
-          <h2 className={styles.pageTitle}>Content Moderation</h2>
-          <p className={styles.pageSub}>Review reported tracks and copyright flags.</p>
+          <h2 className={styles.pageTitle}>{t('admin.moderation.title')}</h2>
+          <p className={styles.pageSub}>{t('admin.moderation.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <select
@@ -67,10 +69,10 @@ const AdminModerationPage = () => {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
-            <option value="all">All Statuses</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
+            <option value="all">{t('admin.moderation.allStatuses')}</option>
+            <option value="pending">{t('admin.moderation.pending')}</option>
+            <option value="approved">{t('admin.moderation.approved')}</option>
+            <option value="rejected">{t('admin.moderation.rejected')}</option>
           </select>
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
             Refresh
@@ -85,8 +87,8 @@ const AdminModerationPage = () => {
       ) : filtered.length === 0 ? (
         <AdminEmptyState
           icon="Check"
-          title="Moderation queue is clear"
-          description="No flagged content matches the selected status filter."
+          title={t('admin.moderation.emptyTitle')}
+          description={t('admin.moderation.emptyDesc')}
         />
       ) : (
         <div className={styles.tableWrap}>

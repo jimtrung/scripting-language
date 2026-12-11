@@ -109,9 +109,9 @@ const AdminMusicPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>04 / Catalog</span>
+          <span className={styles.pageOverline}>{t('admin.music.overline')}</span>
           <h2 className={styles.pageTitle}>{t('common.manageMusic')}</h2>
-          <p className={styles.pageSub}>Review uploaded tracks, artwork, and Premium access flags.</p>
+          <p className={styles.pageSub}>{t('admin.music.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <select
@@ -120,15 +120,15 @@ const AdminMusicPage = () => {
             value={accessFilter}
             onChange={(e) => setAccessFilter(e.target.value)}
           >
-            <option value="all">All Access</option>
-            <option value="standard">Standard</option>
-            <option value="premium">Premium Only</option>
+            <option value="all">{t('admin.common.allStatus')}</option>
+            <option value="standard">{t('subscription.free')}</option>
+            <option value="premium">Premium</option>
           </select>
           <input
             type="search"
             className={styles.input}
             aria-label="Search tracks"
-            placeholder="Search tracks or artists..."
+            placeholder={t('admin.music.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

@@ -165,15 +165,15 @@ const LibraryPage = () => {
               <Icon name="Heart" size={40} />
             </div>
             <div className={styles.likedInfo}>
-              <div className={styles.likedLabel}>Playlist</div>
-              <h2 className={styles.likedTitle}>Liked Songs</h2>
-              <p className={styles.likedMeta}>{likedSongs.length} songs</p>
+              <div className={styles.likedLabel}>{t('playlist.label')}</div>
+              <h2 className={styles.likedTitle}>{t('library.likedSongs')}</h2>
+              <p className={styles.likedMeta}>{t('library.songsCount', { count: likedSongs.length })}</p>
             </div>
           </div>
 
           {loadingLiked ? (
             <div className={styles.empty}>
-              <p>Loading your liked songs...</p>
+              <p>{t('library.loadingLiked')}</p>
             </div>
           ) : likedSongs.length > 0 ? (
             <div className={styles.trackList}>
@@ -190,8 +190,8 @@ const LibraryPage = () => {
             </div>
           ) : (
             <div className={styles.empty}>
-              <h3 className={styles.emptyTitle}>Songs you like will appear here</h3>
-              <p>Save songs by tapping the heart icon.</p>
+              <h3 className={styles.emptyTitle}>{t('library.noLikedTitle')}</h3>
+              <p>{t('library.noLikedDesc')}</p>
             </div>
           )}
         </>
@@ -201,7 +201,7 @@ const LibraryPage = () => {
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
-        title="Create New Playlist"
+        title={t('library.createModalTitle')}
       >
         <form
           onSubmit={handleCreatePlaylist}
@@ -209,13 +209,13 @@ const LibraryPage = () => {
         >
           <label style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              Playlist Name
+              {t('library.playlistNameLabel')}
             </span>
             <input
               type="text"
               value={playlistName}
               onChange={(e) => setPlaylistName(e.target.value)}
-              placeholder="e.g. Late Night Vibes"
+              placeholder={t('library.playlistNamePlaceholder')}
               autoFocus
               style={{
                 padding: '10px 12px',
@@ -229,7 +229,7 @@ const LibraryPage = () => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              Visibility
+              {t('library.visibilityLabel')}
             </span>
             <div style={{ display: 'flex', gap: '8px' }}>
               <Button
@@ -238,7 +238,7 @@ const LibraryPage = () => {
                 variant={isPublic ? 'primary' : 'outline'}
                 onClick={() => setIsPublic(true)}
               >
-                Public
+                {t('library.public')}
               </Button>
               <Button
                 type="button"
@@ -246,7 +246,7 @@ const LibraryPage = () => {
                 variant={!isPublic ? 'primary' : 'outline'}
                 onClick={() => setIsPublic(false)}
               >
-                Private
+                {t('library.private')}
               </Button>
             </div>
           </div>
@@ -262,10 +262,10 @@ const LibraryPage = () => {
               size="sm"
               onClick={() => setShowCreateModal(false)}
             >
-              Cancel
+              {t('library.cancel')}
             </Button>
             <Button type="submit" variant="primary" size="sm" disabled={creating}>
-              {creating ? 'Creating...' : 'Create'}
+              {creating ? t('library.creating') : t('library.create')}
             </Button>
           </div>
         </form>

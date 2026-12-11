@@ -27,8 +27,6 @@ const ACCESS_TOKEN_EXPIRES_IN = '2h';
 const REFRESH_TOKEN_EXPIRES_IN = '168h';
 const ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const REFRESH_TOKEN_TTL_MS = 168 * 60 * 60 * 1000; // 168 hours = 7 days
-const DEMO_AVATAR_URL =
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&h=256&q=80';
 
 function hashTokenSha256(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
@@ -49,26 +47,6 @@ function validateStrongPassword(password) {
   }
 }
 
-// Demo accounts that used to be seeded in memory. They are inserted into the
-// database once, idempotently, so existing sample logins keep working.
-const DEMO_USERS = [
-  { username: 'aretha', plainPassword: 'NF', isPremium: true, role: 'listener' },
-  { username: 'fenton', plainPassword: 'joh316', isPremium: false, role: 'listener' },
-  { username: 'afif', plainPassword: 'jboss4', isPremium: false, role: 'listener' },
-  { username: 'luuk', plainPassword: 'AMI_SW', isPremium: true, role: 'listener' },
-  { username: 'elmo', plainPassword: 'CISSUS', isPremium: true, role: 'listener' },
-  { username: 'johanna', plainPassword: 'leviton', isPremium: true, role: 'listener' },
-  { username: 'bambie', plainPassword: '123123', isPremium: false, role: 'listener' },
-  { username: 'moon', plainPassword: '456', isPremium: false, role: 'listener' },
-  { username: 'meriann', plainPassword: '1', isPremium: false, role: 'listener' },
-  { username: 'walley', plainPassword: 'HPOFFICE DATA', isPremium: false, role: 'listener' },
-  { username: 'nettie', plainPassword: '?award', isPremium: false, role: 'listener' },
-  { username: 'zain', plainPassword: 'changeonfirstlogin', isPremium: false, role: 'listener' },
-  { username: 'admin', plainPassword: 'adminpassword', isPremium: true, role: 'admin' },
-  { username: 'moderator', plainPassword: 'modpassword', isPremium: true, role: 'moderator' },
-  { username: 'artist_jane', plainPassword: 'password123', isPremium: true, role: 'artist' },
-];
-
 const USER_FIELDS = `
   id, username, email, role, provider, token,
   is_verified, is_premium, created_at, updated_at
@@ -78,20 +56,8 @@ const USER_FIELDS = `
 @Dependencies(TwoFactorService, SessionService)
 export class AuthService {
   constructor(twoFactorService, sessionService) {
-    this._seedPromise = null;
     this.twoFactorService = twoFactorService || new TwoFactorService();
     this.sessionService = sessionService || new SessionService();
-  }
-
-  async onModuleInit() {
-    if (process.env.NODE_ENV === 'production') {
-      return;
-    }
-    try {
-      await this._seedDemoUsers();
-    } catch (err) {
-      console.error('[AuthService] Could not seed demo users:', err.message);
-    }
   }
 
   // -----------------------------------------------------------------------
@@ -228,10 +194,6 @@ export class AuthService {
     }
     if (password === undefined || password === null || password === '') {
       throw new HttpException('Password is required', HttpStatus.BAD_REQUEST);
-    }
-
-    if (process.env.NODE_ENV !== 'production') {
-      await this._seedDemoUsers();
     }
 
     const result = await query('SELECT * FROM users WHERE username = $1', [
@@ -954,48 +916,6 @@ export class AuthService {
     return this.getProfile(userId);
   }
 
-  /**
-   * Handle Google OAuth sign-in or auto-registration.
-   */
-  async googleSignIn(googleProfile) {
-    const email = googleProfile.email || 'user.google@gmail.com';
-    const name =
-      googleProfile.name || googleProfile.username || email.split('@')[0];
-
-    const result = await query('SELECT * FROM users WHERE email = $1', [email]);
-    let foundUser = result.rows[0];
-
-    if (!foundUser) {
-      const baseUsername = name
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 32) || 'google_user';
-
-      foundUser = await this._createOAuthUser(
-        baseUsername,
-        name,
-        email,
-        googleProfile.avatar_url,
-      );
-    }
-
-    const access_token = this._generateToken(foundUser);
-    const refresh_token = await this._generateRefreshToken(foundUser);
-
-    return {
-      access_token,
-      refresh_token,
-      user: {
-        id: foundUser.id,
-        username: foundUser.username,
-        email: foundUser.email,
-        role: foundUser.role,
-        is_premium: foundUser.is_premium,
-      },
-    };
-  }
-
   // -----------------------------------------------------------------------
   // Helpers (private)
   // -----------------------------------------------------------------------
@@ -1015,130 +935,6 @@ export class AuthService {
     }
 
     return result.rows[0];
-  }
-
-  async _createOAuthUser(baseUsername, name, email, avatarUrl) {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const username =
-        attempt === 0
-          ? baseUsername
-          : `${baseUsername}_${crypto.randomBytes(2).toString('hex')}`;
-
-      try {
-        return await withTransaction(async (client) => {
-          const inserted = await client.query(
-            `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium)
-             VALUES ($1, $2, NULL, 'listener', 'google', TRUE, FALSE)
-             RETURNING *`,
-            [username, email],
-          );
-
-          const created = inserted.rows[0];
-
-          await client.query(
-            `INSERT INTO profiles (user_id, name, avatar_url)
-             VALUES ($1, $2, $3)`,
-            [created.id, name, avatarUrl || null],
-          );
-
-          return created;
-        });
-      } catch (err) {
-        if (err.code === '23505' && err.constraint === 'users_email_key') {
-          validateStrongPassword(password);
-
-    const existing = await query(
-            'SELECT * FROM users WHERE email = $1',
-            [email],
-          );
-          if (existing.rows[0]) {
-            return existing.rows[0];
-          }
-        }
-        if (err.code === '23505' && err.constraint === 'users_username_key') {
-          continue;
-        }
-        throw err;
-      }
-    }
-
-    throw new HttpException(
-      'Unable to create Google account',
-      HttpStatus.CONFLICT,
-    );
-  }
-
-  async _seedDemoUsers() {
-    if (!this._seedPromise) {
-      this._seedPromise = this._runDemoSeed().catch((err) => {
-        // Allow a later attempt if the database was temporarily unavailable.
-        this._seedPromise = null;
-        throw err;
-      });
-    }
-
-    return this._seedPromise;
-  }
-
-  async _runDemoSeed() {
-    const usernames = DEMO_USERS.map((user) => user.username);
-    const existing = await query(
-      'SELECT id, username FROM users WHERE username = ANY($1::text[])',
-      [usernames],
-    );
-    const existingByUsername = new Map(
-      existing.rows.map((row) => [row.username, row]),
-    );
-
-    for (const demo of DEMO_USERS) {
-      const email = `${demo.username}@example.com`;
-      let user = existingByUsername.get(demo.username);
-
-      if (!user) {
-        const hashedPassword = await bcrypt.hash(
-          demo.plainPassword,
-          SALT_ROUNDS,
-        );
-
-        const inserted = await query(
-          `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium)
-           VALUES ($1, $2, $3, $4, 'local', TRUE, $5)
-           ON CONFLICT DO NOTHING
-           RETURNING id, username`,
-          [
-            demo.username,
-            email,
-            hashedPassword,
-            demo.role,
-            demo.isPremium,
-          ],
-        );
-
-        user = inserted.rows[0];
-
-        if (!user) {
-          const fallback = await query(
-            'SELECT id, username FROM users WHERE username = $1 OR email = $2 LIMIT 1',
-            [demo.username, email],
-          );
-          user = fallback.rows[0];
-        }
-      }
-
-      if (!user) {
-        continue;
-      }
-
-      const name =
-        demo.username.charAt(0).toUpperCase() + demo.username.slice(1);
-
-      await query(
-        `INSERT INTO profiles (user_id, name, avatar_url)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (user_id) DO NOTHING`,
-        [user.id, name, DEMO_AVATAR_URL],
-      );
-    }
   }
 
   _generateToken(user) {

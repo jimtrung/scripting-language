@@ -37,7 +37,7 @@ const ROUTE_TITLES: Record<string, string> = {
 };
 
 const AdminLayoutShell = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, profile, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -231,11 +231,21 @@ const AdminLayoutShell = () => {
           <button
             type="button"
             className={styles.footerBtn}
+            onClick={() => i18n.changeLanguage(i18n.language === 'vi' ? 'en' : 'vi')}
+            title={i18n.language === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
+          >
+            <Icon name="Settings" size={16} />
+            {!collapsed && <span>{i18n.language === 'vi' ? 'Tiếng Việt (VI)' : 'English (EN)'}</span>}
+          </button>
+
+          <button
+            type="button"
+            className={styles.footerBtn}
             onClick={handleLogout}
-            title={collapsed ? 'Sign out' : undefined}
+            title={collapsed ? t('common.logout') : undefined}
           >
             <Icon name="SignIn" size={16} />
-            {!collapsed && <span>Sign out</span>}
+            {!collapsed && <span>{t('common.logout')}</span>}
           </button>
         </div>
       </aside>

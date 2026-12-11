@@ -32,21 +32,80 @@ export class AdminService {
       query('SELECT count(*)::int AS count FROM tracks'),
     ]);
 
+    let totalRevenue = 0;
+    let revenueGrowth = 0;
+    let userGrowth = 0;
+    let monthlyRevenue = [];
+
+    try {
+      const [revTotalRes, revWindowRes, userWindowRes, monthlyRes] = await Promise.all([
+        query(
+          `SELECT COALESCE(SUM(amount - COALESCE(refunded_amount, 0)), 0)::numeric AS total
+           FROM payments
+           WHERE status IN ('Succeeded', 'PartiallyRefunded')`,
+        ),
+        query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN paid_at >= now() - interval '30 days' THEN amount - COALESCE(refunded_amount, 0) ELSE 0 END), 0)::numeric AS current_30d,
+             COALESCE(SUM(CASE WHEN paid_at >= now() - interval '60 days' AND paid_at < now() - interval '30 days' THEN amount - COALESCE(refunded_amount, 0) ELSE 0 END), 0)::numeric AS prev_30d
+           FROM payments
+           WHERE status IN ('Succeeded', 'PartiallyRefunded')`,
+        ),
+        query(
+          `SELECT
+             COUNT(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS current_30d,
+             COUNT(*) FILTER (WHERE created_at >= now() - interval '60 days' AND created_at < now() - interval '30 days')::int AS prev_30d
+           FROM users`,
+        ),
+        query(
+          `SELECT
+             to_char(date_trunc('month', paid_at), 'Mon YYYY') AS month,
+             COALESCE(SUM(amount - COALESCE(refunded_amount, 0)), 0)::numeric AS amount,
+             date_trunc('month', paid_at) AS month_start
+           FROM payments
+           WHERE status IN ('Succeeded', 'PartiallyRefunded')
+             AND paid_at >= date_trunc('month', now()) - interval '5 months'
+           GROUP BY date_trunc('month', paid_at)
+           ORDER BY month_start ASC`,
+        ),
+      ]);
+
+      totalRevenue = Number(revTotalRes.rows[0]?.total || 0);
+
+      const curRev = Number(revWindowRes.rows[0]?.current_30d || 0);
+      const prevRev = Number(revWindowRes.rows[0]?.prev_30d || 0);
+      revenueGrowth =
+        prevRev > 0
+          ? Number((((curRev - prevRev) / prevRev) * 100).toFixed(1))
+          : curRev > 0
+            ? 100
+            : 0;
+
+      const curUsers = Number(userWindowRes.rows[0]?.current_30d || 0);
+      const prevUsers = Number(userWindowRes.rows[0]?.prev_30d || 0);
+      userGrowth =
+        prevUsers > 0
+          ? Number((((curUsers - prevUsers) / prevUsers) * 100).toFixed(1))
+          : curUsers > 0
+            ? 100
+            : 0;
+
+      monthlyRevenue = monthlyRes.rows.map((r) => ({
+        month: r.month,
+        amount: Number(r.amount || 0),
+      }));
+    } catch {
+      // If payments table is absent in minimal test schemas, return zeroes instead of fake data
+    }
+
     return {
       total_users: users.rows[0].count,
       total_artists: artists.rows[0].count,
       total_tracks: tracks.rows[0].count,
-      total_revenue: 84500,
-      revenue_growth: 14.8,
-      user_growth: 9.2,
-      monthly_revenue: [
-        { month: 'Jan', amount: 9800 },
-        { month: 'Feb', amount: 11200 },
-        { month: 'Mar', amount: 12400 },
-        { month: 'Apr', amount: 14100 },
-        { month: 'May', amount: 16800 },
-        { month: 'Jun', amount: 20200 },
-      ],
+      total_revenue: totalRevenue,
+      revenue_growth: revenueGrowth,
+      user_growth: userGrowth,
+      monthly_revenue: monthlyRevenue,
     };
   }
 
@@ -152,16 +211,7 @@ export class AdminService {
   }
 
   async getModerationQueue() {
-    return [
-      {
-        id: 'mod-1',
-        type: 'track',
-        title: 'Copyright Review Song',
-        artist: 'Unknown Artist',
-        reason: 'Reported for duplicate copyright sample',
-        status: 'pending',
-      },
-    ];
+    return [];
   }
 
   async handleModerationAction(actionData) {

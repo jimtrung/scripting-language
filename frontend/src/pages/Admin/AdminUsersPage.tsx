@@ -118,9 +118,9 @@ const AdminUsersPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>02 / Directory</span>
+          <span className={styles.pageOverline}>{t('admin.users.overline')}</span>
           <h2 className={styles.pageTitle}>{t('common.manageUsers')}</h2>
-          <p className={styles.pageSub}>Manage listener, artist, and administrator accounts.</p>
+          <p className={styles.pageSub}>{t('admin.users.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <select
@@ -129,10 +129,11 @@ const AdminUsersPage = () => {
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
           >
-            <option value="all">All Roles</option>
-            <option value="listener">Listener</option>
-            <option value="artist">Artist</option>
-            <option value="admin">Admin</option>
+            <option value="all">{t('admin.common.allRoles')}</option>
+            <option value="listener">{t('admin.common.listener')}</option>
+            <option value="artist">{t('admin.common.artist')}</option>
+            <option value="moderator">{t('admin.common.moderator')}</option>
+            <option value="admin">{t('admin.common.admin')}</option>
           </select>
           <select
             className={styles.select}
@@ -140,15 +141,15 @@ const AdminUsersPage = () => {
             value={verifiedFilter}
             onChange={(e) => setVerifiedFilter(e.target.value)}
           >
-            <option value="all">All Verification</option>
-            <option value="verified">Verified</option>
-            <option value="pending">Pending</option>
+            <option value="all">{t('admin.common.allStatus')}</option>
+            <option value="verified">{t('admin.common.verified')}</option>
+            <option value="pending">{t('admin.common.pending')}</option>
           </select>
           <input
             type="search"
             className={styles.input}
             aria-label="Search users"
-            placeholder="Search username or email..."
+            placeholder={t('admin.users.searchPlaceholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -162,8 +163,8 @@ const AdminUsersPage = () => {
       ) : filtered.length === 0 ? (
         <AdminEmptyState
           icon="Users"
-          title="No matching users"
-          description="Try clearing your search or adjusting the role and verification filters."
+          title={t('admin.users.emptyTitle')}
+          description={t('admin.users.emptyDesc')}
           action={
             <button
               type="button"
@@ -174,7 +175,7 @@ const AdminUsersPage = () => {
                 setVerifiedFilter('all');
               }}
             >
-              Reset Filters
+              {t('admin.common.clearFilters')}
             </button>
           }
         />
@@ -184,17 +185,17 @@ const AdminUsersPage = () => {
             <thead>
               <tr>
                 <th className={styles.thSortable} onClick={() => toggleSort('username')}>
-                  User {sort?.key === 'username' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.users.colUser')} {sort?.key === 'username' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th className={styles.thSortable} onClick={() => toggleSort('email')}>
-                  Email {sort?.key === 'email' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.users.colEmail')} {sort?.key === 'email' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th className={styles.thSortable} onClick={() => toggleSort('role')}>
-                  Role {sort?.key === 'role' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
+                  {t('admin.users.colRole')} {sort?.key === 'role' ? (sort.dir === 'asc' ? '↑' : '↓') : ''}
                 </th>
-                <th>Verified</th>
-                <th>Membership</th>
-                <th>Actions</th>
+                <th>{t('admin.users.colStatus')}</th>
+                <th>{t('subscription.membershipLabel')}</th>
+                <th>{t('admin.common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -221,12 +222,12 @@ const AdminUsersPage = () => {
                     </td>
                     <td>
                       <span className={`${styles.badge} ${isVerified ? styles.badgeAccent : styles.badgeWarn}`}>
-                        {isVerified ? 'Verified' : 'Pending'}
+                        {isVerified ? t('admin.common.verified') : t('admin.common.pending')}
                       </span>
                     </td>
                     <td>
                       <span className={`${styles.badge} ${isPremium ? styles.badgeAccent : ''}`}>
-                        {isPremium ? 'Premium' : 'Free'}
+                        {isPremium ? 'Premium' : t('subscription.free')}
                       </span>
                     </td>
                     <td>
@@ -243,14 +244,14 @@ const AdminUsersPage = () => {
                             })
                           }
                         >
-                          Edit
+                          {t('admin.common.edit')}
                         </button>
                         <button
                           type="button"
                           className={`${styles.btn} ${styles.btnDanger}`}
                           onClick={() => setDeleteTarget(u)}
                         >
-                          Delete
+                          {t('admin.common.delete')}
                         </button>
                       </div>
                     </td>
