@@ -1,18 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Icon } from '../../components/Icons/Icons';
-import { adminApi, type DashboardStats } from '../../api/admin.api';
+import { adminApi, type AnalyticsRangeQuery } from '../../api/admin.api';
 import { premiumApi, formatVnd, type PaymentRecord } from '../../api/premium.api';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import {
+  ActivityHeatmap,
+  DateRangeFilter,
+  DonutChart,
+  KpiCard,
+  LineAreaChart,
+  formatBucketLabel,
+  formatBytes,
+  formatDurationCompact,
+} from './components/AdminCharts';
+import chartStyles from './components/AdminCharts.module.css';
 import styles from './AdminLayout.module.css';
 
 const AdminDashboardPage = () => {
   const { t } = useTranslation();
-  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [rangeQuery, setRangeQuery] = useState<AnalyticsRangeQuery>({ range: '30d' });
+  const [overview, setOverview] = useState<any>(null);
+  const [streams, setStreams] = useState<any>(null);
+  const [genres, setGenres] = useState<any>(null);
   const [recentUsers, setRecentUsers] = useState<any[]>([]);
   const [recentPayments, setRecentPayments] = useState<PaymentRecord[]>([]);
-  const [activePremiumCount, setActivePremiumCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,40 +32,59 @@ const AdminDashboardPage = () => {
     try {
       setLoading(true);
       setError(null);
-      const [statsData, usersData, paymentsData, activeSubs] = await Promise.all([
-        adminApi.getStats(),
+      const [ov, st, gn, usersData, paymentsData] = await Promise.all([
+        adminApi.getAnalyticsOverview(rangeQuery),
+        adminApi.getAnalyticsStreams(rangeQuery),
+        adminApi.getAnalyticsGenres(rangeQuery),
         adminApi.getUsers().catch(() => []),
         premiumApi.adminGetPayments().catch(() => []),
-        premiumApi.adminGetSubscriptions({ status: 'Active' }).catch(() => []),
       ]);
-      setStats(statsData);
+      setOverview(ov);
+      setStreams(st);
+      setGenres(gn);
       setRecentUsers(usersData.slice(0, 5));
       setRecentPayments(paymentsData.slice(0, 5));
-      setActivePremiumCount(activeSubs.length);
     } catch (err: any) {
       setError(err?.response?.data?.message || t('admin.dashboard.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [rangeQuery, t]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const chartSeries = useMemo(() => stats?.monthlyRevenue || [], [stats]);
-  const maxBar = useMemo(() => {
-    const vals = chartSeries.map((m) => Number(m.amount || 0));
-    return Math.max(...vals, 1);
-  }, [chartSeries]);
-
-  const paymentBadgeClass = (status: string) => {
-    const s = status.toLowerCase();
-    if (s === 'succeeded') return styles.badgeAccent;
-    if (s === 'pending' || s === 'processing') return styles.badgeWarn;
-    if (s === 'failed' || s === 'expired' || s === 'cancelled') return styles.badgeDanger;
-    return '';
-  };
+  const kpis = overview?.kpis || {};
+  const streamSeries = (streams?.streamsOverTime || []).map((r: any) => ({
+    label: formatBucketLabel(r.bucket),
+    value: Number(r.streams || 0),
+  }));
+  const durationSeries = (streams?.streamsOverTime || []).map((r: any) => ({
+    label: formatBucketLabel(r.bucket),
+    value: Number(r.durationSeconds || 0),
+  }));
+  const regSeries = (streams?.registrationsOverTime || []).map((r: any) => ({
+    label: formatBucketLabel(r.bucket),
+    value: Number(r.registrations || 0),
+  }));
+  const activeSeries = (streams?.streamsOverTime || []).map((r: any) => ({
+    label: formatBucketLabel(r.bucket),
+    value: Number(r.activeUsers || 0),
+  }));
+  const uploadSeries = (streams?.uploadsOverTime || []).map((r: any) => ({
+    label: formatBucketLabel(r.bucket),
+    value: Number(r.uploads || 0),
+  }));
+  const playlistSeries = (streams?.playlistsOverTime || []).map((r: any) => ({
+    label: formatBucketLabel(r.bucket),
+    value: Number(r.playlistsCreated || 0),
+  }));
+  const genreSlices = (genres?.genres || []).map((g: any) => ({
+    label: g.genre,
+    value: Number(g.streams || 0),
+    sharePercent: Number(g.sharePercent || 0),
+  }));
 
   return (
     <div>
@@ -61,15 +92,15 @@ const AdminDashboardPage = () => {
         <div>
           <span className={styles.pageOverline}>{t('admin.dashboard.overline')}</span>
           <h2 className={styles.pageTitle}>{t('common.dashboard')}</h2>
-          <p className={styles.pageSub}>{t('admin.dashboard.subtitle')}</p>
+          <p className={styles.pageSub}>
+            Real-time platform KPIs, streaming analytics, engagement trends, and content health.
+          </p>
         </div>
         <div className={styles.toolbar}>
+          <DateRangeFilter value={rangeQuery} onChange={setRangeQuery} showGranularity />
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
             {t('admin.common.refresh')}
           </button>
-          <Link to="/admin/premium" className={`${styles.btn} ${styles.btnPrimary}`}>
-            {t('admin.nav.premium')}
-          </Link>
         </div>
       </header>
 
@@ -79,124 +110,161 @@ const AdminDashboardPage = () => {
         <AdminLoadingSkeleton rows={6} />
       ) : (
         <>
-          <section className={styles.statsGrid} aria-label="Key platform metrics">
-            <article className={styles.statCard}>
-              <div>
-                <span className={styles.statLabel}>{t('common.totalUsers')}</span>
-                <span className={styles.statValue}>{(stats?.totalUsers ?? 0).toLocaleString()}</span>
-                {stats?.userGrowth !== undefined && (
-                  <span className={styles.statHint}>+{stats.userGrowth}% {t('common.growth')}</span>
-                )}
-              </div>
-              <span className={styles.statIcon} aria-hidden="true">
-                <Icon name="Users" size={18} />
-              </span>
-            </article>
-
-            <article className={styles.statCard}>
-              <div>
-                <span className={styles.statLabel}>{t('admin.dashboard.activePremium')}</span>
-                <span className={styles.statValue}>{activePremiumCount.toLocaleString()}</span>
-                <span className={styles.statHint}>{t('admin.dashboard.verifiedMemberships')}</span>
-              </div>
-              <span className={styles.statIcon} aria-hidden="true">
-                <Icon name="Headphones" size={18} />
-              </span>
-            </article>
-
-            <article className={styles.statCard}>
-              <div>
-                <span className={styles.statLabel}>{t('common.totalArtists')}</span>
-                <span className={styles.statValue}>{(stats?.totalArtists ?? 0).toLocaleString()}</span>
-                <span className={styles.statHint}>{t('admin.dashboard.registeredCreators')}</span>
-              </div>
-              <span className={styles.statIcon} aria-hidden="true">
-                <Icon name="Mic" size={18} />
-              </span>
-            </article>
-
-            <article className={styles.statCard}>
-              <div>
-                <span className={styles.statLabel}>{t('common.totalTracks')}</span>
-                <span className={styles.statValue}>{(stats?.totalTracks ?? 0).toLocaleString()}</span>
-                <span className={styles.statHint}>{t('admin.dashboard.hostedTracks')}</span>
-              </div>
-              <span className={styles.statIcon} aria-hidden="true">
-                <Icon name="Music" size={18} />
-              </span>
-            </article>
-
-            <article className={styles.statCard}>
-              <div>
-                <span className={styles.statLabel}>{t('common.revenue')}</span>
-                <span className={styles.statValue}>{formatVnd(stats?.totalRevenue ?? 0)}</span>
-                <span className={styles.statHint}>VND</span>
-              </div>
-              <span className={styles.statIcon} aria-hidden="true">
-                <Icon name="Check" size={18} />
-              </span>
-            </article>
+          {/* 10 Platform KPI Cards */}
+          <section className={chartStyles.kpiGrid} aria-label="Platform KPIs">
+            <KpiCard
+              label="Registered Users"
+              value={kpis.totalUsers?.total ?? 0}
+              sub={`+${kpis.totalUsers?.value ?? 0} in period`}
+              changePercent={kpis.totalUsers?.changePercent}
+              trend={kpis.totalUsers?.trend}
+            />
+            <KpiCard
+              label="Active Users"
+              value={kpis.activeUsers?.value ?? 0}
+              sub="Distinct listeners"
+              changePercent={kpis.activeUsers?.changePercent}
+              trend={kpis.activeUsers?.trend}
+            />
+            <KpiCard
+              label="Total Tracks"
+              value={kpis.totalTracks?.total ?? 0}
+              sub={`+${kpis.totalTracks?.value ?? 0} uploaded`}
+              changePercent={kpis.totalTracks?.changePercent}
+              trend={kpis.totalTracks?.trend}
+            />
+            <KpiCard
+              label="Total Albums"
+              value={kpis.totalAlbums?.total ?? 0}
+              sub={`+${kpis.totalAlbums?.value ?? 0} in period`}
+              changePercent={kpis.totalAlbums?.changePercent}
+              trend={kpis.totalAlbums?.trend}
+            />
+            <KpiCard
+              label="Total Artists"
+              value={kpis.totalArtists?.total ?? 0}
+              sub={`+${kpis.totalArtists?.value ?? 0} in period`}
+              changePercent={kpis.totalArtists?.changePercent}
+              trend={kpis.totalArtists?.trend}
+            />
+            <KpiCard
+              label="Total Playlists"
+              value={kpis.totalPlaylists?.total ?? 0}
+              sub={`+${kpis.totalPlaylists?.value ?? 0} created`}
+              changePercent={kpis.totalPlaylists?.changePercent}
+              trend={kpis.totalPlaylists?.trend}
+            />
+            <KpiCard
+              label="Listening Sessions"
+              value={kpis.listeningSessions?.value ?? 0}
+              sub="Selected period"
+              changePercent={kpis.listeningSessions?.changePercent}
+              trend={kpis.listeningSessions?.trend}
+            />
+            <KpiCard
+              label="Qualified Streams"
+              value={kpis.totalStreams?.value ?? 0}
+              sub={`Lifetime: ${(kpis.totalStreams?.lifetime ?? 0).toLocaleString()}`}
+              changePercent={kpis.totalStreams?.changePercent}
+              trend={kpis.totalStreams?.trend}
+            />
+            <KpiCard
+              label="Listening Duration"
+              value={formatDurationCompact(kpis.listeningDurationSeconds?.value ?? 0)}
+              sub="Accumulated playback"
+              changePercent={kpis.listeningDurationSeconds?.changePercent}
+              trend={kpis.listeningDurationSeconds?.trend}
+            />
+            <KpiCard
+              label="Storage Usage"
+              value={formatBytes(kpis.storageUsageBytes?.value ?? 0)}
+              sub={`Audio: ${formatBytes(kpis.storageUsageBytes?.tracksBytes ?? 0)} · Backups: ${formatBytes(kpis.storageUsageBytes?.backupsBytes ?? 0)}`}
+            />
           </section>
 
-          <section className={styles.card} aria-label={t('admin.dashboard.activityTrend')}>
+          {/* Streams & Listening Duration */}
+          <div className={styles.twoColGrid}>
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>Streams Over Time</h3>
+                <Link to="/admin/analytics" className={styles.btn}>Deep Dive</Link>
+              </div>
+              <LineAreaChart data={streamSeries} color="#D8FF4F" ariaLabel="Streams over time" />
+            </section>
+
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>Listening Duration Over Time</h3>
+              </div>
+              <LineAreaChart
+                data={durationSeries}
+                color="#8AB4FF"
+                valueFormatter={formatDurationCompact}
+                ariaLabel="Listening duration over time"
+              />
+            </section>
+          </div>
+
+          {/* Registrations & Active Users */}
+          <div className={styles.twoColGrid}>
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>New User Registrations</h3>
+              </div>
+              <LineAreaChart data={regSeries} color="#5FD7A5" ariaLabel="New registrations" />
+            </section>
+
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>Active Users Over Time</h3>
+              </div>
+              <LineAreaChart data={activeSeries} color="#FF6A4D" ariaLabel="Active users over time" />
+            </section>
+          </div>
+
+          {/* Uploads, Playlists & Genres */}
+          <div className={styles.twoColGrid}>
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>Track Uploads &amp; Playlist Creations</h3>
+              </div>
+              <p className={styles.pageSub} style={{ marginBottom: 8 }}>Track Uploads</p>
+              <LineAreaChart data={uploadSeries} color="#E7C26B" height={130} ariaLabel="Track upload trends" />
+              <p className={styles.pageSub} style={{ marginTop: 12, marginBottom: 8 }}>Playlists Created</p>
+              <LineAreaChart data={playlistSeries} color="#B9A7FF" height={130} ariaLabel="Playlist creation trends" />
+            </section>
+
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h3 className={styles.cardTitle}>Most Popular Genres</h3>
+                <Link to="/admin/analytics" className={styles.btn}>All Genres</Link>
+              </div>
+              <DonutChart slices={genreSlices} ariaLabel="Popular genres distribution" />
+            </section>
+          </div>
+
+          {/* 7x24 Activity Heatmap */}
+          <section className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <h3 className={styles.cardTitle}>{t('admin.dashboard.activityTrend')}</h3>
+                <h3 className={styles.cardTitle}>Listening Activity by Hour &amp; Day of Week</h3>
                 <p className={styles.pageSub} style={{ marginTop: 2 }}>
-                  {t('admin.dashboard.activityTrendDesc')}
+                  UTC hour distribution across all qualified streams in the selected range.
                 </p>
               </div>
-              <Link to="/admin/premium" className={styles.btn}>
-                {t('admin.dashboard.viewTransactions')}
-              </Link>
             </div>
-
-            {chartSeries.length === 0 ? (
-              <AdminEmptyState
-                title={t('admin.dashboard.emptyActivityTitle')}
-                description={t('admin.dashboard.emptyActivityDesc')}
-              />
-            ) : (
-              <div className={styles.barChart} role="img" aria-label="6-month platform activity bar chart">
-                {chartSeries.map((item) => {
-                  const amount = Number(item.amount || 0);
-                  const pct = Math.max(8, Math.round((amount / maxBar) * 100));
-                  return (
-                    <div key={item.month} className={styles.barCol}>
-                      <span className={styles.barValue}>
-                        {amount >= 1000000
-                          ? `${(amount / 1000000).toFixed(1)}M`
-                          : amount >= 1000
-                          ? `${Math.round(amount / 1000)}k`
-                          : amount}
-                      </span>
-                      <div
-                        className={styles.bar}
-                        style={{ height: `${pct}%` }}
-                        title={`${item.month}: ${formatVnd(amount)}`}
-                      />
-                      <span className={styles.barLabel}>{item.month}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <ActivityHeatmap cells={streams?.activityHeatmap || []} />
           </section>
 
+          {/* Recent Users & Payments */}
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
                 <h3 className={styles.cardTitle}>{t('admin.dashboard.recentUsers')}</h3>
-                <Link to="/admin/users" className={styles.btn}>
-                  {t('admin.common.viewAll')}
-                </Link>
+                <Link to="/admin/users" className={styles.btn}>{t('admin.common.viewAll')}</Link>
               </div>
               {recentUsers.length === 0 ? (
-                <AdminEmptyState
-                  icon="Users"
-                  title={t('admin.dashboard.emptyUsersTitle')}
-                  description={t('admin.dashboard.emptyUsersDesc')}
-                />
+                <AdminEmptyState title={t('admin.dashboard.emptyUsersTitle')} description={t('admin.dashboard.emptyUsersDesc')} />
               ) : (
                 <div className={styles.tableWrap}>
                   <table className={styles.table}>
@@ -210,25 +278,10 @@ const AdminDashboardPage = () => {
                     <tbody>
                       {recentUsers.map((u) => {
                         const verified = Boolean(u.isVerified ?? u.is_verified);
-                        const roleKey = u.role || 'listener';
                         return (
                           <tr key={u.id}>
-                            <td>
-                              <div className={styles.rowMedia}>
-                                <span className={styles.avatar}>
-                                  {(u.username || '?').charAt(0).toUpperCase()}
-                                </span>
-                                <div>
-                                  <div style={{ fontWeight: 600 }}>{u.username}</div>
-                                  <div className={styles.monoCell}>{u.email}</div>
-                                </div>
-                              </div>
-                            </td>
-                            <td>
-                              <span className={`${styles.badge} ${u.role === 'admin' ? styles.badgeAccent : ''}`}>
-                                {t(`admin.common.${roleKey}`, { defaultValue: roleKey })}
-                              </span>
-                            </td>
+                            <td><strong>{u.username}</strong></td>
+                            <td><span className={styles.badge}>{u.role || 'listener'}</span></td>
                             <td>
                               <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
                                 {verified ? t('admin.common.verified') : t('admin.common.pending')}
@@ -246,16 +299,10 @@ const AdminDashboardPage = () => {
             <section className={styles.card}>
               <div className={styles.cardHeader}>
                 <h3 className={styles.cardTitle}>{t('admin.dashboard.recentPayments')}</h3>
-                <Link to="/admin/premium" className={styles.btn}>
-                  {t('admin.common.viewAll')}
-                </Link>
+                <Link to="/admin/premium" className={styles.btn}>{t('admin.common.viewAll')}</Link>
               </div>
               {recentPayments.length === 0 ? (
-                <AdminEmptyState
-                  icon="Headphones"
-                  title={t('admin.dashboard.emptyPaymentsTitle')}
-                  description={t('admin.dashboard.emptyPaymentsDesc')}
-                />
+                <AdminEmptyState title={t('admin.dashboard.emptyPaymentsTitle')} description={t('admin.dashboard.emptyPaymentsDesc')} />
               ) : (
                 <div className={styles.tableWrap}>
                   <table className={styles.table}>
@@ -271,11 +318,7 @@ const AdminDashboardPage = () => {
                         <tr key={p.id}>
                           <td className={styles.monoCell}>{p.referenceCode}</td>
                           <td className={styles.monoCell}>{formatVnd(p.amount)}</td>
-                          <td>
-                            <span className={`${styles.badge} ${paymentBadgeClass(p.status)}`}>
-                              {t(`subscription.statuses.${p.status}`, { defaultValue: p.status })}
-                            </span>
-                          </td>
+                          <td><span className={styles.badge}>{p.status}</span></td>
                         </tr>
                       ))}
                     </tbody>

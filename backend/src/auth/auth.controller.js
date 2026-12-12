@@ -32,6 +32,8 @@ import {
 
 const ACCESS_TOKEN_MAX_AGE = 2 * 60 * 60 * 1000; // 2 hours
 const REFRESH_TOKEN_MAX_AGE = 168 * 60 * 60 * 1000; // 168 hours (7 days)
+const MFA_CHALLENGE_MAX_AGE = 5 * 60 * 1000; // 5 minutes
+const MFA_CHALLENGE_COOKIE_NAME = 'mfa_challenge';
 
 function buildCookieOptions(maxAge, { httpOnly = true } = {}) {
   const isProd = process.env.NODE_ENV === 'production';
@@ -68,6 +70,25 @@ function clearAuthCookies(res) {
   res.clearCookie('access_token', clearOpts);
   res.clearCookie('refresh_token', clearOpts);
   res.clearCookie(CSRF_COOKIE_NAME, clearOpts);
+  res.clearCookie(MFA_CHALLENGE_COOKIE_NAME, clearOpts);
+}
+
+function setMfaChallengeCookie(res, mfaToken) {
+  if (!res || typeof res.cookie !== 'function' || !mfaToken) return;
+  res.cookie(
+    MFA_CHALLENGE_COOKIE_NAME,
+    mfaToken,
+    buildCookieOptions(MFA_CHALLENGE_MAX_AGE, { httpOnly: true }),
+  );
+}
+
+function clearMfaChallengeCookie(res) {
+  if (!res || typeof res.clearCookie !== 'function') return;
+  const clearOpts = { path: '/' };
+  if (process.env.COOKIE_DOMAIN) {
+    clearOpts.domain = process.env.COOKIE_DOMAIN;
+  }
+  res.clearCookie(MFA_CHALLENGE_COOKIE_NAME, clearOpts);
 }
 
 @Controller('auth')
@@ -328,11 +349,61 @@ export class AuthController {
     return this.twoFactorService.verifyAndEnable(userId, body?.code);
   }
 
+  @Post('2fa/verify')
+  @Bind(Req(), Body(), Res({ passthrough: true }))
+  @HttpCode(HttpStatus.OK)
+  async verifyTwoFactorTotp(req, body, res) {
+    const mfaToken =
+      body?.mfaToken ||
+      body?.mfa_token ||
+      req?.cookies?.[MFA_CHALLENGE_COOKIE_NAME];
+    const code = body?.code;
+    const meta = {
+      ip: getClientIp(req),
+      userAgent: req?.headers?.['user-agent'] || null,
+    };
+    const result = await this.authService.completeTwoFactorLogin(
+      mfaToken,
+      { code, requireMethod: 'totp' },
+      meta,
+    );
+    clearMfaChallengeCookie(res);
+    setAuthCookies(res, result.access_token, result.refresh_token);
+    return result;
+  }
+
+  @Post('2fa/recovery')
+  @Bind(Req(), Body(), Res({ passthrough: true }))
+  @HttpCode(HttpStatus.OK)
+  async verifyTwoFactorRecovery(req, body, res) {
+    const mfaToken =
+      body?.mfaToken ||
+      body?.mfa_token ||
+      req?.cookies?.[MFA_CHALLENGE_COOKIE_NAME];
+    const recoveryCode =
+      body?.recoveryCode || body?.recovery_code || body?.code;
+    const meta = {
+      ip: getClientIp(req),
+      userAgent: req?.headers?.['user-agent'] || null,
+    };
+    const result = await this.authService.completeTwoFactorLogin(
+      mfaToken,
+      { recoveryCode, requireMethod: 'recovery' },
+      meta,
+    );
+    clearMfaChallengeCookie(res);
+    setAuthCookies(res, result.access_token, result.refresh_token);
+    return result;
+  }
+
   @Post('2fa/verify-login')
   @Bind(Req(), Body(), Res({ passthrough: true }))
   @HttpCode(HttpStatus.OK)
   async verifyTwoFactorLogin(req, body, res) {
-    const mfaToken = body?.mfaToken || body?.mfa_token;
+    const mfaToken =
+      body?.mfaToken ||
+      body?.mfa_token ||
+      req?.cookies?.[MFA_CHALLENGE_COOKIE_NAME];
     const code = body?.code;
     const recoveryCode = body?.recoveryCode || body?.recovery_code;
     const meta = {
@@ -344,19 +415,27 @@ export class AuthController {
       { code, recoveryCode },
       meta,
     );
+    clearMfaChallengeCookie(res);
     setAuthCookies(res, result.access_token, result.refresh_token);
     return result;
+  }
+
+  @Post('2fa/regenerate-recovery')
+  @Bind(Req(), Body())
+  @HttpCode(HttpStatus.OK)
+  async regenerateRecoveryCodesCanonical(req, body) {
+    const { userId } = requireAuth(req);
+    return this.twoFactorService.regenerateRecoveryCodes(userId, {
+      password: body?.password,
+      code: body?.code,
+    });
   }
 
   @Post('2fa/recovery-codes/regenerate')
   @Bind(Req(), Body())
   @HttpCode(HttpStatus.OK)
   async regenerateRecoveryCodes(req, body) {
-    const { userId } = requireAuth(req);
-    return this.twoFactorService.regenerateRecoveryCodes(userId, {
-      password: body?.password,
-      code: body?.code,
-    });
+    return this.regenerateRecoveryCodesCanonical(req, body);
   }
 
   @Post('2fa/disable')
@@ -428,11 +507,25 @@ export class AuthController {
         ip: getClientIp(req),
         userAgent: req?.headers?.['user-agent'] || null,
       };
-      const session = await this.authService.issueSessionForUser(
+      const postOAuth = await this.authService.handlePostOAuthLogin(
         outcome.user,
+        provider,
         meta,
       );
-      setAuthCookies(res, session.access_token, session.refresh_token);
+
+      if (postOAuth.requires_two_factor) {
+        clearAuthCookies(res);
+        setMfaChallengeCookie(res, postOAuth.mfa_token);
+        return res.redirect(
+          `${frontendUrl}/signin?mfa_required=1&provider=${encodeURIComponent(provider)}`,
+        );
+      }
+
+      setAuthCookies(
+        res,
+        postOAuth.session.access_token,
+        postOAuth.session.refresh_token,
+      );
       return res.redirect(`${frontendUrl}/?oauth=success`);
     } catch (err) {
       if (!res || typeof res.redirect !== 'function') {

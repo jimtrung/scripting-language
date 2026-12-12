@@ -52,41 +52,77 @@ export const authApi = {
   // Two-Factor Authentication (TOTP 2FA)
   getTwoFactorStatus: (): Promise<{
     enabled: boolean;
+    confirmedAt: string | null;
     enrolledAt: string | null;
+    hasPendingSetup?: boolean;
     remainingRecoveryCodes: number;
+    hasPassword?: boolean;
   }> => http.get('/auth/2fa/status').then((res) => res.data),
 
   beginTwoFactorSetup: (): Promise<{
     secret: string;
+    manualEntryKey?: string;
+    issuer?: string;
+    accountName?: string;
     otpauthUri: string;
+    qrCodeDataUrl: string;
     qrCodeUrl: string;
   }> => http.post('/auth/2fa/setup').then((res) => res.data),
 
   verifyTwoFactorSetup: (code: string): Promise<{
     enabled: boolean;
+    confirmedAt?: string;
     recoveryCodes: string[];
+    remainingRecoveryCodes?: number;
+    message?: string;
   }> => http.post('/auth/2fa/verify-setup', { code }).then((res) => res.data),
 
+  verifyTwoFactorTotp: (data: {
+    mfaToken?: string;
+    code: string;
+  }): Promise<dto.SignInResponse> =>
+    http.post('/auth/2fa/verify', data).then((res) => res.data),
+
+  verifyTwoFactorRecovery: (data: {
+    mfaToken?: string;
+    recoveryCode: string;
+  }): Promise<dto.SignInResponse> =>
+    http.post('/auth/2fa/recovery', data).then((res) => res.data),
+
   verifyTwoFactorLogin: (data: {
-    mfaToken: string;
+    mfaToken?: string;
     code?: string;
     recoveryCode?: string;
   }): Promise<dto.SignInResponse> =>
-    http.post('/auth/2fa/verify-login', data).then((res) => res.data),
+    data.recoveryCode
+      ? http
+          .post('/auth/2fa/recovery', {
+            mfaToken: data.mfaToken,
+            recoveryCode: data.recoveryCode,
+          })
+          .then((res) => res.data)
+      : http
+          .post('/auth/2fa/verify', {
+            mfaToken: data.mfaToken,
+            code: data.code,
+          })
+          .then((res) => res.data),
 
   regenerateRecoveryCodes: (data: {
-    password: string;
+    password?: string;
     code: string;
-  }): Promise<{ recoveryCodes: string[] }> =>
-    http
-      .post('/auth/2fa/recovery-codes/regenerate', data)
-      .then((res) => res.data),
+  }): Promise<{
+    recoveryCodes: string[];
+    remainingRecoveryCodes?: number;
+    message?: string;
+  }> =>
+    http.post('/auth/2fa/regenerate-recovery', data).then((res) => res.data),
 
   disableTwoFactor: (data: {
-    password: string;
+    password?: string;
     code?: string;
     recoveryCode?: string;
-  }): Promise<{ disabled: boolean }> =>
+  }): Promise<{ disabled: boolean; enabled?: boolean; message?: string }> =>
     http.post('/auth/2fa/disable', data).then((res) => res.data),
 
   // OAuth 2.0 / OIDC

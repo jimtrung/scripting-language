@@ -25,12 +25,14 @@ const SigninPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaProvider, setMfaProvider] = useState<string | null>(null);
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [oauthProviders, setOauthProviders] = useState<Array<{ provider: string; enabled: boolean }>>([]);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
 
-  // Restore a remembered username (never the password) on mount
+  // Restore a remembered username (never the password) on mount & handle OAuth MFA redirect
   useEffect(() => {
     const remembered = localStorage.getItem(REMEMBERED_USERNAME_KEY);
     if (remembered) {
@@ -40,6 +42,14 @@ const SigninPage = () => {
     const oauthErr = searchParams.get('oauth_error');
     if (oauthErr) {
       setError(oauthErr);
+    }
+    const mfaParam = searchParams.get('mfa_required');
+    if (mfaParam === '1' || mfaParam === 'true') {
+      setMfaRequired(true);
+      setMfaProvider(searchParams.get('provider') || 'OAuth');
+      setUseRecoveryCode(false);
+      setOtpInput('');
+      setError(null);
     }
     authApi
       .getOAuthProviders()
@@ -79,6 +89,8 @@ const SigninPage = () => {
 
       if (profileData?.requiresTwoFactor && profileData?.mfaToken) {
         setMfaToken(profileData.mfaToken);
+        setMfaRequired(true);
+        setMfaProvider(null);
         setOtpInput('');
         setUseRecoveryCode(false);
         return;
@@ -119,24 +131,34 @@ const SigninPage = () => {
 
   const handleVerifyTwoFactor = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!mfaToken || !otpInput.trim()) {
+    const cleaned = otpInput.trim();
+    if ((!mfaToken && !mfaRequired) || !cleaned) {
       setError(useRecoveryCode ? 'Please enter a recovery code.' : 'Please enter your 6-digit authenticator code.');
+      return;
+    }
+    if (!useRecoveryCode && !/^\d{6}$/.test(cleaned.replace(/\s+/g, ''))) {
+      setError('Please enter a valid 6-digit authenticator code.');
       return;
     }
     setError(null);
     setIsLoading(true);
     try {
       const profileData: any = await verifyTwoFactorLogin(
-        mfaToken,
+        mfaToken || undefined,
         useRecoveryCode
-          ? { recoveryCode: otpInput.trim() }
-          : { code: otpInput.trim() },
+          ? { recoveryCode: cleaned }
+          : { code: cleaned.replace(/\s+/g, '') },
       );
-      if (rememberMe) {
-        localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
-      } else {
-        localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+      if (!mfaProvider) {
+        if (rememberMe && username.trim()) {
+          localStorage.setItem(REMEMBERED_USERNAME_KEY, username.trim());
+        } else {
+          localStorage.removeItem(REMEMBERED_USERNAME_KEY);
+        }
       }
+      setMfaToken(null);
+      setMfaRequired(false);
+      setMfaProvider(null);
       navigate(profileData?.role === 'admin' ? '/admin' : '/');
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Invalid verification code');
@@ -157,15 +179,21 @@ const SigninPage = () => {
     }
   };
 
+  const isMfaStep = Boolean(mfaToken || mfaRequired);
+
   return (
     <AuthLayout
-      overline={mfaToken ? t('security.twoFactorOverline') : t('auth.signinOverline')}
-      title={mfaToken ? t('security.verifyIdentityTitle') : t('auth.signinTitle')}
+      overline={isMfaStep ? t('security.twoFactorOverline') : t('auth.signinOverline')}
+      title={isMfaStep ? t('security.verifyIdentityTitle') : t('auth.signinTitle')}
       subtitle={
-        mfaToken
+        isMfaStep
           ? useRecoveryCode
             ? t('security.enterRecoverySubtitle')
-            : t('security.enterOtpSubtitle')
+            : mfaProvider
+              ? t('security.oauthMfaSubtitle', {
+                  provider: mfaProvider.charAt(0).toUpperCase() + mfaProvider.slice(1),
+                })
+              : t('security.enterOtpSubtitle')
           : t('auth.signinSubtitle')
       }
       footer={
@@ -183,19 +211,26 @@ const SigninPage = () => {
         </div>
       )}
 
-      {mfaToken ? (
+      {isMfaStep ? (
         <form className={styles.form} onSubmit={handleVerifyTwoFactor} noValidate>
           <FormField
             id="signin-2fa-code"
             name="code"
             type="text"
+            inputMode={useRecoveryCode ? 'text' : 'numeric'}
+            maxLength={useRecoveryCode ? 20 : 6}
             label={useRecoveryCode ? t('security.recoveryCodeLabel') : t('security.authenticatorCodeLabel')}
             icon="Lock"
-            placeholder={useRecoveryCode ? 'XXXX-XXXX' : '123456'}
+            placeholder={useRecoveryCode ? 'XXXXX-XXXXX' : '000000'}
             autoComplete="one-time-code"
             autoFocus
             value={otpInput}
-            onChange={(e) => setOtpInput(e.target.value)}
+            onChange={(e) => {
+              const val = useRecoveryCode
+                ? e.target.value
+                : e.target.value.replace(/\D/g, '').slice(0, 6);
+              setOtpInput(val);
+            }}
             required
           />
 
@@ -217,8 +252,13 @@ const SigninPage = () => {
               className={styles.forgotLink}
               onClick={() => {
                 setMfaToken(null);
+                setMfaRequired(false);
+                setMfaProvider(null);
                 setOtpInput('');
                 setError(null);
+                if (searchParams.get('mfa_required')) {
+                  navigate('/signin', { replace: true });
+                }
               }}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
             >

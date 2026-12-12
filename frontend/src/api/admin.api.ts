@@ -41,9 +41,91 @@ export interface AdminArtistApplication {
   applicantAvatarUrl?: string | null;
 }
 
+export type AnalyticsRangePreset = 'today' | '7d' | '30d' | '90d' | '12m' | 'custom';
+
+export interface AnalyticsRangeQuery {
+  range?: AnalyticsRangePreset;
+  startDate?: string;
+  endDate?: string;
+  granularity?: 'day' | 'week' | 'month';
+}
+
+function buildQuery(params: Record<string, any> = {}): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      qs.set(k, String(v));
+    }
+  }
+  const str = qs.toString();
+  return str ? `?${str}` : '';
+}
+
 export const adminApi = {
   getStats: (): Promise<DashboardStats> =>
     http.get('/admin/stats').then((res) => res.data),
+
+  getAnalyticsOverview: (params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http.get(`/admin/analytics/overview${buildQuery(params)}`).then((res) => res.data),
+
+  getAnalyticsStreams: (params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http.get(`/admin/analytics/streams${buildQuery(params)}`).then((res) => res.data),
+
+  getAnalyticsListeners: (params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http.get(`/admin/analytics/listeners${buildQuery(params)}`).then((res) => res.data),
+
+  getAnalyticsGenres: (params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http.get(`/admin/analytics/genres${buildQuery(params)}`).then((res) => res.data),
+
+  getTracksAnalytics: (params: Record<string, any> = {}): Promise<any> =>
+    http.get(`/admin/tracks${buildQuery(params)}`).then((res) => res.data),
+
+  getTrackDetailAnalytics: (id: string, params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http
+      .get(`/admin/tracks/${encodeURIComponent(id)}/analytics${buildQuery(params)}`)
+      .then((res) => res.data),
+
+  updateTrackMetadata: (
+    id: string,
+    payload: { title?: string; genre?: string; status?: string; isPremiumOnly?: boolean },
+  ): Promise<any> =>
+    http.patch(`/admin/tracks/${encodeURIComponent(id)}`, payload).then((res) => res.data),
+
+  getPlaylistsAnalytics: (params: Record<string, any> = {}): Promise<any> =>
+    http.get(`/admin/playlists${buildQuery(params)}`).then((res) => res.data),
+
+  getPlaylistDetailAnalytics: (id: string, params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http
+      .get(`/admin/playlists/${encodeURIComponent(id)}/analytics${buildQuery(params)}`)
+      .then((res) => res.data),
+
+  updatePlaylistAdmin: (
+    id: string,
+    payload: { status?: string; isPublic?: boolean },
+  ): Promise<any> =>
+    http.patch(`/admin/playlists/${encodeURIComponent(id)}`, payload).then((res) => res.data),
+
+  deletePlaylistAdmin: (id: string): Promise<any> =>
+    http.delete(`/admin/playlists/${encodeURIComponent(id)}`).then((res) => res.data),
+
+  getArtistDetailAnalytics: (id: string, params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http
+      .get(`/admin/artists/${encodeURIComponent(id)}/analytics${buildQuery(params)}`)
+      .then((res) => res.data),
+
+  getAlbumsAnalytics: (params: Record<string, any> = {}): Promise<any> =>
+    http.get(`/admin/albums${buildQuery(params)}`).then((res) => res.data),
+
+  getAlbumDetailAnalytics: (id: string, params: AnalyticsRangeQuery = {}): Promise<any> =>
+    http
+      .get(`/admin/albums/${encodeURIComponent(id)}/analytics${buildQuery(params)}`)
+      .then((res) => res.data),
+
+  updateAlbumAdmin: (id: string, payload: { title?: string; status?: string }): Promise<any> =>
+    http.patch(`/admin/albums/${encodeURIComponent(id)}`, payload).then((res) => res.data),
+
+  getAuditLogs: (params: Record<string, any> = {}): Promise<any> =>
+    http.get(`/admin/audit-logs${buildQuery(params)}`).then((res) => res.data),
 
   getUsers: (): Promise<any[]> =>
     http.get('/admin/users').then((res) => (Array.isArray(res.data) ? res.data : [])),

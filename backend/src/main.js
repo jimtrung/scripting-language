@@ -243,15 +243,15 @@ async function bootstrap() {
     }
   });
 
+  // Ensure additive schema columns, analytics tables, and indexes exist before accepting traffic
+  await ensureAnalyticsSchema().catch((err) => {
+    console.warn('[DB] Startup analytics schema check skipped:', err?.message || err);
+  });
+
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST || '0.0.0.0';
   await app.listen(port, host);
   console.log(`Backend server is running on http://${host}:${port}`);
-
-  // Ensure additive schema columns, analytics tables, and indexes exist
-  ensureAnalyticsSchema().catch((err) => {
-    console.warn('[DB] Startup analytics schema check skipped:', err?.message || err);
-  });
 
   // Ensure RustFS bucket exists and allows public GET for /storage/* media
   ensurePublicReadBucket().catch((err) => {

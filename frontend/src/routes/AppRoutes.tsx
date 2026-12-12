@@ -14,9 +14,15 @@ import ResetPasswordPage from '@/pages/Auth/ResetPasswordPage';
 import VerifyEmailPage from '@/pages/Auth/VerifyEmailPage';
 import AdminLayout from '@/pages/Admin/AdminLayout';
 import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
+import AdminAnalyticsPage from '@/pages/Admin/AdminAnalyticsPage';
 import AdminUsersPage from '@/pages/Admin/AdminUsersPage';
 import AdminArtistsPage from '@/pages/Admin/AdminArtistsPage';
 import AdminMusicPage from '@/pages/Admin/AdminMusicPage';
+import AdminTrackDetailPage from '@/pages/Admin/AdminTrackDetailPage';
+import AdminPlaylistsPage from '@/pages/Admin/AdminPlaylistsPage';
+import AdminPlaylistDetailPage from '@/pages/Admin/AdminPlaylistDetailPage';
+import AdminAlbumsPage from '@/pages/Admin/AdminAlbumsPage';
+import AdminAuditLogsPage from '@/pages/Admin/AdminAuditLogsPage';
 import AdminModerationPage from '@/pages/Admin/AdminModerationPage';
 import AdminArtistApplicationsPage from '@/pages/Admin/AdminArtistApplicationsPage';
 import AdminPremiumSection from '@/pages/Admin/AdminPremiumSection';
@@ -79,11 +85,17 @@ export const AppRoutes: React.FC = () => {
               }
             >
               <Route index element={<AdminDashboardPage />} />
+              <Route path="analytics" element={<AdminAnalyticsPage />} />
               <Route path="users" element={<AdminUsersPage />} />
               <Route path="artists" element={<AdminArtistsPage />} />
               <Route path="music" element={<AdminMusicPage />} />
+              <Route path="tracks/:id" element={<AdminTrackDetailPage />} />
+              <Route path="albums" element={<AdminAlbumsPage />} />
+              <Route path="playlists" element={<AdminPlaylistsPage />} />
+              <Route path="playlists/:id" element={<AdminPlaylistDetailPage />} />
               <Route path="premium" element={<AdminPremiumSection />} />
               <Route path="backups" element={<AdminBackupsPage />} />
+              <Route path="audit-logs" element={<AdminAuditLogsPage />} />
             </Route>
           </Route>
         </Route>

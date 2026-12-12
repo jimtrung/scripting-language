@@ -523,4 +523,14 @@ INSERT INTO subscription_plans (
     590000, 59000, 590000, 12,
     'VND', 'yearly', 17, 1,
     TRUE, 2,
-    '["AD_FREE","HIGH_AUDIO_QUALITY","LOSSLESS_AUDIO","UNLIMITED_SKIPS","OFFLINE_DOWNLOAD","BACKGROUND_PLAYBACK","PR
+    '["AD_FREE","HIGH_AUDIO_QUALITY","LOSSLESS_AUDIO","UNLIMITED_SKIPS","OFFLINE_DOWNLOAD","BACKGROUND_PLAYBACK","PREMIUM_CONTENT","EXCLUSIVE_PLAYLISTS"]'::jsonb
+  )
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO subscription_plan_features (plan_id, feature_code)
+SELECT p.id, f.code
+FROM subscription_plans p
+CROSS JOIN subscription_features f
+WHERE p.code IN ('premium_monthly', 'premium_yearly')
+ON CONFLICT DO NOTHING;
+

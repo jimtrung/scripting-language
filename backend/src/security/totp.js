@@ -1,46 +1,31 @@
 import crypto from 'crypto';
+import * as OTPAuth from 'otpauth';
+import QRCode from 'qrcode';
 
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-const TOTP_STEP_SECONDS = 30;
-const TOTP_DIGITS = 6;
+export const TOTP_STEP_SECONDS = 30;
+export const TOTP_DIGITS = 6;
+export const TOTP_ALGORITHM = 'SHA1';
+export const DEFAULT_TOTP_WINDOW = 1;
+export const DEFAULT_RECOVERY_CODE_COUNT = 10;
 
-export function base32Encode(buffer) {
-  let bits = 0;
-  let value = 0;
-  let output = '';
-  for (const byte of buffer) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
-  }
-  return output;
-}
-
-export function base32Decode(str) {
-  const clean = String(str || '')
+function normalizeBase32(str) {
+  return String(str || '')
     .toUpperCase()
     .replace(/=+$/g, '')
     .replace(/[^A-Z2-7]/g, '');
-  let bits = 0;
-  let value = 0;
-  const out = [];
-  for (const ch of clean) {
-    const idx = BASE32_ALPHABET.indexOf(ch);
-    if (idx === -1) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      out.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(out);
+}
+
+export function base32Encode(buffer) {
+  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const arrayBuf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  return new OTPAuth.Secret({ buffer: arrayBuf }).base32;
+}
+
+export function base32Decode(str) {
+  const clean = normalizeBase32(str);
+  if (!clean) return Buffer.alloc(0);
+  const secret = OTPAuth.Secret.fromBase32(clean);
+  return Buffer.from(secret.buffer);
 }
 
 /**
@@ -50,25 +35,28 @@ export function generateBase32Secret(byteLength = 20) {
   return base32Encode(crypto.randomBytes(byteLength));
 }
 
+function createTotpInstance({ secretBase32, accountName = 'user', issuer = 'Resonance' }) {
+  const cleanSecret = normalizeBase32(secretBase32);
+  if (!cleanSecret) {
+    throw new Error('Invalid TOTP secret');
+  }
+  return new OTPAuth.TOTP({
+    issuer,
+    label: accountName,
+    algorithm: TOTP_ALGORITHM,
+    digits: TOTP_DIGITS,
+    period: TOTP_STEP_SECONDS,
+    secret: OTPAuth.Secret.fromBase32(cleanSecret),
+  });
+}
+
 /**
- * Compute an RFC 6238 TOTP code for a given Base32 secret and time step.
+ * Compute an RFC 6238 TOTP code for a given Base32 secret and time step using otpauth.
  */
 export function generateTotpForStep(secretBase32, step) {
-  const key = base32Decode(secretBase32);
-  const counterBuf = Buffer.alloc(8);
-  const bigStep = BigInt(step);
-  counterBuf.writeBigUInt64BE(bigStep, 0);
-
-  const hmac = crypto.createHmac('sha1', key).update(counterBuf).digest();
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const binary =
-    ((hmac[offset] & 0x7f) << 24) |
-    ((hmac[offset + 1] & 0xff) << 16) |
-    ((hmac[offset + 2] & 0xff) << 8) |
-    (hmac[offset + 3] & 0xff);
-
-  const otp = binary % 10 ** TOTP_DIGITS;
-  return String(otp).padStart(TOTP_DIGITS, '0');
+  const totp = createTotpInstance({ secretBase32 });
+  const timestampMs = Number(step) * TOTP_STEP_SECONDS * 1000;
+  return totp.generate({ timestamp: timestampMs });
 }
 
 export function getCurrentTotpStep(nowMs = Date.now()) {
@@ -77,28 +65,42 @@ export function getCurrentTotpStep(nowMs = Date.now()) {
 
 /**
  * Verify a 6-digit TOTP code with +/- window steps (default +/- 1 step = 30s skew).
- * Enforces replay protection by rejecting any step <= lastUsedStep.
+ * Uses constant-time comparison and enforces replay protection by rejecting any step <= lastUsedStep.
  * Returns { valid: boolean, matchedStep: number | null }.
  */
 export function verifyTotp(
   secretBase32,
   token,
-  { window = 1, nowMs = Date.now(), lastUsedStep = null } = {},
+  { window = DEFAULT_TOTP_WINDOW, nowMs = Date.now(), lastUsedStep = null } = {},
 ) {
   const cleanToken = String(token || '').replace(/\s+/g, '');
   if (!/^\d{6}$/.test(cleanToken)) {
     return { valid: false, matchedStep: null };
   }
 
+  let totp;
+  try {
+    totp = createTotpInstance({ secretBase32 });
+  } catch {
+    return { valid: false, matchedStep: null };
+  }
+
   const currentStep = getCurrentTotpStep(nowMs);
   const tokenBuf = Buffer.from(cleanToken, 'utf8');
+  const maxDrift = Math.max(0, Math.min(Number(window) || 0, 2));
 
-  for (let delta = -window; delta <= window; delta++) {
+  for (let delta = -maxDrift; delta <= maxDrift; delta++) {
     const candidateStep = currentStep + delta;
-    if (lastUsedStep !== null && lastUsedStep !== undefined && candidateStep <= Number(lastUsedStep)) {
+    if (
+      lastUsedStep !== null &&
+      lastUsedStep !== undefined &&
+      candidateStep <= Number(lastUsedStep)
+    ) {
       continue; // Replay protection: already consumed this or a newer step
     }
-    const expected = generateTotpForStep(secretBase32, candidateStep);
+    const expected = totp.generate({
+      timestamp: candidateStep * TOTP_STEP_SECONDS * 1000,
+    });
     const expectedBuf = Buffer.from(expected, 'utf8');
     if (
       tokenBuf.length === expectedBuf.length &&
@@ -111,10 +113,33 @@ export function verifyTotp(
   return { valid: false, matchedStep: null };
 }
 
+/**
+ * Build a standard RFC 6238 otpauth://totp/ provisioning URI compatible with
+ * Google Authenticator, Microsoft Authenticator, Authy, and 1Password.
+ */
 export function buildOtpAuthUri({ secret, accountName, issuer = 'Resonance' }) {
-  const label = encodeURIComponent(`${issuer}:${accountName}`);
-  const encIssuer = encodeURIComponent(issuer);
-  return `otpauth://totp/${label}?secret=${encodeURIComponent(secret)}&issuer=${encIssuer}&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_STEP_SECONDS}`;
+  const totp = createTotpInstance({
+    secretBase32: secret,
+    accountName: String(accountName || 'user'),
+    issuer: String(issuer || 'Resonance'),
+  });
+  return totp.toString();
+}
+
+/**
+ * Generate a local PNG data URL QR code for an otpauth:// provisioning URI.
+ * Never sends secrets to any external third-party QR service.
+ */
+export async function generateQrCodeDataUrl(otpauthUri) {
+  return QRCode.toDataURL(otpauthUri, {
+    errorCorrectionLevel: 'M',
+    margin: 2,
+    width: 240,
+    color: {
+      dark: '#0b0b0d',
+      light: '#ffffff',
+    },
+  });
 }
 
 /**
@@ -166,9 +191,9 @@ export function decryptTotpSecret(payload) {
 }
 
 /**
- * Generate N high-entropy single-use recovery codes (format: XXXX-XXXX).
+ * Generate N high-entropy single-use recovery codes (format: XXXXX-XXXXX).
  */
-export function generateRecoveryCodes(count = 8) {
+export function generateRecoveryCodes(count = DEFAULT_RECOVERY_CODE_COUNT) {
   const codes = [];
   for (let i = 0; i < count; i++) {
     const raw = crypto.randomBytes(5).toString('hex').toUpperCase(); // 10 hex chars = 40 bits
@@ -191,6 +216,7 @@ export function verifyRecoveryCode(code, storedHash) {
   const parts = String(storedHash || '').split(':');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
   const normalized = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!normalized) return false;
   const expected = Buffer.from(parts[2], 'hex');
   const actual = crypto.scryptSync(normalized, parts[1], 32);
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);

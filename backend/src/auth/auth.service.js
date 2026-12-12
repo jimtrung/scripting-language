@@ -242,18 +242,15 @@ export class AuthService {
 
     const twoFactorEnabled = await this.twoFactorService.isEnabled(foundUser.id);
     if (twoFactorEnabled) {
-      const mfaToken = jwt.sign(
-        { sub: foundUser.id, type: 'mfa_challenge' },
-        getJwtSecret(),
-        { algorithm: JWT_ALGORITHM, expiresIn: '5m' },
-      );
-      logSecurityEvent('auth_2fa_challenge_issued', {
-        userId: foundUser.id,
-        username: foundUser.username,
+      const challenge = await this.twoFactorService.createMfaChallenge(foundUser, {
+        authMethod: 'password',
+        ip: meta.ip || null,
+        userAgent: meta.userAgent || null,
       });
       return {
         requires_two_factor: true,
-        mfa_token: mfaToken,
+        mfa_token: challenge.mfaToken,
+        expires_in: challenge.expiresIn,
         message: 'Two-factor authentication code is required.',
       };
     }
@@ -262,35 +259,58 @@ export class AuthService {
   }
 
   /**
+   * Post-OAuth login gate: if the linked application user has 2FA enabled,
+   * issue a short-lived MFA challenge instead of session tokens (prevents OAuth MFA bypass).
+   */
+  async handlePostOAuthLogin(user, provider, meta = {}) {
+    const twoFactorEnabled = await this.twoFactorService.isEnabled(user.id);
+    if (twoFactorEnabled) {
+      const challenge = await this.twoFactorService.createMfaChallenge(user, {
+        authMethod: `oauth:${provider}`,
+        ip: meta.ip || null,
+        userAgent: meta.userAgent || null,
+      });
+      return {
+        requires_two_factor: true,
+        mfa_token: challenge.mfaToken,
+        expires_in: challenge.expiresIn,
+      };
+    }
+
+    const session = await this.issueSessionForUser(user, meta);
+    return {
+      requires_two_factor: false,
+      session,
+    };
+  }
+
+  /**
    * Complete a 2FA login challenge using either a 6-digit TOTP code or a single-use recovery code.
    */
-  async completeTwoFactorLogin(mfaToken, { code, recoveryCode } = {}, meta = {}) {
-    if (!mfaToken || typeof mfaToken !== 'string') {
-      throw new HttpException('MFA challenge token is required', HttpStatus.BAD_REQUEST);
-    }
+  async completeTwoFactorLogin(
+    mfaToken,
+    { code, recoveryCode, requireMethod = null } = {},
+    meta = {},
+  ) {
+    const verified = await this.twoFactorService.verifyAndConsumeMfaChallenge(
+      mfaToken,
+      { code, recoveryCode, requireMethod },
+    );
 
-    let payload;
-    try {
-      payload = jwt.verify(mfaToken, getJwtSecret(), {
-        algorithms: [JWT_ALGORITHM],
-      });
-    } catch {
-      throw new HttpException('Invalid or expired 2FA challenge token', HttpStatus.UNAUTHORIZED);
-    }
-
-    if (!payload || payload.type !== 'mfa_challenge' || !payload.sub) {
-      throw new HttpException('Invalid 2FA challenge token', HttpStatus.UNAUTHORIZED);
-    }
-
-    const user = await this._findUserById(payload.sub);
-    await this.twoFactorService.verifySecondFactor(user.id, { code, recoveryCode });
+    const user = await this._findUserById(verified.userId);
 
     logSecurityEvent('auth_2fa_login_completed', {
       userId: user.id,
       username: user.username,
+      method: verified.method,
+      authMethod: verified.authMethod,
     });
 
-    return this.issueSessionForUser(user, meta);
+    const session = await this.issueSessionForUser(user, meta);
+    if (verified.remainingRecoveryCodes !== undefined) {
+      session.remaining_recovery_codes = verified.remainingRecoveryCodes;
+    }
+    return session;
   }
 
   /**
@@ -514,6 +534,21 @@ export class AuthService {
       [user.id],
     );
     const verifiedUser = updatedRes.rows[0];
+
+    // Defense-in-depth: never bypass 2FA even on email verification
+    const twoFactorEnabled = await this.twoFactorService.isEnabled(verifiedUser.id);
+    if (twoFactorEnabled) {
+      const challenge = await this.twoFactorService.createMfaChallenge(verifiedUser, {
+        authMethod: 'verify_email',
+      });
+      return {
+        verified: true,
+        requires_two_factor: true,
+        mfa_token: challenge.mfaToken,
+        expires_in: challenge.expiresIn,
+        message: 'Email verified. Two-factor authentication code is required to sign in.',
+      };
+    }
 
     const access_token = this._generateToken(verifiedUser);
     const refresh_token = await this._generateRefreshToken(verifiedUser);

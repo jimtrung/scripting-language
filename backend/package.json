@@ -16,6 +16,7 @@
     "db:create": "node scripts/create-db.js",
     "db:init": "node src/database/initialize.js",
     "db:check": "node src/database/initialize.js --check",
+    "db:migrate:2fa": "node scripts/migrate-2fa-schema.js",
     "backup:postgres": "node scripts/backup-postgres.js",
     "restore:postgres": "node scripts/restore-backup.js",
     "backup:rustfs": "node scripts/backup-rustfs.js",

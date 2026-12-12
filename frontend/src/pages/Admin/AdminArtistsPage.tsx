@@ -7,6 +7,14 @@ import { ConfirmDialog } from './components/AdminDialog';
 import { AdminPagination } from './components/AdminPagination';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
+import {
+  HorizontalRankBars,
+  KpiCard,
+  LineAreaChart,
+  formatBucketLabel,
+  formatDurationCompact,
+} from './components/AdminCharts';
+import chartStyles from './components/AdminCharts.module.css';
 import styles from './AdminLayout.module.css';
 
 const PAGE_SIZE = 10;
@@ -20,6 +28,7 @@ const AdminArtistsPage = () => {
   const [sort, setSort] = useState<{ key: 'name' | 'followers'; dir: 'asc' | 'desc' } | null>(null);
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [artistAnalytics, setArtistAnalytics] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +107,15 @@ const AdminArtistsPage = () => {
     }
   };
 
+  const handleInspectAnalytics = async (artistId: string) => {
+    try {
+      const detail = await adminApi.getArtistDetailAnalytics(artistId, { range: '30d' });
+      setArtistAnalytics(detail);
+    } catch (err: any) {
+      notify(err?.response?.data?.message || 'Failed to load artist analytics', 'error');
+    }
+  };
+
   return (
     <div>
       <header className={styles.pageHeader}>
@@ -129,6 +147,53 @@ const AdminArtistsPage = () => {
       </header>
 
       {error && <AdminErrorState message={error} onRetry={load} />}
+
+      {artistAnalytics && (
+        <section className={styles.card} style={{ marginBottom: 16 }}>
+          <div className={styles.cardHeader}>
+            <div>
+              <h3 className={styles.cardTitle}>{artistAnalytics.artist?.name} — Analytics</h3>
+              <p className={styles.pageSub}>
+                {artistAnalytics.artist?.genre} · {artistAnalytics.artist?.totalTracks} tracks ·{' '}
+                {artistAnalytics.artist?.totalAlbums} albums · {artistAnalytics.artist?.followersCount} followers
+              </p>
+            </div>
+            <button type="button" className={styles.btn} onClick={() => setArtistAnalytics(null)}>
+              Close
+            </button>
+          </div>
+          <div className={chartStyles.kpiGrid}>
+            <KpiCard label="Lifetime Streams" value={artistAnalytics.summary?.lifetimeStreams ?? 0} />
+            <KpiCard label="Unique Listeners (30d)" value={artistAnalytics.summary?.uniqueListeners ?? 0} />
+            <KpiCard label="Listening Time (30d)" value={formatDurationCompact(artistAnalytics.summary?.totalListenDuration ?? 0)} />
+            <KpiCard label="Likes" value={artistAnalytics.summary?.totalLikes ?? 0} sub={`${artistAnalytics.summary?.playlistAdditions ?? 0} playlist adds`} />
+          </div>
+          <div className={styles.twoColGrid}>
+            <div>
+              <p className={styles.pageSub} style={{ marginBottom: 8 }}>Monthly Listener Trends</p>
+              <LineAreaChart
+                data={(artistAnalytics.monthlyTrends || []).map((r: any) => ({
+                  label: formatBucketLabel(r.month),
+                  value: Number(r.monthlyListeners || 0),
+                }))}
+                height={150}
+              />
+            </div>
+            <div>
+              <p className={styles.pageSub} style={{ marginBottom: 8 }}>Top Tracks</p>
+              <HorizontalRankBars
+                items={(artistAnalytics.topTracks || []).slice(0, 5).map((tr: any) => ({
+                  id: tr.id,
+                  title: tr.title,
+                  subtitle: `${tr.likeCount} likes`,
+                  value: Number(tr.totalStreams || 0),
+                }))}
+                valueFormatter={(v) => `${v.toLocaleString()} streams`}
+              />
+            </div>
+          </div>
+        </section>
+      )}
 
       {loading ? (
         <AdminLoadingSkeleton rows={6} />
@@ -195,6 +260,13 @@ const AdminArtistsPage = () => {
                     </td>
                     <td>
                       <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={styles.btn}
+                          onClick={() => handleInspectAnalytics(a.id)}
+                        >
+                          Analytics
+                        </button>
                         <Link
                           to={`/profile/${encodeURIComponent(a.username || a.name || a.id)}`}
                           className={styles.btn}

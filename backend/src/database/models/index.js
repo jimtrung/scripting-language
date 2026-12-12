@@ -238,10 +238,11 @@ export const UserTwoFactor = sequelize.define(
   'UserTwoFactor',
   {
     user_id: { type: DataTypes.UUID, primaryKey: true },
-    secret_encrypted: { type: DataTypes.TEXT, allowNull: false },
-    is_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-    enrolled_at: { type: DataTypes.DATE, allowNull: true },
-    last_used_step: { type: DataTypes.BIGINT, allowNull: true },
+    two_factor_enabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    two_factor_secret_encrypted: { type: DataTypes.TEXT, allowNull: true },
+    two_factor_confirmed_at: { type: DataTypes.DATE, allowNull: true },
+    two_factor_pending_secret_encrypted: { type: DataTypes.TEXT, allowNull: true },
+    two_factor_last_used_step: { type: DataTypes.BIGINT, allowNull: true },
   },
   { tableName: 'user_two_factor', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
 );

@@ -47,7 +47,7 @@ export const useAuth = () => {
   };
 
   const verifyTwoFactorLogin = async (
-    mfaToken: string,
+    mfaToken: string | undefined,
     payload: { code?: string; recoveryCode?: string },
   ) => {
     await authApi.verifyTwoFactorLogin({ mfaToken, ...payload });

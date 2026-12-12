@@ -16,14 +16,16 @@ import {
   HttpException,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
+import { AdminAnalyticsService } from './admin-analytics.service';
 import { requireRole } from '../auth/jwt-auth.guard';
 import { logSecurityEvent, getClientIp } from '../security/security-logger';
 
 @Controller('admin')
-@Dependencies(AdminService)
+@Dependencies(AdminService, AdminAnalyticsService)
 export class AdminController {
-  constructor(adminService) {
+  constructor(adminService, adminAnalyticsService) {
     this.adminService = adminService;
+    this.analyticsService = adminAnalyticsService || new AdminAnalyticsService();
   }
 
   @Post('auth/login')
@@ -51,10 +53,127 @@ export class AdminController {
   }
 
   @Get('analytics/overview')
-  @Bind(Req())
-  async getAnalyticsOverview(req) {
+  @Bind(Query(), Req())
+  async getAnalyticsOverview(queryParams, req) {
     await requireRole(req, ['admin']);
-    return this.adminService.getStats();
+    return this.analyticsService.getOverview(queryParams || {});
+  }
+
+  @Get('analytics/streams')
+  @Bind(Query(), Req())
+  async getAnalyticsStreams(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getStreamsAnalytics(queryParams || {});
+  }
+
+  @Get('analytics/listeners')
+  @Bind(Query(), Req())
+  async getAnalyticsListeners(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getListenersAnalytics(queryParams || {});
+  }
+
+  @Get('analytics/genres')
+  @Bind(Query(), Req())
+  async getAnalyticsGenres(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getGenresAnalytics(queryParams || {});
+  }
+
+  @Get('tracks')
+  @Bind(Query(), Req())
+  async getTracksAnalytics(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getTracksAnalytics(queryParams || {});
+  }
+
+  @Get('tracks/:id/analytics')
+  @Bind(Param('id'), Query(), Req())
+  async getTrackDetailAnalytics(id, queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getTrackDetailAnalytics(id, queryParams || {});
+  }
+
+  @Patch('tracks/:id')
+  @Bind(Param('id'), Body(), Req())
+  async updateTrackMetadata(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const ip = getClientIp(req);
+    const result = await this.analyticsService.updateTrackMetadata(id, body || {}, actor, ip);
+    logSecurityEvent('admin_track_updated', { actorId: actor.userId, targetTrackId: id, ip });
+    return result;
+  }
+
+  @Get('playlists')
+  @Bind(Query(), Req())
+  async getPlaylistsAnalytics(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getPlaylistsAnalytics(queryParams || {});
+  }
+
+  @Get('playlists/:id/analytics')
+  @Bind(Param('id'), Query(), Req())
+  async getPlaylistDetailAnalytics(id, queryParams, req) {
+    const actor = await requireRole(req, ['admin']);
+    return this.analyticsService.getPlaylistDetailAnalytics(id, actor.userId, queryParams || {});
+  }
+
+  @Patch('playlists/:id')
+  @Bind(Param('id'), Body(), Req())
+  async updatePlaylistAdmin(id, body, req) {
+    const actor = await requireRole(req, ['admin', 'moderator']);
+    const ip = getClientIp(req);
+    const result = await this.analyticsService.updatePlaylistAdmin(id, body || {}, actor, ip);
+    logSecurityEvent('admin_playlist_moderated', { actorId: actor.userId, targetPlaylistId: id, ip });
+    return result;
+  }
+
+  @Delete('playlists/:id')
+  @Bind(Param('id'), Req())
+  async deletePlaylistAdmin(id, req) {
+    const actor = await requireRole(req, ['admin']);
+    const ip = getClientIp(req);
+    const result = await this.analyticsService.removePlaylistAdmin(id, actor, ip);
+    logSecurityEvent('admin_playlist_removed', { actorId: actor.userId, targetPlaylistId: id, ip });
+    return result;
+  }
+
+  @Get('artists/:id/analytics')
+  @Bind(Param('id'), Query(), Req())
+  async getArtistDetailAnalytics(id, queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getArtistDetailAnalytics(id, queryParams || {});
+  }
+
+  @Get('albums')
+  @Bind(Query(), Req())
+  async getAlbumsAnalytics(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getAlbumsAnalytics(queryParams || {});
+  }
+
+  @Get('albums/:id/analytics')
+  @Bind(Param('id'), Query(), Req())
+  async getAlbumDetailAnalytics(id, queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getAlbumDetailAnalytics(id, queryParams || {});
+  }
+
+  @Patch('albums/:id')
+  @Bind(Param('id'), Body(), Req())
+  async updateAlbumAdmin(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const ip = getClientIp(req);
+    const result = await this.analyticsService.updateAlbumAdmin(id, body || {}, actor, ip);
+    logSecurityEvent('admin_album_updated', { actorId: actor.userId, targetAlbumId: id, ip });
+    return result;
+  }
+
+  @Get('audit-logs')
+  @Bind(Query(), Req())
+  async getAuditLogs(queryParams, req) {
+    await requireRole(req, ['admin']);
+    return this.analyticsService.getAuditLogs(queryParams || {});
   }
 
   @Get('users')
@@ -80,6 +199,14 @@ export class AdminController {
       actorId: actor.userId,
       targetUserId: id,
       ip: getClientIp(req),
+    });
+    await this.analyticsService.recordAuditLog({
+      actorId: actor.userId,
+      actorRole: actor.role,
+      action: 'user_deleted',
+      targetType: 'user',
+      targetId: id,
+      ipAddress: getClientIp(req),
     });
     return result;
   }
@@ -135,6 +262,14 @@ export class AdminController {
       targetArtistId: id,
       ip: getClientIp(req),
     });
+    await this.analyticsService.recordAuditLog({
+      actorId: actor.userId,
+      actorRole: actor.role,
+      action: 'artist_deleted',
+      targetType: 'artist',
+      targetId: id,
+      ipAddress: getClientIp(req),
+    });
     return result;
   }
 
@@ -147,6 +282,14 @@ export class AdminController {
       actorId: actor.userId,
       targetTrackId: id,
       ip: getClientIp(req),
+    });
+    await this.analyticsService.recordAuditLog({
+      actorId: actor.userId,
+      actorRole: actor.role,
+      action: 'track_deleted',
+      targetType: 'track',
+      targetId: id,
+      ipAddress: getClientIp(req),
     });
     return result;
   }

@@ -2,7 +2,7 @@ import { query } from './pool';
 
 /**
  * Idempotent additive schema migration for Admin Music Analytics & Content Management.
- * Safe to run on already-initialized production databases (never drops or mutates data).
+ * Each statement runs independently so a missing optional table never blocks other upgrades.
  */
 export async function ensureAnalyticsSchema() {
   const statements = [
@@ -46,6 +46,10 @@ export async function ensureAnalyticsSchema() {
   ];
 
   for (const sql of statements) {
-    await query(sql);
+    try {
+      await query(sql);
+    } catch (err) {
+      console.warn('[DB] Analytics schema statement skipped:', err?.message || err);
+    }
   }
 }

@@ -27,13 +27,17 @@ interface NavGroupDef {
 
 const ROUTE_TITLES: Record<string, string> = {
   '/admin': 'Dashboard Overview',
+  '/admin/analytics': 'Platform Analytics',
   '/admin/users': 'Users & Administrators',
   '/admin/artists': 'Artists Directory',
   '/admin/artist-applications': 'Artist Applications',
-  '/admin/music': 'Music Catalog',
+  '/admin/music': 'Tracks & Analytics',
+  '/admin/albums': 'Albums & Analytics',
+  '/admin/playlists': 'Playlists & Analytics',
   '/admin/moderation': 'Content Moderation',
   '/admin/premium': 'Premium & Payments',
   '/admin/backups': 'Database Backups',
+  '/admin/audit-logs': 'Audit Logs',
 };
 
 const AdminLayoutShell = () => {
@@ -73,7 +77,10 @@ const AdminLayoutShell = () => {
     : [
         {
           title: t('admin.groups.overview'),
-          items: [{ to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true }],
+          items: [
+            { to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true },
+            { to: '/admin/analytics', label: 'Analytics', icon: 'Headphones' },
+          ],
         },
         {
           title: t('admin.groups.directory'),
@@ -87,6 +94,8 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
+            { to: '/admin/albums', label: 'Albums', icon: 'Library' },
+            { to: '/admin/playlists', label: 'Playlists', icon: 'Playlist' },
             { to: '/admin/moderation', label: t('admin.nav.moderation'), icon: 'AlertTriangle' },
           ],
         },
@@ -95,6 +104,7 @@ const AdminLayoutShell = () => {
           items: [
             { to: '/admin/premium', label: t('admin.nav.premium'), icon: 'Headphones' },
             { to: '/admin/backups', label: t('admin.nav.backups'), icon: 'Lock' },
+            { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'Settings' },
           ],
         },
       ];

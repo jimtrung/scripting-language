@@ -64,7 +64,9 @@ http.interceptors.response.use(
       originalRequest?.url?.includes('/auth/forgot-password') ||
       originalRequest?.url?.includes('/auth/reset-password') ||
       originalRequest?.url?.includes('/auth/verify-email') ||
-      originalRequest?.url?.includes('/auth/resend-verification-email');
+      originalRequest?.url?.includes('/auth/resend-verification-email') ||
+      originalRequest?.url?.includes('/auth/2fa/verify') ||
+      originalRequest?.url?.includes('/auth/2fa/recovery');
 
     if (
       err.response?.status === 401 &&
@@ -99,7 +101,9 @@ http.interceptors.response.use(
       }
     }
 
-    console.error('API error:', err);
+    if (!originalRequest?.url?.includes('/auth/2fa/')) {
+      console.error('API error:', err?.response?.status ?? err?.message);
+    }
     return Promise.reject(err);
   },
 );

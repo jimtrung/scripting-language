@@ -15,6 +15,8 @@ const EXEMPT_PREFIXES = [
   '/auth/reset-password',
   '/auth/verify-email',
   '/auth/resend-verification-email',
+  '/auth/2fa/verify',
+  '/auth/2fa/recovery',
   '/auth/2fa/verify-login',
   '/api/payments/vnpay/ipn',
   '/api/payments/vnpay/return',

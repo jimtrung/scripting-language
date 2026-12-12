@@ -55,6 +55,15 @@ export function resolveRateLimitSubject(req) {
     return { subject: `account:${normalized}`, userId: null, subjectType: 'account' };
   }
 
+  const mfaToken =
+    (req?.body && typeof req.body === 'object'
+      ? req.body.mfaToken || req.body.mfa_token
+      : null) || req?.cookies?.mfa_challenge;
+  if (typeof mfaToken === 'string' && mfaToken.length >= 20) {
+    const digest = crypto.createHash('sha256').update(mfaToken).digest('hex').slice(0, 24);
+    return { subject: `mfa:${digest}`, userId: null, subjectType: 'mfa' };
+  }
+
   const csrfCookie = req?.cookies?.csrf_token;
   if (typeof csrfCookie === 'string' && csrfCookie.length >= 16) {
     const digest = crypto.createHash('sha256').update(csrfCookie).digest('hex').slice(0, 24);
