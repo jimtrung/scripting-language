@@ -222,13 +222,32 @@ export class AdminService {
     };
   }
 
+  async _ensureArtistApplicationsTable() {
+    await query(`
+      CREATE TABLE IF NOT EXISTS artist_applications (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        stage_name TEXT NOT NULL,
+        bio TEXT NOT NULL DEFAULT '',
+        genre TEXT NOT NULL DEFAULT '',
+        portfolio_url TEXT,
+        avatar_url TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+        reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        review_notes TEXT,
+        reviewed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+    `);
+  }
+
   async getArtistApplications(statusFilter = 'all') {
     const allowed = ['pending', 'approved', 'rejected'];
     const normalized = String(statusFilter || 'all').toLowerCase();
     const hasFilter = allowed.includes(normalized);
 
-    const result = await query(
-      `SELECT aa.id, aa.user_id, aa.stage_name, aa.bio, aa.genre,
+    const sql = `SELECT aa.id, aa.user_id, aa.stage_name, aa.bio, aa.genre,
               aa.portfolio_url, aa.avatar_url, aa.status,
               aa.reviewer_id, aa.review_notes, aa.reviewed_at,
               aa.created_at, aa.updated_at,
@@ -245,9 +264,20 @@ export class AdminService {
        ${hasFilter ? 'WHERE aa.status = $1' : ''}
        ORDER BY
          CASE WHEN aa.status = 'pending' THEN 0 ELSE 1 END ASC,
-         aa.created_at DESC`,
-      hasFilter ? [normalized] : [],
-    );
+         aa.created_at DESC`;
+    const params = hasFilter ? [normalized] : [];
+
+    let result;
+    try {
+      result = await query(sql, params);
+    } catch (err) {
+      if (err?.code === '42P01') {
+        await this._ensureArtistApplicationsTable();
+        result = await query(sql, params);
+      } else {
+        throw err;
+      }
+    }
 
     return result.rows.map((row) => ({
       ...row,

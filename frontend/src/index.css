@@ -102,6 +102,13 @@
   --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.38);
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.5);
 
+  /* Theme-aware hero & artwork scrims */
+  --hero-scrim-h: linear-gradient(90deg, rgba(11, 11, 13, 0.94) 0%, rgba(11, 11, 13, 0.78) 48%, rgba(11, 11, 13, 0.28) 100%);
+  --hero-scrim-v: linear-gradient(0deg, rgba(11, 11, 13, 0.96) 0%, rgba(11, 11, 13, 0.3) 58%, rgba(11, 11, 13, 0.1) 100%);
+  --hero-btn-bg: rgba(11, 11, 13, 0.25);
+  --hero-btn-bg-hover: rgba(11, 11, 13, 0.55);
+  --auth-scrim: linear-gradient(180deg, rgba(19, 19, 22, 0.4) 0%, rgba(19, 19, 22, 0.88) 62%, rgba(19, 19, 22, 0.97) 100%);
+
   /* Layers */
   --z-base: 0;
   --z-sticky: 100;
@@ -164,6 +171,13 @@
   --status-active: #1c6b52;
   --status-warning: #8a5a00;
   --status-error: #b3261a;
+
+  /* Theme-aware hero & artwork scrims (warm paper) */
+  --hero-scrim-h: linear-gradient(90deg, rgba(250, 248, 242, 0.96) 0%, rgba(250, 248, 242, 0.84) 48%, rgba(250, 248, 242, 0.32) 100%);
+  --hero-scrim-v: linear-gradient(0deg, rgba(250, 248, 242, 0.96) 0%, rgba(250, 248, 242, 0.4) 58%, rgba(250, 248, 242, 0.14) 100%);
+  --hero-btn-bg: rgba(250, 248, 242, 0.72);
+  --hero-btn-bg-hover: rgba(250, 248, 242, 0.94);
+  --auth-scrim: linear-gradient(180deg, rgba(250, 248, 242, 0.5) 0%, rgba(250, 248, 242, 0.9) 62%, rgba(250, 248, 242, 0.98) 100%);
 }
 
 /* ---------- Reset ---------- */

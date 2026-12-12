@@ -12,7 +12,7 @@ import {
 import { BackupService } from './backup.service';
 import { requireRole } from '../auth/jwt-auth.guard';
 
-@Controller('api/admin/backups')
+@Controller(['api/admin/backups', 'admin/backups'])
 @Dependencies(BackupService)
 export class BackupController {
   constructor(backupService) {

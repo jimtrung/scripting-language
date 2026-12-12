@@ -115,8 +115,8 @@ export class OAuthService {
     const baseUrl = (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
 
     if (p === 'google') {
-      const clientId = (process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_WEB_CLIENT_ID || '').trim();
-      const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || process.env.GOOGLE_WEB_CLIENT_SECRET || '').trim();
+      const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+      const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
       const redirectUri = (
         process.env.GOOGLE_REDIRECT_URL || `${baseUrl}/auth/oauth/google/callback`
       ).trim();
@@ -152,6 +152,10 @@ export class OAuthService {
       const cfg = this._getProviderConfig(p);
       return { provider: p, enabled: cfg.configured };
     });
+  }
+
+  listEnabledProviders() {
+    return this.getAvailableProviders();
   }
 
   async _storeState(state, payload) {

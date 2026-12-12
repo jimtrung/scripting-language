@@ -19,7 +19,7 @@ export const ArtistProtectedRoute: React.FC = () => {
   }
 
   if (!profile || (profile.role !== 'artist' && profile.role !== 'admin')) {
-    return <Navigate to="/become-artist" replace />;
+    return <Navigate to={profile?.role === 'listener' ? '/become-artist' : '/'} replace />;
   }
 
   return <Outlet />;

@@ -31,11 +31,11 @@ const AdminDashboardPage = () => {
       setRecentPayments(paymentsData.slice(0, 5));
       setActivePremiumCount(activeSubs.length);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load dashboard overview.');
+      setError(err?.response?.data?.message || t('admin.dashboard.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -95,9 +95,9 @@ const AdminDashboardPage = () => {
 
             <article className={styles.statCard}>
               <div>
-                <span className={styles.statLabel}>Active Premium</span>
+                <span className={styles.statLabel}>{t('admin.dashboard.activePremium')}</span>
                 <span className={styles.statValue}>{activePremiumCount.toLocaleString()}</span>
-                <span className={styles.statHint}>Verified memberships</span>
+                <span className={styles.statHint}>{t('admin.dashboard.verifiedMemberships')}</span>
               </div>
               <span className={styles.statIcon} aria-hidden="true">
                 <Icon name="Headphones" size={18} />
@@ -108,7 +108,7 @@ const AdminDashboardPage = () => {
               <div>
                 <span className={styles.statLabel}>{t('common.totalArtists')}</span>
                 <span className={styles.statValue}>{(stats?.totalArtists ?? 0).toLocaleString()}</span>
-                <span className={styles.statHint}>Registered creators</span>
+                <span className={styles.statHint}>{t('admin.dashboard.registeredCreators')}</span>
               </div>
               <span className={styles.statIcon} aria-hidden="true">
                 <Icon name="Mic" size={18} />
@@ -119,7 +119,7 @@ const AdminDashboardPage = () => {
               <div>
                 <span className={styles.statLabel}>{t('common.totalTracks')}</span>
                 <span className={styles.statValue}>{(stats?.totalTracks ?? 0).toLocaleString()}</span>
-                <span className={styles.statHint}>Hosted in RustFS</span>
+                <span className={styles.statHint}>{t('admin.dashboard.hostedTracks')}</span>
               </div>
               <span className={styles.statIcon} aria-hidden="true">
                 <Icon name="Music" size={18} />
@@ -138,23 +138,23 @@ const AdminDashboardPage = () => {
             </article>
           </section>
 
-          <section className={styles.card} aria-label="Monthly activity">
+          <section className={styles.card} aria-label={t('admin.dashboard.activityTrend')}>
             <div className={styles.cardHeader}>
               <div>
-                <h3 className={styles.cardTitle}>6-Month Activity Trend</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.activityTrend')}</h3>
                 <p className={styles.pageSub} style={{ marginTop: 2 }}>
-                  Aggregated monthly platform metric from `/admin/stats`.
+                  {t('admin.dashboard.activityTrendDesc')}
                 </p>
               </div>
               <Link to="/admin/premium" className={styles.btn}>
-                View Transactions
+                {t('admin.dashboard.viewTransactions')}
               </Link>
             </div>
 
             {chartSeries.length === 0 ? (
               <AdminEmptyState
-                title="No activity data yet"
-                description="Monthly trend bars will appear once platform metrics are recorded."
+                title={t('admin.dashboard.emptyActivityTitle')}
+                description={t('admin.dashboard.emptyActivityDesc')}
               />
             ) : (
               <div className={styles.barChart} role="img" aria-label="6-month platform activity bar chart">
@@ -186,30 +186,31 @@ const AdminDashboardPage = () => {
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Recent Users</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.recentUsers')}</h3>
                 <Link to="/admin/users" className={styles.btn}>
-                  View all
+                  {t('admin.common.viewAll')}
                 </Link>
               </div>
               {recentUsers.length === 0 ? (
                 <AdminEmptyState
                   icon="Users"
-                  title="No users found"
-                  description="Newly registered accounts will appear here."
+                  title={t('admin.dashboard.emptyUsersTitle')}
+                  description={t('admin.dashboard.emptyUsersDesc')}
                 />
               ) : (
                 <div className={styles.tableWrap}>
                   <table className={styles.table}>
                     <thead>
                       <tr>
-                        <th>User</th>
-                        <th>Role</th>
-                        <th>Status</th>
+                        <th>{t('admin.users.colUser')}</th>
+                        <th>{t('admin.users.colRole')}</th>
+                        <th>{t('admin.common.status')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {recentUsers.map((u) => {
                         const verified = Boolean(u.isVerified ?? u.is_verified);
+                        const roleKey = u.role || 'listener';
                         return (
                           <tr key={u.id}>
                             <td>
@@ -225,12 +226,12 @@ const AdminDashboardPage = () => {
                             </td>
                             <td>
                               <span className={`${styles.badge} ${u.role === 'admin' ? styles.badgeAccent : ''}`}>
-                                {u.role || 'listener'}
+                                {t(`admin.common.${roleKey}`, { defaultValue: roleKey })}
                               </span>
                             </td>
                             <td>
                               <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
-                                {verified ? 'Verified' : 'Pending'}
+                                {verified ? t('admin.common.verified') : t('admin.common.pending')}
                               </span>
                             </td>
                           </tr>
@@ -244,25 +245,25 @@ const AdminDashboardPage = () => {
 
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Recent Payments</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.recentPayments')}</h3>
                 <Link to="/admin/premium" className={styles.btn}>
-                  View all
+                  {t('admin.common.viewAll')}
                 </Link>
               </div>
               {recentPayments.length === 0 ? (
                 <AdminEmptyState
                   icon="Headphones"
-                  title="No payments yet"
-                  description="VNPay checkout transactions will appear here once initiated."
+                  title={t('admin.dashboard.emptyPaymentsTitle')}
+                  description={t('admin.dashboard.emptyPaymentsDesc')}
                 />
               ) : (
                 <div className={styles.tableWrap}>
                   <table className={styles.table}>
                     <thead>
                       <tr>
-                        <th>Reference</th>
-                        <th>Amount</th>
-                        <th>Status</th>
+                        <th>{t('admin.premium.colReference')}</th>
+                        <th>{t('admin.premium.colAmount')}</th>
+                        <th>{t('admin.common.status')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -272,7 +273,7 @@ const AdminDashboardPage = () => {
                           <td className={styles.monoCell}>{formatVnd(p.amount)}</td>
                           <td>
                             <span className={`${styles.badge} ${paymentBadgeClass(p.status)}`}>
-                              {p.status}
+                              {t(`subscription.statuses.${p.status}`, { defaultValue: p.status })}
                             </span>
                           </td>
                         </tr>

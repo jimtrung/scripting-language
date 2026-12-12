@@ -176,9 +176,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background:
-    linear-gradient(90deg, rgba(11, 11, 13, 0.94) 0%, rgba(11, 11, 13, 0.78) 48%, rgba(11, 11, 13, 0.28) 100%),
-    linear-gradient(0deg, rgba(11, 11, 13, 0.96) 0%, rgba(11, 11, 13, 0.3) 58%, rgba(11, 11, 13, 0.1) 100%);
+  background: var(--hero-scrim-h), var(--hero-scrim-v);
 }
 
 .featuredBody {
@@ -266,12 +264,12 @@
 .secondaryAction {
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  background-color: rgba(11, 11, 13, 0.2);
+  background-color: var(--hero-btn-bg);
 }
 
 .secondaryAction:hover {
   border-color: var(--text-muted);
-  background-color: rgba(11, 11, 13, 0.5);
+  background-color: var(--hero-btn-bg-hover);
 }
 
 /* ---------- Rotation queue ---------- */

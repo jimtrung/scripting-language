@@ -120,6 +120,12 @@ export class ArtistService {
       throw new ConflictException('You are already registered as an artist');
     }
 
+    if (user.role !== 'listener') {
+      throw new ForbiddenException(
+        'Only listener accounts can apply to become an artist',
+      );
+    }
+
     const existingPending = await query(
       `SELECT id FROM artist_applications
        WHERE user_id = $1 AND status = 'pending'
@@ -683,8 +689,8 @@ export class ArtistService {
     if (!existing.rows[0]) {
       throw new NotFoundException('Playlist not found');
     }
-    if (role !== 'admin' && existing.rows[0].owner_id !== userId) {
-      throw new ForbiddenException('You do not have permission to delete this playlist');
+    if (existing.rows[0].owner_id !== userId) {
+      throw new ForbiddenException('Only the owner of this playlist can delete it');
     }
 
     await query('DELETE FROM playlists WHERE id = $1', [playlistId]);
@@ -801,6 +807,108 @@ export class ArtistService {
     return toArtistDTO(result.rows[0]);
   }
 
+  async getPublicArtistTracks(artistId) {
+    if (!isUuid(artistId)) {
+      return [];
+    }
+
+    const artistRes = await query(
+      'SELECT id FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
+      [artistId],
+    );
+    const resolvedArtistId = artistRes.rows[0]?.id;
+    if (!resolvedArtistId) {
+      return [];
+    }
+
+    const res = await query(
+      `SELECT t.id, t.album_id, t.artist_id, a.name AS artist_name,
+              t.title, t.audio_url, t.cover_url, t.track_number,
+              t.duration, t.is_premium_only, t.created_at, t.updated_at,
+              COALESCE(ts.play_count, 0)::int AS play_count,
+              COALESCE(ts.likes_count, 0)::int AS likes_count
+       FROM tracks t
+       INNER JOIN artists a ON a.id = t.artist_id
+       LEFT JOIN track_stats ts ON ts.track_id = t.id
+       WHERE t.artist_id = $1
+       ORDER BY t.created_at DESC`,
+      [resolvedArtistId],
+    );
+
+    return res.rows;
+  }
+
+  async getPublicArtistPlaylists(artistId, requesterId = null) {
+    if (!isUuid(artistId)) {
+      return [];
+    }
+
+    const artistRes = await query(
+      'SELECT id, user_id, name FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
+      [artistId],
+    );
+    const artist = artistRes.rows[0];
+    if (!artist || !artist.user_id) {
+      return [];
+    }
+
+    const includePrivate = Boolean(requesterId && requesterId === artist.user_id);
+    const playlistsRes = await query(
+      `SELECT p.id, p.name, p.is_public, p.owner_id,
+              COALESCE(pr.name, u.username, $2) AS owner_name,
+              p.created_at, p.updated_at
+       FROM playlists p
+       LEFT JOIN users u ON u.id = p.owner_id
+       LEFT JOIN profiles pr ON pr.user_id = p.owner_id
+       WHERE p.owner_id = $1
+         ${includePrivate ? '' : 'AND p.is_public = TRUE'}
+       ORDER BY p.created_at DESC`,
+      [artist.user_id, artist.name || 'Artist'],
+    );
+
+    if (playlistsRes.rows.length === 0) {
+      return [];
+    }
+
+    const playlistIds = playlistsRes.rows.map((p) => p.id);
+    const tracksRes = await query(
+      `SELECT pt.playlist_id, pt.position,
+              t.id, t.title, t.audio_url, t.cover_url, t.track_number,
+              t.duration, t.is_premium_only, a.name AS artist_name
+       FROM playlist_tracks pt
+       INNER JOIN tracks t ON t.id = pt.track_id
+       LEFT JOIN artists a ON a.id = t.artist_id
+       WHERE pt.playlist_id = ANY($1::uuid[])
+       ORDER BY pt.position ASC`,
+      [playlistIds],
+    );
+
+    const tracksByPlaylist = new Map();
+    for (const row of tracksRes.rows) {
+      if (!tracksByPlaylist.has(row.playlist_id)) {
+        tracksByPlaylist.set(row.playlist_id, []);
+      }
+      tracksByPlaylist.get(row.playlist_id).push({
+        position: row.position,
+        track: {
+          id: row.id,
+          title: row.title,
+          artist_name: row.artist_name || artist.name || 'Artist',
+          audio_url: row.audio_url,
+          cover_url: row.cover_url,
+          track_number: row.track_number,
+          duration: row.duration,
+          is_premium_only: row.is_premium_only,
+        },
+      });
+    }
+
+    return playlistsRes.rows.map((pl) => ({
+      ...pl,
+      tracks: tracksByPlaylist.get(pl.id) || [],
+    }));
+  }
+
   async follow(userId, artistId) {
     if (!isUuid(userId)) {
       throw new UnauthorizedException('Authentication is required');
@@ -809,12 +917,15 @@ export class ArtistService {
       throw new NotFoundException('Artist not found');
     }
 
-    const artist = await query('SELECT id, user_id FROM artists WHERE id = $1', [
-      artistId,
-    ]);
+    const artist = await query(
+      'SELECT id, user_id FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
+      [artistId],
+    );
     if (!artist.rowCount) {
       throw new NotFoundException('Artist not found');
     }
+
+    const resolvedArtistId = artist.rows[0].id;
 
     if (artist.rows[0].user_id && artist.rows[0].user_id === userId) {
       throw new BadRequestException('You cannot follow your own artist profile');
@@ -824,7 +935,7 @@ export class ArtistService {
       await query(
         `INSERT INTO user_follow_artists (user_id, artist_id)
          VALUES ($1, $2)`,
-        [userId, artistId],
+        [userId, resolvedArtistId],
       );
     } catch (err) {
       if (err && err.code === '23505') {
@@ -833,15 +944,22 @@ export class ArtistService {
       throw err;
     }
 
-    const countRes = await query(
-      'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
-      [artistId],
-    );
+    const [followersRes, followingRes] = await Promise.all([
+      query(
+        'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
+        [resolvedArtistId],
+      ),
+      query(
+        'SELECT count(*)::int AS count FROM user_follow_artists WHERE user_id = $1',
+        [userId],
+      ),
+    ]);
 
     return {
       message: 'Successfully followed artist',
-      artist_id: artistId,
-      followers_count: countRes.rows[0]?.count || 0,
+      artist_id: resolvedArtistId,
+      followers_count: followersRes.rows[0]?.count || 0,
+      following_count: followingRes.rows[0]?.count || 0,
     };
   }
 
@@ -853,24 +971,37 @@ export class ArtistService {
       throw new NotFoundException('Artist not found');
     }
 
+    const artist = await query(
+      'SELECT id FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
+      [artistId],
+    );
+    const resolvedArtistId = artist.rows[0]?.id || artistId;
+
     const result = await query(
       'DELETE FROM user_follow_artists WHERE user_id = $1 AND artist_id = $2',
-      [userId, artistId],
+      [userId, resolvedArtistId],
     );
 
     if (!result.rowCount) {
       throw new NotFoundException('Not following this artist');
     }
 
-    const countRes = await query(
-      'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
-      [artistId],
-    );
+    const [followersRes, followingRes] = await Promise.all([
+      query(
+        'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
+        [resolvedArtistId],
+      ),
+      query(
+        'SELECT count(*)::int AS count FROM user_follow_artists WHERE user_id = $1',
+        [userId],
+      ),
+    ]);
 
     return {
       message: 'Successfully unfollowed artist',
-      artist_id: artistId,
-      followers_count: countRes.rows[0]?.count || 0,
+      artist_id: resolvedArtistId,
+      followers_count: followersRes.rows[0]?.count || 0,
+      following_count: followingRes.rows[0]?.count || 0,
     };
   }
 
@@ -880,8 +1011,10 @@ export class ArtistService {
     }
 
     const result = await query(
-      `SELECT 1 FROM user_follow_artists
-       WHERE user_id = $1 AND artist_id = $2`,
+      `SELECT 1 FROM user_follow_artists f
+       INNER JOIN artists a ON a.id = f.artist_id
+       WHERE f.user_id = $1 AND (a.id = $2 OR a.user_id = $2)
+       LIMIT 1`,
       [userId, artistId],
     );
 

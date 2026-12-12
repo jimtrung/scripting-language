@@ -3,16 +3,31 @@ import { authApi } from '../api/auth.api';
 import { Profile } from '../types/profile.types';
 import { getCoverUrl } from '../utils/urlUtil';
 import { normalizeProfile } from '../utils/profile';
+import { store } from '../store/store';
+import { clearHomeData } from '../store/homeDataSlice';
 
 // Shared in-memory session cache so navigating to /profile/me renders instantly.
 // Authentication tokens live exclusively in backend-managed HttpOnly cookies.
 let cachedUser: any = null;
 let cachedProfile: Profile | null = null;
+const profileListeners = new Set<(next: Profile | null) => void>();
+
+function notifyProfile(next: Profile | null) {
+  cachedProfile = next;
+  profileListeners.forEach((listener) => listener(next));
+}
 
 export const useAuth = () => {
   const [loading, setLoading] = useState(!cachedProfile);
   const [user, setUser] = useState<any>(cachedUser);
   const [profile, setProfile] = useState<Profile | null>(cachedProfile);
+
+  useEffect(() => {
+    profileListeners.add(setProfile);
+    return () => {
+      profileListeners.delete(setProfile);
+    };
+  }, []);
 
   const signup = async (username: string, email: string, password: string) => {
     return authApi.signup({ username, email, password });
@@ -27,6 +42,7 @@ export const useAuth = () => {
       } as any;
     }
     const [profileData] = await Promise.all([getProfile(), getMe()]);
+    store.dispatch(clearHomeData());
     return profileData;
   };
 
@@ -36,6 +52,7 @@ export const useAuth = () => {
   ) => {
     await authApi.verifyTwoFactorLogin({ mfaToken, ...payload });
     const [profileData] = await Promise.all([getProfile(), getMe()]);
+    store.dispatch(clearHomeData());
     return profileData;
   };
 
@@ -44,9 +61,9 @@ export const useAuth = () => {
       await authApi.logout();
     } finally {
       cachedUser = null;
-      cachedProfile = null;
       setUser(null);
-      setProfile(null);
+      notifyProfile(null);
+      store.dispatch(clearHomeData());
     }
   };
 
@@ -68,21 +85,24 @@ export const useAuth = () => {
     const profileData = await authApi.profile();
     const normalized = resolveProfileAvatar(profileData, bustCache);
     if (normalized) {
-      cachedProfile = normalized;
-      setProfile(normalized);
+      notifyProfile(normalized);
       return normalized;
     }
     return null;
   };
 
-  const updateProfile = async (name?: string, avatar?: any) => {
-    const profileData = await authApi.updateProfile({ name, avatar });
+  const updateProfile = async (name?: string, avatar?: any, bio?: string) => {
+    const profileData = await authApi.updateProfile({ name, bio, avatar });
     const normalized = resolveProfileAvatar(profileData, true);
     if (normalized) {
-      cachedProfile = normalized;
-      setProfile(normalized);
+      notifyProfile(normalized);
     }
     return normalized;
+  };
+
+  const patchCachedProfile = (patch: Partial<Profile>) => {
+    if (!cachedProfile) return;
+    notifyProfile({ ...cachedProfile, ...patch });
   };
 
   const getMe = async () => {
@@ -115,9 +135,8 @@ export const useAuth = () => {
       } catch {
         // Unauthenticated or expired session — HttpOnly cookie refresh already attempted by interceptor
         cachedUser = null;
-        cachedProfile = null;
         setUser(null);
-        setProfile(null);
+        notifyProfile(null);
       } finally {
         setLoading(false);
       }
@@ -137,6 +156,7 @@ export const useAuth = () => {
     logout,
     getProfile,
     updateProfile,
+    patchCachedProfile,
     refresh,
     forgotPassword,
     resetPassword,

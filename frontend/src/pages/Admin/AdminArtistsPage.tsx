@@ -31,11 +31,11 @@ const AdminArtistsPage = () => {
       const data = await adminApi.getArtists();
       setArtists(data);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load artists.');
+      setError(err?.response?.data?.message || t('admin.artists.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -88,11 +88,11 @@ const AdminArtistsPage = () => {
     setBusy(true);
     try {
       await adminApi.deleteArtist(deleteTarget.id);
-      notify(`Deleted artist "${deleteTarget.name}".`, 'success');
+      notify(t('admin.artists.deleteSuccess', { name: deleteTarget.name }), 'success');
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to delete artist.', 'error');
+      notify(err?.response?.data?.message || t('admin.artists.deleteError'), 'error');
     } finally {
       setBusy(false);
     }

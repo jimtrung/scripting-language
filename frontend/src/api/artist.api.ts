@@ -101,6 +101,16 @@ export const artistApi = {
   checkFollowStatus: (id: string): Promise<boolean> =>
     http.get(`/artist/${id}/follow/status`).then((res) => Boolean(res.data?.isFollowing)),
 
+  getPublicArtistTracks: (artistId: string): Promise<ArtistStudioTrack[]> =>
+    http
+      .get(`/artist/${encodeURIComponent(artistId)}/tracks`)
+      .then((res) => (Array.isArray(res.data) ? res.data : [])),
+
+  getPublicArtistPlaylists: (artistId: string): Promise<any[]> =>
+    http
+      .get(`/artist/${encodeURIComponent(artistId)}/playlists`)
+      .then((res) => (Array.isArray(res.data) ? res.data : [])),
+
   // Artist registration applications
   getMyApplication: (): Promise<MyArtistApplicationResponse> =>
     http.get('/artist/applications/me').then((res) => res.data),

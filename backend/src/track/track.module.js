@@ -4,6 +4,7 @@ import { TracksController } from './tracks.controller';
 import { FavoritesController } from './favorites.controller';
 import { StreamController } from './stream.controller';
 import { TrackService } from './track.service';
+import { PlaybackAnalyticsService } from './playback-analytics.service';
 
 @Module({
   controllers: [
@@ -12,7 +13,7 @@ import { TrackService } from './track.service';
     FavoritesController,
     StreamController,
   ],
-  providers: [TrackService],
-  exports: [TrackService],
+  providers: [TrackService, PlaybackAnalyticsService],
+  exports: [TrackService, PlaybackAnalyticsService],
 })
 export class TrackModule {}

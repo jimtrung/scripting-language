@@ -1,24 +1,77 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../store/store';
-import { setProgress, setIsPlaying, playNext, setIsLoading } from '../store/playerSlice';
+import { setProgress, setIsPlaying, playNext, setIsLoading, setQueue } from '../store/playerSlice';
 import { getAudioUrl, getCoverUrl } from '../utils/urlUtil';
+import { http } from '../api/http';
+
+const PLAYBACK_SESSION_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null>) {
   const isSeeking = useRef(false);
   const dispatch = useDispatch();
 
-  const { currentTrack, isPlaying, volume, repeat, progress } = useSelector(
-    (state: RootState) => state.player
-  );
+  const { currentTrack, isPlaying, volume, repeat, shuffle, progress, queue, queueIndex, autoplay } =
+    useSelector((state: RootState) => state.player);
+  const catalogueTracks = useSelector((state: RootState) => state.homeData.tracks);
 
   // Use refs to avoid stale closures in event listeners
   const isPlayingRef = useRef(isPlaying);
   const repeatRef = useRef(repeat);
+  const shuffleRef = useRef(shuffle);
+  const queueRef = useRef(queue);
+  const queueIndexRef = useRef(queueIndex);
+  const autoplayRef = useRef(autoplay);
+  const currentTrackRef = useRef(currentTrack);
+  const catalogueTracksRef = useRef(catalogueTracks);
   const lastUpdate = useRef(0);
+
+  // Real playback analytics accumulator (handles seeking, pausing, replaying, skips)
+  const playIndexRef = useRef(0);
+  const activeListenRef = useRef<{
+    trackId: string;
+    duration: number;
+    accumulatedSec: number;
+    lastTickAt: number | null;
+    lastReportedSec: number;
+    qualifiedSent: boolean;
+    completedSent: boolean;
+  } | null>(null);
+
+  const sendPlaybackEvent = useCallback(
+    (
+      trackId: string,
+      eventType: 'stream_qualified' | 'progress' | 'complete' | 'skip',
+      listenDuration: number,
+      playbackPosition: number,
+      trackDuration: number,
+    ) => {
+      if (!trackId) return;
+      http
+        .post(`/track/${encodeURIComponent(trackId)}/playback-event`, {
+          session_id: PLAYBACK_SESSION_ID,
+          play_index: playIndexRef.current,
+          event_type: eventType,
+          listen_duration: Math.round(listenDuration),
+          playback_position: Math.round(playbackPosition),
+          track_duration: Math.round(trackDuration),
+        })
+        .catch(() => {});
+    },
+    [],
+  );
 
   useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
   useEffect(() => { repeatRef.current = repeat; }, [repeat]);
+  useEffect(() => { shuffleRef.current = shuffle; }, [shuffle]);
+  useEffect(() => { queueRef.current = queue; }, [queue]);
+  useEffect(() => { queueIndexRef.current = queueIndex; }, [queueIndex]);
+  useEffect(() => { autoplayRef.current = autoplay; }, [autoplay]);
+  useEffect(() => { currentTrackRef.current = currentTrack; }, [currentTrack]);
+  useEffect(() => { catalogueTracksRef.current = catalogueTracks; }, [catalogueTracks]);
 
   // Define handlers
   const handleTimeUpdate = useCallback(() => {
@@ -32,16 +85,112 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     if (audio.duration && !isNaN(audio.duration)) {
       const newProgress = (audio.currentTime / audio.duration) * 100;
       dispatch(setProgress(newProgress));
+
+      // Accumulate actual elapsed listening time (immune to seek jumps & pauses)
+      const tracker = activeListenRef.current;
+      if (tracker && !audio.paused && tracker.trackId === currentTrackRef.current?.id) {
+        if (tracker.lastTickAt !== null) {
+          const deltaSec = (now - tracker.lastTickAt) / 1000;
+          if (deltaSec > 0 && deltaSec < 5) {
+            tracker.accumulatedSec += deltaSec;
+          }
+        }
+        tracker.lastTickAt = now;
+        const duration = Math.round(audio.duration || tracker.duration || 0);
+        tracker.duration = duration;
+
+        const qualifySec =
+          duration > 0 && duration < 60 ? Math.max(5, Math.floor(duration * 0.5)) : 30;
+        if (!tracker.qualifiedSent && tracker.accumulatedSec >= qualifySec) {
+          tracker.qualifiedSent = true;
+          tracker.lastReportedSec = tracker.accumulatedSec;
+          sendPlaybackEvent(
+            tracker.trackId,
+            'stream_qualified',
+            tracker.accumulatedSec,
+            audio.currentTime,
+            duration,
+          );
+        } else if (
+          tracker.qualifiedSent &&
+          tracker.accumulatedSec - tracker.lastReportedSec >= 30
+        ) {
+          tracker.lastReportedSec = tracker.accumulatedSec;
+          sendPlaybackEvent(
+            tracker.trackId,
+            'progress',
+            tracker.accumulatedSec,
+            audio.currentTime,
+            duration,
+          );
+        }
+      }
     }
-  }, [dispatch, audioRef]);
+  }, [dispatch, audioRef, sendPlaybackEvent]);
 
   const handleTrackEnd = useCallback(() => {
-    if (repeatRef.current === 'one' && audioRef.current) {
+    const tracker = activeListenRef.current;
+    if (tracker && !tracker.completedSent) {
+      tracker.completedSent = true;
+      const duration = Math.round(audioRef.current?.duration || tracker.duration || 0);
+      sendPlaybackEvent(
+        tracker.trackId,
+        'complete',
+        Math.max(tracker.accumulatedSec, duration),
+        duration,
+        duration,
+      );
+    }
+
+    const currentRepeat = repeatRef.current;
+    const currentQueue = queueRef.current;
+    const currentIdx = queueIndexRef.current;
+    const currentShuffle = shuffleRef.current;
+    const isAutoplay = autoplayRef.current;
+    const activeTrack = currentTrackRef.current;
+
+    // Repeat single track
+    if (currentRepeat === 'one' && audioRef.current) {
       audioRef.current.currentTime = 0;
       audioRef.current.play().catch(() => {});
-    } else {
-      dispatch(playNext());
+      return;
     }
+
+    // Advance within existing queue if more tracks remain, shuffle is on, or repeat-all is active
+    if (
+      currentQueue.length > 1 &&
+      (currentIdx < currentQueue.length - 1 || currentShuffle || currentRepeat === 'all')
+    ) {
+      dispatch(playNext());
+      return;
+    }
+
+    // Repeat-all on a 1-track queue
+    if (currentRepeat === 'all' && currentQueue.length === 1 && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      audioRef.current.play().catch(() => {});
+      return;
+    }
+
+    // Autoplay: pick a similar or next track from the catalogue when queue ends
+    if (isAutoplay) {
+      const pool = catalogueTracksRef.current.filter(
+        (tr) => tr.id !== activeTrack?.id && (tr.audioUrl || (tr as any).audio_url),
+      );
+      if (pool.length > 0) {
+        const sameArtist = activeTrack?.artistId
+          ? pool.filter((tr) => tr.artistId === activeTrack.artistId)
+          : [];
+        const candidates = sameArtist.length > 0 ? sameArtist : pool;
+        const nextTrack = candidates[Math.floor(Math.random() * candidates.length)];
+        const nextQueue =
+          currentQueue.length > 0 ? [...currentQueue, nextTrack] : [nextTrack];
+        dispatch(setQueue({ tracks: nextQueue, startIndex: nextQueue.length - 1 }));
+        return;
+      }
+    }
+
+    dispatch(setIsPlaying(false));
   }, [dispatch, audioRef]);
 
   const handleAudioError = useCallback(() => {
@@ -101,8 +250,32 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     const rawUrl = currentTrack.audioUrl || (currentTrack as any).audio_url;
     const audioUrl = getAudioUrl(rawUrl);
 
-    // 1. Source Sync
+    // 1. Source Sync & track-change skip/flush telemetry
     if (audioUrl && audio.getAttribute('src') !== audioUrl) {
+      const prev = activeListenRef.current;
+      if (prev && prev.trackId !== currentTrack.id && !prev.completedSent && prev.accumulatedSec >= 1) {
+        const isSkip =
+          prev.accumulatedSec < 30 &&
+          (prev.duration === 0 || prev.accumulatedSec < prev.duration * 0.3);
+        sendPlaybackEvent(
+          prev.trackId,
+          isSkip ? 'skip' : 'progress',
+          prev.accumulatedSec,
+          audio.currentTime || 0,
+          prev.duration,
+        );
+      }
+      playIndexRef.current += 1;
+      activeListenRef.current = {
+        trackId: currentTrack.id,
+        duration: Number(currentTrack.duration || 0),
+        accumulatedSec: 0,
+        lastTickAt: null,
+        lastReportedSec: 0,
+        qualifiedSent: false,
+        completedSent: false,
+      };
+
       audio.src = audioUrl;
       audio.load();
 
@@ -131,6 +304,9 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
         });
       }
     } else {
+      if (activeListenRef.current) {
+        activeListenRef.current.lastTickAt = null;
+      }
       if (!audio.paused) audio.pause();
     }
 

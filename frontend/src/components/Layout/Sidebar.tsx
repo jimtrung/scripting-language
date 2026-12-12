@@ -20,10 +20,14 @@ const WaveMark = () => (
 const Sidebar = () => {
   const { t } = useTranslation();
   const { profile } = useAuth();
+  const currentUserId = profile?.userId || (profile as any)?.id || null;
   const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
   const { playlists: dbPlaylists } = useCatalogue();
 
-  const libraryCount = dbPlaylists.length + 1;
+  const ownPlaylists = dbPlaylists.filter(
+    (playlist) => Boolean(currentUserId) && playlist.ownerId === currentUserId,
+  );
+  const libraryCount = ownPlaylists.length + 1;
 
   const navItemClass = ({ isActive }: { isActive: boolean }) =>
     `${styles.navItem} ${isActive ? styles.active : ''}`;
@@ -85,14 +89,15 @@ const Sidebar = () => {
               <span>{t('premium.navSubscription')}</span>
             </NavLink>
           </li>
-          {profile?.role === 'artist' ? (
+          {profile?.role === 'artist' && (
             <li>
               <NavLink to="/artist/studio" className={navItemClass}>
                 <Icon name="Mic" size={20} />
                 <span>Artist Studio</span>
               </NavLink>
             </li>
-          ) : (
+          )}
+          {profile?.role === 'listener' && (
             <li>
               <NavLink to="/become-artist" className={navItemClass}>
                 <Icon name="Mic" size={20} />
@@ -142,9 +147,11 @@ const Sidebar = () => {
             </span>
           </Link>
 
-          <p className={styles.listLabel}>{t('home.featured')}</p>
+          {ownPlaylists.length > 0 && (
+            <p className={styles.listLabel}>{t('library.playlists')}</p>
+          )}
 
-          {dbPlaylists.slice(0, 8).map((current) => {
+          {ownPlaylists.slice(0, 8).map((current) => {
             const coverUrl = current.cover || DEFAULT_PLAYLIST_COVER;
 
             return (

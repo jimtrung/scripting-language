@@ -1,6 +1,21 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { Track } from '@/types';
 
+const AUTOPLAY_STORAGE_KEY = 'resonance_autoplay';
+
+function getInitialAutoplay(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(AUTOPLAY_STORAGE_KEY);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return true;
+}
+
 export interface PlayerState {
   currentTrack: Track | null;
   isPlaying: boolean;
@@ -12,6 +27,7 @@ export interface PlayerState {
   queueIndex: number;
   shuffle: boolean;
   repeat: 'off' | 'one' | 'all';
+  autoplay: boolean;
   isLoading: boolean;
 }
 
@@ -26,6 +42,7 @@ const initialState: PlayerState = {
   queueIndex: 0,
   shuffle: false,
   repeat: 'off',
+  autoplay: getInitialAutoplay(),
   isLoading: false,
 };
 
@@ -119,6 +136,26 @@ export const playerSlice = createSlice({
     setIsLoading: (state, action: PayloadAction<boolean>) => {
       state.isLoading = action.payload;
     },
+    setAutoplay: (state, action: PayloadAction<boolean>) => {
+      state.autoplay = action.payload;
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(AUTOPLAY_STORAGE_KEY, String(action.payload));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    toggleAutoplay: (state) => {
+      state.autoplay = !state.autoplay;
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          window.localStorage.setItem(AUTOPLAY_STORAGE_KEY, String(state.autoplay));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    },
   },
 });
 
@@ -138,6 +175,8 @@ export const {
   toggleShuffle,
   toggleRepeat,
   setIsLoading,
+  setAutoplay,
+  toggleAutoplay,
 } = playerSlice.actions;
 
 // Compatibility aliases

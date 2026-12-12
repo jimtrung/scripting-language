@@ -9,6 +9,7 @@ import { createRateLimiter } from './security/rate-limit';
 import { createCsrfMiddleware } from './security/csrf.middleware';
 import { MAX_AUDIO_BYTES } from './security/file-validation';
 import { ensurePublicReadBucket } from './storage/rustfs';
+import { ensureAnalyticsSchema } from './database/analytics-schema';
 
 function buildAllowedOrigins() {
   const defaults = [
@@ -69,7 +70,8 @@ async function bootstrap() {
 
     const isUploadOrBackup =
       (req.headers['content-type'] || '').includes('multipart/form-data') ||
-      (req.url || '').startsWith('/api/admin/backups');
+      (req.url || '').startsWith('/api/admin/backups') ||
+      (req.url || '').startsWith('/admin/backups');
     const timeoutMs = isUploadOrBackup ? 120_000 : 30_000;
     if (typeof req.setTimeout === 'function') req.setTimeout(timeoutMs);
     if (typeof res.setTimeout === 'function') res.setTimeout(timeoutMs);
@@ -245,6 +247,11 @@ async function bootstrap() {
   const host = process.env.HOST || '0.0.0.0';
   await app.listen(port, host);
   console.log(`Backend server is running on http://${host}:${port}`);
+
+  // Ensure additive schema columns, analytics tables, and indexes exist
+  ensureAnalyticsSchema().catch((err) => {
+    console.warn('[DB] Startup analytics schema check skipped:', err?.message || err);
+  });
 
   // Ensure RustFS bucket exists and allows public GET for /storage/* media
   ensurePublicReadBucket().catch((err) => {

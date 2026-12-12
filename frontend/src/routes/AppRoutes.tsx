@@ -29,6 +29,7 @@ import ArtistStudioPage from '@/pages/Artist/ArtistStudioPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
 import { ArtistProtectedRoute } from './guards/ArtistProtectedRoute';
+import { ListenerProtectedRoute } from './guards/ListenerProtectedRoute';
 
 /**
  * Main Application Routing
@@ -56,7 +57,9 @@ export const AppRoutes: React.FC = () => {
           <Route path="/premium" element={<PremiumPage />} />
           <Route path="/premium/checkout" element={<CheckoutPage />} />
           <Route path="/subscription" element={<SubscriptionPage />} />
-          <Route path="/become-artist" element={<BecomeArtistPage />} />
+          <Route element={<ListenerProtectedRoute />}>
+            <Route path="/become-artist" element={<BecomeArtistPage />} />
+          </Route>
           <Route element={<ArtistProtectedRoute />}>
             <Route path="/artist/studio" element={<ArtistStudioPage />} />
           </Route>

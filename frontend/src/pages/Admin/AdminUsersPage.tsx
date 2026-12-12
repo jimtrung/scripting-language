@@ -32,11 +32,11 @@ const AdminUsersPage = () => {
       const data = await adminApi.getUsers();
       setUsers(data);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load users.');
+      setError(err?.response?.data?.message || t('admin.users.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -89,11 +89,11 @@ const AdminUsersPage = () => {
     setBusy(true);
     try {
       await adminApi.updateUserRole(editUser.id, editUser.role, Boolean(editUser.isVerified));
-      notify(`Updated "${editUser.username}" (${editUser.role}).`, 'success');
+      notify(t('admin.users.updateSuccess', { name: editUser.username, role: t(`admin.common.${editUser.role}`, { defaultValue: editUser.role }) }), 'success');
       setEditUser(null);
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to update user.', 'error');
+      notify(err?.response?.data?.message || t('admin.users.updateError'), 'error');
     } finally {
       setBusy(false);
     }
@@ -104,11 +104,11 @@ const AdminUsersPage = () => {
     setBusy(true);
     try {
       await adminApi.deleteUser(deleteTarget.id);
-      notify(`Deleted user "${deleteTarget.username}".`, 'success');
+      notify(t('admin.users.deleteSuccess', { name: deleteTarget.username }), 'success');
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to delete user.', 'error');
+      notify(err?.response?.data?.message || t('admin.users.deleteError'), 'error');
     } finally {
       setBusy(false);
     }
@@ -217,7 +217,7 @@ const AdminUsersPage = () => {
                       <span
                         className={`${styles.badge} ${u.role === 'admin' ? styles.badgeAccent : ''}`}
                       >
-                        {u.role || 'listener'}
+                        {t(`admin.common.${u.role || 'listener'}`, { defaultValue: u.role || 'listener' })}
                       </span>
                     </td>
                     <td>
@@ -271,15 +271,15 @@ const AdminUsersPage = () => {
 
       <AdminDialog
         open={Boolean(editUser)}
-        title={editUser ? `Edit User: ${editUser.username}` : 'Edit User'}
-        description="Update account permissions and email verification state."
+        title={editUser ? t('admin.users.editUserTitle', { name: editUser.username }) : t('admin.users.editTitle')}
+        description={t('admin.users.editDesc')}
         onClose={() => setEditUser(null)}
       >
         {editUser && (
           <form onSubmit={handleSaveEdit}>
             <div className={styles.fieldGroup}>
               <label htmlFor="admin-user-role" className={styles.fieldLabel}>
-                Role
+                {t('admin.users.colRole')}
               </label>
               <select
                 id="admin-user-role"
@@ -287,9 +287,10 @@ const AdminUsersPage = () => {
                 value={editUser.role}
                 onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}
               >
-                <option value="listener">Listener</option>
-                <option value="artist">Artist</option>
-                <option value="admin">Admin</option>
+                <option value="listener">{t('admin.common.listener')}</option>
+                <option value="artist">{t('admin.common.artist')}</option>
+                <option value="moderator">{t('admin.common.moderator')}</option>
+                <option value="admin">{t('admin.common.admin')}</option>
               </select>
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
@@ -298,14 +299,14 @@ const AdminUsersPage = () => {
                 checked={editUser.isVerified}
                 onChange={(e) => setEditUser({ ...editUser, isVerified: e.target.checked })}
               />
-              <span>Email verified</span>
+              <span>{t('admin.users.emailVerified')}</span>
             </label>
             <div className={styles.modalActions}>
               <button type="button" className={styles.btn} onClick={() => setEditUser(null)} disabled={busy}>
-                Cancel
+                {t('admin.common.cancel')}
               </button>
               <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy}>
-                {busy ? 'Saving...' : 'Save Changes'}
+                {busy ? t('admin.common.saving') : t('admin.users.saveChanges')}
               </button>
             </div>
           </form>
@@ -314,13 +315,13 @@ const AdminUsersPage = () => {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete User"
+        title={t('admin.users.deleteTitle')}
         description={
           deleteTarget
-            ? `Permanently delete "${deleteTarget.username}" (${deleteTarget.email})? This action cannot be undone.`
+            ? t('admin.users.deleteConfirm', { name: `${deleteTarget.username} (${deleteTarget.email})` })
             : ''
         }
-        confirmLabel="Delete User"
+        confirmLabel={t('admin.users.deleteTitle')}
         busy={busy}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}

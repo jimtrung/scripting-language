@@ -28,7 +28,7 @@ export class UsersController {
   @Bind(Req(), Body())
   async updateProfile(req, body) {
     const { userId } = requireAuth(req);
-    const { name, avatar } = body || {};
-    return this.authService.updateProfile(userId, { name, avatar });
+    const { name, bio, avatar } = body || {};
+    return this.authService.updateProfile(userId, { name, bio, avatar });
   }
 }

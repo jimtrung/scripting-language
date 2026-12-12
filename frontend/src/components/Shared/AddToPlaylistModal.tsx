@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useDispatch } from 'react-redux';
 import Modal from './Modal';
 import Button from './Button';
@@ -29,13 +29,30 @@ const AddToPlaylistModal = ({ track, isOpen, onClose }: AddToPlaylistModalProps)
   const [isPublic, setIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
 
+  // Refresh playlists from backend when modal opens so newly created private playlists always appear
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    playlistApi
+      .getAll()
+      .then((dtos) => {
+        if (cancelled || !Array.isArray(dtos)) return;
+        for (const dto of dtos) {
+          dispatch(upsertPlaylist(mapPlaylistDTOToPlaylist(dto)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, dispatch]);
+
   if (!track) return null;
 
   const myUserId = profile?.userId || (profile as any)?.id;
-  const editablePlaylists =
-    profile?.role === 'admin'
-      ? playlists
-      : playlists.filter((p) => !myUserId || p.ownerId === myUserId);
+  const editablePlaylists = myUserId
+    ? playlists.filter((p) => p.ownerId === myUserId)
+    : [];
 
   const handleAdd = async (playlistId: string) => {
     setBusyId(playlistId);

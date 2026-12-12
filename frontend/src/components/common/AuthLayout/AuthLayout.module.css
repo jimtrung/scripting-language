@@ -30,7 +30,7 @@
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(120% 90% at 15% 0%, rgba(216, 255, 79, 0.07), transparent 55%),
+    radial-gradient(120% 90% at 15% 0%, var(--accent-subtle), transparent 55%),
     url('/covers/resonance-01.jpg') right -18% bottom -28% / 78% auto no-repeat;
   opacity: 0.55;
 }
@@ -40,7 +40,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(180deg, rgba(19, 19, 22, 0.4) 0%, rgba(19, 19, 22, 0.88) 62%, rgba(19, 19, 22, 0.97) 100%);
+  background: var(--auth-scrim);
 }
 
 .artTop {

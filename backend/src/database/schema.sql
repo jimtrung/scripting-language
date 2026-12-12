@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS profiles (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   name TEXT,
+  bio TEXT,
   avatar_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -78,13 +79,18 @@ CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email);
 
 CREATE TABLE IF NOT EXISTS user_two_factor (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  secret_encrypted TEXT NOT NULL,
-  is_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  enrolled_at TIMESTAMPTZ,
-  last_used_step BIGINT,
+  two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  two_factor_secret_encrypted TEXT,
+  two_factor_confirmed_at TIMESTAMPTZ,
+  two_factor_pending_secret_encrypted TEXT,
+  two_factor_last_used_step BIGINT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE INDEX IF NOT EXISTS idx_user_two_factor_enabled
+  ON user_two_factor(two_factor_enabled)
+  WHERE two_factor_enabled = TRUE;
 
 CREATE TABLE IF NOT EXISTS user_recovery_codes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -97,6 +103,9 @@ CREATE TABLE IF NOT EXISTS user_recovery_codes (
 CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_user
   ON user_recovery_codes(user_id)
   WHERE used_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_user_recovery_codes_user_all
+  ON user_recovery_codes(user_id);
 
 CREATE TABLE IF NOT EXISTS user_oauth_accounts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -139,6 +148,8 @@ CREATE TABLE IF NOT EXISTS artists (
   user_id UUID REFERENCES users(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   avatar_url TEXT,
+  bio TEXT,
+  genre TEXT,
   is_verified BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -152,6 +163,7 @@ CREATE TABLE IF NOT EXISTS albums (
   title TEXT NOT NULL,
   cover_url TEXT,
   release_date TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'hidden', 'removed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -163,10 +175,13 @@ CREATE TABLE IF NOT EXISTS tracks (
   album_id UUID REFERENCES albums(id) ON DELETE SET NULL,
   artist_id UUID NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
+  genre TEXT,
   audio_url TEXT NOT NULL,
   cover_url TEXT,
   track_number INT,
   duration INT NOT NULL DEFAULT 0,
+  file_size_bytes BIGINT NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'hidden', 'removed')),
   is_premium_only BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -197,6 +212,7 @@ CREATE TABLE IF NOT EXISTS playlists (
   owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   is_public BOOLEAN NOT NULL DEFAULT FALSE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'reported', 'hidden', 'removed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -220,14 +236,45 @@ CREATE TABLE IF NOT EXISTS playback_progress (
 
 CREATE TABLE IF NOT EXISTS listening_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-  track_id UUID REFERENCES tracks(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  track_id UUID NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+  playlist_id UUID REFERENCES playlists(id) ON DELETE SET NULL,
+  session_id TEXT,
+  event_type TEXT NOT NULL DEFAULT 'stream_qualified' CHECK (event_type IN ('play_start', 'stream_qualified', 'progress', 'complete', 'skip')),
   listened_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  listen_duration INT NOT NULL
+  listen_duration INT NOT NULL DEFAULT 0,
+  playback_position INT NOT NULL DEFAULT 0,
+  track_duration INT NOT NULL DEFAULT 0,
+  is_qualified_stream BOOLEAN NOT NULL DEFAULT TRUE,
+  completed BOOLEAN NOT NULL DEFAULT FALSE,
+  skipped BOOLEAN NOT NULL DEFAULT FALSE,
+  dedupe_key TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_listening_user ON listening_events(user_id);
 CREATE INDEX IF NOT EXISTS idx_listening_track ON listening_events(track_id);
+CREATE INDEX IF NOT EXISTS idx_listening_listened_at ON listening_events(listened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_listening_track_time ON listening_events(track_id, listened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_listening_user_time ON listening_events(user_id, listened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_listening_playlist_time ON listening_events(playlist_id, listened_at DESC) WHERE playlist_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_listening_session ON listening_events(session_id) WHERE session_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_listening_dedupe ON listening_events(dedupe_key) WHERE dedupe_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  actor_role TEXT NOT NULL DEFAULT 'admin',
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT,
+  details_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  ip_address TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_created_at ON admin_audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_logs(actor_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_action ON admin_audit_logs(action, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS track_stats (
   track_id UUID PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
@@ -410,6 +457,35 @@ CREATE INDEX IF NOT EXISTS idx_database_backups_created
   ON database_backups(created_at DESC);
 
 -- -----------------------------------------------------------------------------
+-- 5b. Artist Registration Applications
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS artist_applications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  stage_name TEXT NOT NULL,
+  bio TEXT NOT NULL DEFAULT '',
+  genre TEXT NOT NULL DEFAULT '',
+  portfolio_url TEXT,
+  avatar_url TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  review_notes TEXT,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_artist_applications_user_id
+  ON artist_applications (user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_artist_applications_status
+  ON artist_applications (status, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_artist_applications_one_pending_per_user
+  ON artist_applications (user_id)
+  WHERE status = 'pending';
+
+-- -----------------------------------------------------------------------------
 -- 6. Canonical Seed Data (Idempotent)
 -- -----------------------------------------------------------------------------
 INSERT INTO subscription_features (code, name, description) VALUES
@@ -447,14 +523,4 @@ INSERT INTO subscription_plans (
     590000, 59000, 590000, 12,
     'VND', 'yearly', 17, 1,
     TRUE, 2,
-    '["AD_FREE","HIGH_AUDIO_QUALITY","LOSSLESS_AUDIO","UNLIMITED_SKIPS","OFFLINE_DOWNLOAD","BACKGROUND_PLAYBACK","PREMIUM_CONTENT","EXCLUSIVE_PLAYLISTS"]'::jsonb
-  )
-ON CONFLICT (code) DO NOTHING;
-
-INSERT INTO subscription_plan_features (plan_id, feature_code)
-SELECT p.id, f.code
-FROM subscription_plans p
-CROSS JOIN subscription_features f
-WHERE p.code IN ('premium_monthly', 'premium_yearly')
-ON CONFLICT DO NOTHING;
-
+    '["AD_FREE","HIGH_AUDIO_QUALITY","LOSSLESS_AUDIO","UNLIMITED_SKIPS","OFFLINE_DOWNLOAD","BACKGROUND_PLAYBACK","PR

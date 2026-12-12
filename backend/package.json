@@ -33,7 +33,9 @@
     "ioredis": "^6.1.1",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.5",
+    "otpauth": "^9.6.0",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.2.0",
     "sequelize": "^6.37.8",
@@ -46,11 +48,15 @@
     "@babel/preset-env": "8.0.2",
     "@babel/register": "8.0.1",
     "@babel/runtime": "8.0.0",
-    "@nestjs/mau": "^0.2.6",
     "@nestjs/testing": "^12.0.1",
-    "jest": "30.4.2",
+    "jest": "^30.5.2",
     "nodemon": "3.1.14",
     "prettier": "3.9.6",
     "supertest": "7.2.2"
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "minimatch": "^11.0.8",
+    "uuid": "^11.1.1"
   }
 }

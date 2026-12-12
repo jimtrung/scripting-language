@@ -1,12 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useSelector, useDispatch } from 'react-redux';
 import { authApi } from '../../api/auth.api';
 import { artistApi } from '../../api/artist.api';
+import { mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { Icon } from '../../components/Icons/Icons';
 import PlaylistCard from '../../components/Shared/PlaylistCard';
+import TrackRow from '../../components/Shared/TrackRow';
 import Button from '../../components/Shared/Button';
 import Modal from '../../components/Shared/Modal';
 import Alert from '../../components/common/Alert';
@@ -14,22 +15,23 @@ import CachedImage from '../../components/Shared/CachedImage';
 import { fallbackArtwork } from '../../utils/artwork';
 import styles from './ProfilePage.module.css';
 import { useAuth } from '../../hooks/useAuth';
+import { useCatalogue } from '../../hooks/useCatalogue';
 import { normalizeProfile } from '../../utils/profile';
-import type { RootState } from '../../store/store';
-import { createUserPlaylist } from '../../store/uiSlice';
-import type { Playlist } from '../../types';
+import type { Playlist, Track } from '../../types';
 
 const ProfilePage = () => {
   const { t, i18n } = useTranslation();
   const { username } = useParams<{ username: string }>();
-  const { getProfile, profile: authProfile, user, logout } = useAuth();
-  const localPlaylists = useSelector((state: RootState) => state.ui.userPlaylists);
-  const dispatch = useDispatch();
+  const { getProfile, patchCachedProfile, profile: authProfile, user, logout } = useAuth();
+  const { playlists: cataloguePlaylists, tracks: catalogueTracks } = useCatalogue();
   const navigate = useNavigate();
 
   const [displayedProfile, setDisplayedProfile] = useState<any>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
-  const [activeTab, setActiveTab] = useState<'playlists' | 'recent'>('playlists');
+  const [activeTab, setActiveTab] = useState<'tracks' | 'playlists'>('playlists');
+  const [artistTracks, setArtistTracks] = useState<Track[]>([]);
+  const [artistPlaylists, setArtistPlaylists] = useState<Playlist[]>([]);
+  const [loadingArtistContent, setLoadingArtistContent] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isFollowPending, setIsFollowPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -45,29 +47,46 @@ const ProfilePage = () => {
   const linkCopyTimer = useRef<number | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchProfile = async () => {
       setLoadingProfile(true);
       try {
         if (!username || username === 'me' || username === authProfile?.username) {
-          setDisplayedProfile(authProfile);
+          if (authProfile) {
+            setDisplayedProfile(authProfile);
+            setLoadingProfile(false);
+          }
+          const fresh = await getProfile(true);
+          if (!cancelled && fresh) {
+            setDisplayedProfile(fresh);
+          }
         } else {
           const fetchedProfile = await authApi.getProfileByUsername(username);
           const normalized = normalizeProfile(fetchedProfile);
           if (normalized?.avatarUrl) {
             normalized.avatarUrl = getCoverUrl(normalized.avatarUrl) || normalized.avatarUrl;
           }
-          setDisplayedProfile(normalized);
+          if (!cancelled) {
+            setDisplayedProfile(normalized);
+          }
         }
       } catch (error) {
         console.error('Failed to fetch profile:', error);
-        setDisplayedProfile(null);
+        if (!cancelled && !authProfile) {
+          setDisplayedProfile(null);
+        }
       } finally {
-        setLoadingProfile(false);
+        if (!cancelled) {
+          setLoadingProfile(false);
+        }
       }
     };
 
     fetchProfile();
-  }, [username, authProfile]);
+    return () => {
+      cancelled = true;
+    };
+  }, [username, authProfile?.username]);
 
   const profile = displayedProfile;
   const isCurrentUser = !!(
@@ -78,19 +97,112 @@ const ProfilePage = () => {
       (authProfile.username && profile.username && authProfile.username === profile.username))
   );
 
-  const followTargetId =
-    profile?.role === 'artist'
-      ? profile?.artistId || profile?.id || profile?.userId
-      : profile?.userId || profile?.id;
+  const isArtistProfile = Boolean(profile?.role === 'artist' || profile?.artistId);
+
+  const followTargetId = isArtistProfile
+    ? profile?.artistId || profile?.id || profile?.userId
+    : profile?.userId || profile?.id;
+
+  // Set default tab: artists open on Tracks, regular users open on Playlists
+  useEffect(() => {
+    if (!profile) return;
+    setActiveTab(isArtistProfile ? 'tracks' : 'playlists');
+  }, [profile?.id, isArtistProfile]);
+
+  // Fetch artist tracks & playlists for artist profiles
+  useEffect(() => {
+    if (!profile || !isArtistProfile || !followTargetId) {
+      setArtistTracks([]);
+      setArtistPlaylists([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingArtistContent(true);
+    Promise.all([
+      artistApi.getPublicArtistTracks(followTargetId).catch(() => []),
+      artistApi.getPublicArtistPlaylists(followTargetId).catch(() => []),
+    ])
+      .then(([tracksRes, playlistsRes]) => {
+        if (cancelled) return;
+        const mappedTracks: Track[] = tracksRes.map((tr) => ({
+          id: tr.id,
+          title: tr.title,
+          artistId: tr.artistId,
+          artistName: tr.artistName || profile.name || profile.username,
+          audioUrl: tr.audioUrl,
+          coverUrl: tr.coverUrl,
+          trackNumber: tr.trackNumber || 1,
+          duration: tr.duration || 0,
+          isPremiumOnly: tr.isPremiumOnly,
+          createdAt: tr.createdAt || new Date().toISOString(),
+          updatedAt: tr.updatedAt || new Date().toISOString(),
+        }));
+        const mappedPlaylists: Playlist[] = playlistsRes.map((pl) =>
+          mapPlaylistDTOToPlaylist({
+            ...pl,
+            tracks: Array.isArray(pl.tracks) ? pl.tracks : [],
+          }),
+        );
+        setArtistTracks(mappedTracks);
+        setArtistPlaylists(mappedPlaylists);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingArtistContent(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id, isArtistProfile, followTargetId]);
 
   useEffect(() => {
-    if (profile && !isCurrentUser && followTargetId) {
+    if (profile && !isCurrentUser && isArtistProfile && followTargetId) {
       artistApi
         .checkFollowStatus(followTargetId)
         .then((status) => setIsFollowing(status))
         .catch((err) => console.error('Could not check follow status', err));
+    } else {
+      setIsFollowing(false);
     }
-  }, [profile, isCurrentUser, followTargetId]);
+  }, [profile, isCurrentUser, isArtistProfile, followTargetId]);
+
+  const profileTracks: Track[] = useMemo(() => {
+    if (!profile) return [];
+    if (artistTracks.length > 0) return artistTracks;
+    if (!isArtistProfile) return [];
+    const targetArtistIds = new Set(
+      [profile.artistId, profile.id, profile.userId].filter(Boolean),
+    );
+    const targetName = (profile.name || '').toLowerCase();
+    return catalogueTracks.filter(
+      (tr) =>
+        (tr.artistId && targetArtistIds.has(tr.artistId)) ||
+        (targetName && (tr.artistName || '').toLowerCase() === targetName),
+    );
+  }, [profile, artistTracks, isArtistProfile, catalogueTracks]);
+
+  const profilePlaylists: Playlist[] = useMemo(() => {
+    if (!profile) return [];
+    const ownerIds = new Set([profile.userId, profile.id].filter(Boolean));
+    const fromCatalogue = cataloguePlaylists.filter(
+      (pl) =>
+        pl.ownerId &&
+        ownerIds.has(pl.ownerId) &&
+        (isCurrentUser || (pl as any).isPublic !== false),
+    );
+
+    const byId = new Map<string, Playlist>();
+    for (const pl of artistPlaylists) {
+      byId.set(pl.id, pl);
+    }
+    for (const pl of fromCatalogue) {
+      if (!byId.has(pl.id)) {
+        byId.set(pl.id, pl);
+      }
+    }
+    return Array.from(byId.values());
+  }, [profile, artistPlaylists, cataloguePlaylists, isCurrentUser]);
 
   useEffect(() => {
     return () => {
@@ -124,20 +236,38 @@ const ProfilePage = () => {
     setActionError(null);
     try {
       if (isFollowing) {
-        await artistApi.unfollowArtist(followTargetId);
+        const res = await artistApi.unfollowArtist(followTargetId);
         setIsFollowing(false);
         setDisplayedProfile((prev: any) => ({
           ...prev,
-          followers: Math.max((prev?.followers || 0) - 1, 0),
+          followers:
+            typeof res?.followersCount === 'number'
+              ? res.followersCount
+              : Math.max((prev?.followers || 0) - 1, 0),
         }));
+        if (typeof res?.followingCount === 'number') {
+          patchCachedProfile({ following: res.followingCount });
+        } else if (authProfile) {
+          patchCachedProfile({ following: Math.max((authProfile.following || 0) - 1, 0) });
+        }
       } else {
-        await artistApi.followArtist(followTargetId);
+        const res = await artistApi.followArtist(followTargetId);
         setIsFollowing(true);
         setDisplayedProfile((prev: any) => ({
           ...prev,
-          followers: (prev?.followers || 0) + 1,
+          followers:
+            typeof res?.followersCount === 'number'
+              ? res.followersCount
+              : (prev?.followers || 0) + 1,
         }));
+        if (typeof res?.followingCount === 'number') {
+          patchCachedProfile({ following: res.followingCount });
+        } else if (authProfile) {
+          patchCachedProfile({ following: (authProfile.following || 0) + 1 });
+        }
       }
+      // Re-sync cached auth profile in background
+      getProfile(true).catch(() => {});
     } catch (err) {
       console.error('Failed to toggle follow status', err);
       setActionError('Failed to update follow status. Please try again.');
@@ -180,7 +310,7 @@ const ProfilePage = () => {
     try {
       const formData = new FormData();
       if (editingProfile.name) formData.append('name', editingProfile.name);
-      if (editingProfile.bio) formData.append('bio', editingProfile.bio);
+      formData.append('bio', editingProfile.bio);
       if (editingProfile.avatar) formData.append('avatar', editingProfile.avatar);
 
       await authApi.updateProfile(formData as any);
@@ -197,24 +327,14 @@ const ProfilePage = () => {
     }
   };
 
-  // Local (client-side) playlists the user has created in this browser
-  const userPlaylists: Playlist[] = localPlaylists.map((local) => ({
-    id: local.id,
-    name: local.name,
-    description: '',
-    cover: '',
-    owner: profile.name || profile.username,
-    ownerId: targetId ?? 'local',
-    trackIds: local.trackIds,
-    followers: 0,
-  }));
-
-  const recentlyPlayed: never[] = [];
-
-  const tabs = [
-    { id: 'playlists' as const, label: t('common.playlists'), count: userPlaylists.length },
-    { id: 'recent' as const, label: i18n.language === 'vi' ? 'Gần đây' : 'Recent', count: recentlyPlayed.length },
-  ];
+  const tabs = isArtistProfile
+    ? [
+        { id: 'tracks' as const, label: i18n.language === 'vi' ? 'Bài hát' : 'Tracks', count: profileTracks.length },
+        { id: 'playlists' as const, label: t('common.playlists'), count: profilePlaylists.length },
+      ]
+    : [
+        { id: 'playlists' as const, label: t('common.playlists'), count: profilePlaylists.length },
+      ];
 
   const memberSince = profile.createdAt
     ? new Intl.DateTimeFormat(i18n.language || 'en', { month: 'long', year: 'numeric' }).format(
@@ -223,7 +343,13 @@ const ProfilePage = () => {
     : null;
 
   const roleLabel = profile.role ?? 'listener';
-  const email: string | undefined = isCurrentUser ? user?.email : undefined;
+  const isPrivilegedViewer =
+    authProfile?.role === 'admin' || authProfile?.role === 'moderator';
+  const email: string | undefined = isCurrentUser
+    ? user?.email || profile.email || undefined
+    : isPrivilegedViewer
+      ? profile.email || undefined
+      : undefined;
 
   return (
     <div className={styles.page}>
@@ -276,6 +402,15 @@ const ProfilePage = () => {
             </div>
           )}
 
+          {memberSince && (
+            <p className={styles.memberSince}>
+              <Icon name="Clock" size={13} />
+              <span>
+                {i18n.language === 'vi' ? `Tham gia ${memberSince}` : `Joined ${memberSince}`}
+              </span>
+            </p>
+          )}
+
           {profile.bio && <p className={styles.bio}>{profile.bio}</p>}
 
           <dl className={styles.stats}>
@@ -289,9 +424,16 @@ const ProfilePage = () => {
               <dd className={styles.statValue}>{profile.following || 0}</dd>
               <dd className={styles.statLabel}>{t('profile.followingLabel')}</dd>
             </div>
+            {isArtistProfile && (
+              <div className={styles.stat}>
+                <dt className="visually-hidden">{i18n.language === 'vi' ? 'Bài hát' : 'Tracks'}</dt>
+                <dd className={styles.statValue}>{profileTracks.length}</dd>
+                <dd className={styles.statLabel}>{i18n.language === 'vi' ? 'Bài hát' : 'Tracks'}</dd>
+              </div>
+            )}
             <div className={styles.stat}>
               <dt className="visually-hidden">{t('common.playlists')}</dt>
-              <dd className={styles.statValue}>{userPlaylists.length}</dd>
+              <dd className={styles.statValue}>{profilePlaylists.length}</dd>
               <dd className={styles.statLabel}>{t('profile.playlistsLabel')}</dd>
             </div>
           </dl>
@@ -309,14 +451,16 @@ const ProfilePage = () => {
               </>
             ) : (
               <>
-                <Button
-                  variant={isFollowing ? 'outline' : 'primary'}
-                  onClick={handleFollow}
-                  disabled={isFollowPending}
-                  aria-pressed={isFollowing}
-                >
-                  {isFollowing ? t('profile.unfollow') : t('profile.follow')}
-                </Button>
+                {isArtistProfile && (
+                  <Button
+                    variant={isFollowing ? 'outline' : 'primary'}
+                    onClick={handleFollow}
+                    disabled={isFollowPending}
+                    aria-pressed={isFollowing}
+                  >
+                    {isFollowing ? t('profile.unfollow') : t('profile.follow')}
+                  </Button>
+                )}
                 <button
                   type="button"
                   className={styles.iconAction}
@@ -338,7 +482,7 @@ const ProfilePage = () => {
         </div>
       </header>
 
-      <div className={styles.bodyGrid}>
+      <div className={`${styles.bodyGrid} ${!isPrivilegedViewer ? styles.bodyGridSingle : ''}`}>
         <div className={styles.mainCol}>
           {/* Tabs */}
           <div className={styles.tabs} role="tablist" aria-label={t('profile.title')}>
@@ -360,15 +504,48 @@ const ProfilePage = () => {
           </div>
 
           <div className={styles.content}>
+            {activeTab === 'tracks' && isArtistProfile && (
+              <div
+                id="profile-panel-tracks"
+                role="tabpanel"
+                aria-labelledby="profile-tab-tracks"
+              >
+                {loadingArtistContent ? (
+                  <div className={styles.empty}>
+                    <p>{t('profile.loading')}</p>
+                  </div>
+                ) : profileTracks.length > 0 ? (
+                  <div className={styles.trackList}>
+                    {profileTracks.map((track, idx) => (
+                      <TrackRow key={track.id} track={track} index={idx + 1} />
+                    ))}
+                  </div>
+                ) : (
+                  <div className={styles.empty}>
+                    <Icon name="Music" size={48} />
+                    <p>
+                      {i18n.language === 'vi'
+                        ? 'Nghệ sĩ chưa có bài hát nào.'
+                        : 'No tracks published yet.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             {activeTab === 'playlists' && (
               <div
                 id="profile-panel-playlists"
                 role="tabpanel"
                 aria-labelledby="profile-tab-playlists"
               >
-                {userPlaylists.length > 0 ? (
+                {loadingArtistContent && isArtistProfile && profilePlaylists.length === 0 ? (
+                  <div className={styles.empty}>
+                    <p>{t('profile.loading')}</p>
+                  </div>
+                ) : profilePlaylists.length > 0 ? (
                   <div className={styles.playlistGrid}>
-                    {userPlaylists.map((playlist) => (
+                    {profilePlaylists.map((playlist) => (
                       <PlaylistCard key={playlist.id} playlist={playlist} />
                     ))}
                   </div>
@@ -377,7 +554,7 @@ const ProfilePage = () => {
                     <Icon name="Playlist" size={48} />
                     <p>{t('profile.noPlaylists')}</p>
                     {isCurrentUser && (
-                      <Button variant="primary" onClick={() => dispatch(createUserPlaylist({ name: 'My Playlist' }))}>
+                      <Button variant="primary" onClick={() => navigate('/library')}>
                         <Icon name="Plus" size={18} />
                         {i18n.language === 'vi' ? 'Tạo danh sách phát' : 'Create a playlist'}
                       </Button>
@@ -386,24 +563,11 @@ const ProfilePage = () => {
                 )}
               </div>
             )}
-
-            {activeTab === 'recent' && (
-              <div
-                id="profile-panel-recent"
-                role="tabpanel"
-                aria-labelledby="profile-tab-recent"
-              >
-                <div className={styles.empty}>
-                  <Icon name="Clock" size={48} />
-                  <p>{t('profile.noRecent')}</p>
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Account panel — current user only */}
-        {isCurrentUser && (
+        {/* Account panel — admins and moderators only */}
+        {isPrivilegedViewer && (
           <aside className={styles.accountPanel} aria-labelledby="account-heading">
             <h2 id="account-heading" className={styles.panelTitle}>
               {t('profile.account')}

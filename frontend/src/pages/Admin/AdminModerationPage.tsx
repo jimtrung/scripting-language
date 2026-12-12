@@ -21,11 +21,11 @@ const AdminModerationPage = () => {
       const data = await adminApi.getModerationQueue();
       setItems(data);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load moderation queue.');
+      setError(err?.response?.data?.message || t('admin.moderation.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -46,9 +46,9 @@ const AdminModerationPage = () => {
       setItems((prev) =>
         prev.map((item) => (item.id === id ? { ...item, status: action } : item)),
       );
-      notify(`Moderation item ${id} marked as ${action}.`, 'success');
+      notify(t('admin.moderation.actionSuccess'), 'success');
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to submit moderation action.', 'error');
+      notify(err?.response?.data?.message || t('admin.moderation.actionError'), 'error');
     } finally {
       setBusyId(null);
     }
@@ -58,7 +58,7 @@ const AdminModerationPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>05 / Trust & Safety</span>
+          <span className={styles.pageOverline}>{t('admin.moderation.overline')}</span>
           <h2 className={styles.pageTitle}>{t('admin.moderation.title')}</h2>
           <p className={styles.pageSub}>{t('admin.moderation.subtitle')}</p>
         </div>
@@ -75,7 +75,7 @@ const AdminModerationPage = () => {
             <option value="rejected">{t('admin.moderation.rejected')}</option>
           </select>
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
-            Refresh
+            {t('admin.common.refresh')}
           </button>
         </div>
       </header>
@@ -95,12 +95,12 @@ const AdminModerationPage = () => {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Item</th>
-                <th>Type</th>
-                <th>Artist</th>
-                <th>Reason</th>
-                <th>Status</th>
-                <th>Actions</th>
+                <th>{t('admin.moderation.colItem')}</th>
+                <th>{t('admin.moderation.colType')}</th>
+                <th>{t('admin.music.colArtist')}</th>
+                <th>{t('admin.moderation.colReason')}</th>
+                <th>{t('admin.common.status')}</th>
+                <th>{t('admin.common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -120,7 +120,7 @@ const AdminModerationPage = () => {
                           : styles.badgeWarn
                       }`}
                     >
-                      {item.status}
+                      {t(`admin.moderation.${item.status}`, { defaultValue: item.status })}
                     </span>
                   </td>
                   <td>
@@ -131,7 +131,7 @@ const AdminModerationPage = () => {
                         disabled={busyId === item.id}
                         onClick={() => handleAction(item.id, 'approved')}
                       >
-                        Approve
+                        {t('admin.common.approve')}
                       </button>
                       <button
                         type="button"
@@ -139,7 +139,7 @@ const AdminModerationPage = () => {
                         disabled={busyId === item.id}
                         onClick={() => handleAction(item.id, 'rejected')}
                       >
-                        Reject
+                        {t('admin.common.reject')}
                       </button>
                     </div>
                   </td>

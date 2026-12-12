@@ -32,11 +32,11 @@ const AdminMusicPage = () => {
       const data = await adminApi.getTracks();
       setTracks(data);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load tracks.');
+      setError(err?.response?.data?.message || t('admin.music.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -95,11 +95,11 @@ const AdminMusicPage = () => {
     setBusy(true);
     try {
       await adminApi.deleteTrack(deleteTarget.id);
-      notify(`Deleted track "${deleteTarget.title}".`, 'success');
+      notify(t('admin.music.deleteSuccess', { title: deleteTarget.title }), 'success');
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to delete track.', 'error');
+      notify(err?.response?.data?.message || t('admin.music.deleteError'), 'error');
     } finally {
       setBusy(false);
     }

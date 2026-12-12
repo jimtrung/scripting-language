@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/Icons/Icons';
 import { getCoverUrl } from '@/utils/urlUtil';
 import { setCurrentTrack, setIsPlaying, setQueue } from '@/store/slices/playerSlice';
+import { clearHomeData } from '@/store/homeDataSlice';
 import styles from './ArtistPages.module.css';
 
 type StudioTab = 'stats' | 'tracks' | 'playlists' | 'profile';
@@ -192,6 +193,7 @@ const ArtistStudioPage: React.FC = () => {
       setPlaylistPublic(true);
       setSelectedTrackIds([]);
       setNotice('Playlist created successfully!');
+      dispatch(clearHomeData());
       await loadAll();
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to create playlist.');
@@ -207,6 +209,7 @@ const ArtistStudioPage: React.FC = () => {
     try {
       await artistApi.deletePlaylist(id);
       setNotice(`Deleted playlist "${name}".`);
+      dispatch(clearHomeData());
       await loadAll();
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Failed to delete playlist.');

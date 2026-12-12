@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { RootState } from '@/store/store';
 import { setCurrentTrack, setIsPlaying, togglePlay } from '@/store/playerSlice';
@@ -20,14 +21,30 @@ interface TrackRowProps {
   showCover?: boolean;
 }
 
+const EMPTY_ARTISTS: any[] = [];
+
 const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const currentTrack = useSelector((state: RootState) => state.player.currentTrack);
   const isPlaying = useSelector((state: RootState) => state.player.isPlaying);
   const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
+  const catalogueArtists = useSelector((state: RootState) => state.homeData?.artists ?? EMPTY_ARTISTS);
   const isLiked = likedSongIds.includes(track.id);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  const handleGoToArtist = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const matched = catalogueArtists.find(
+      (a) =>
+        (track.artistId && a.id === track.artistId) ||
+        (track.artistName && a.name?.toLowerCase() === track.artistName.toLowerCase()),
+    );
+    const target = matched?.username || track.artistId || track.artistName;
+    if (!target) return;
+    navigate(`/profile/${encodeURIComponent(target)}`);
+  };
 
   const handleToggleFavorite = async (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
@@ -114,10 +131,19 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
             />
           </div>
         )}
-        <button type="button" className={styles.titleButton} onClick={handlePlay} aria-label={actionLabel}>
-          <span className={styles.title}>{track.title}</span>
-          <span className={styles.artist}>{track.artistName || t('common.artists')}</span>
-        </button>
+        <div className={styles.titleBlock}>
+          <button type="button" className={styles.titleButton} onClick={handlePlay} aria-label={actionLabel}>
+            <span className={styles.title}>{track.title}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.artist}
+            onClick={handleGoToArtist}
+            disabled={!track.artistId && !track.artistName}
+          >
+            {track.artistName || t('common.artists')}
+          </button>
+        </div>
       </div>
 
       <span className={styles.duration}>{formatDuration(track.duration || 0)}</span>

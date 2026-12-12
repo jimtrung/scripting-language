@@ -28,12 +28,11 @@ const ContextMenu = () => {
 
   const isLiked = Boolean(track && likedSongIds.includes(track.id));
 
-  // Show playlists owned by the current user (or all editable playlists if admin)
+  // Show playlists owned by the current user only
   const myUserId = profile?.userId || (profile as any)?.id;
-  const targetPlaylists =
-    profile?.role === 'admin'
-      ? homePlaylists
-      : homePlaylists.filter((p) => !myUserId || p.ownerId === myUserId);
+  const targetPlaylists = myUserId
+    ? homePlaylists.filter((p) => p.ownerId === myUserId)
+    : [];
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {

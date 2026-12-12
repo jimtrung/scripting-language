@@ -52,6 +52,7 @@ const REQUIRED_TABLES = [
   'payment_transactions',
   'payment_webhook_events',
   'database_backups',
+  'artist_applications',
 ];
 
 function buildClientConfig(overrideUrl = null) {

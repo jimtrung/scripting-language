@@ -42,7 +42,7 @@ export class PlaylistService {
     );
   }
 
-  async findById(id) {
+  async findById(id, requesterId = null, options = {}) {
     if (!isUuid(id)) {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
@@ -55,13 +55,18 @@ export class PlaylistService {
       [id],
     );
 
-    if (!result.rows[0]) {
+    const row = result.rows[0];
+    if (!row) {
+      throw new NotFoundException(`Playlist with id "${id}" not found`);
+    }
+
+    if (!options.skipPrivacyCheck && !row.is_public && row.owner_id !== requesterId) {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
 
     const trackMap = await this._loadTracks([id]);
 
-    return this._toPlaylistDTO(result.rows[0], trackMap.get(id) || []);
+    return this._toPlaylistDTO(row, trackMap.get(id) || []);
   }
 
   async create(ownerId, data = {}) {
@@ -81,7 +86,7 @@ export class PlaylistService {
       [ownerId, name, Boolean(isPublic)],
     );
 
-    return this.findById(result.rows[0].id);
+    return this.findById(result.rows[0].id, ownerId);
   }
 
   async update(id, data = {}) {
@@ -105,7 +110,7 @@ export class PlaylistService {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
 
-    return this.findById(id);
+    return this.findById(id, null, { skipPrivacyCheck: true });
   }
 
   async delete(id) {
@@ -161,7 +166,7 @@ export class PlaylistService {
       [playlistId, trackId, resolvedPosition],
     );
 
-    return this.findById(playlistId);
+    return this.findById(playlistId, null, { skipPrivacyCheck: true });
   }
 
   async removeTrack(playlistId, trackId) {
@@ -181,7 +186,7 @@ export class PlaylistService {
       [playlistId, trackId],
     );
 
-    return this.findById(playlistId);
+    return this.findById(playlistId, null, { skipPrivacyCheck: true });
   }
 
   async _loadTracks(playlistIds) {

@@ -26,8 +26,47 @@ export interface UIState {
   activeSearchFilter: string;
 }
 
+const THEME_STORAGE_KEY = 'resonance_theme';
+
+function applyThemeToDocument(theme: 'dark' | 'light') {
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'light' ? '#F3F1EA' : '#0B0B0D');
+    }
+  }
+}
+
+function getInitialTheme(): 'dark' | 'light' {
+  let saved: 'dark' | 'light' = 'dark';
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (stored === 'light' || stored === 'dark') {
+        saved = stored;
+      }
+    }
+  } catch {
+    // Ignore storage errors (e.g. private browsing)
+  }
+  applyThemeToDocument(saved);
+  return saved;
+}
+
+function persistTheme(theme: 'dark' | 'light') {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  applyThemeToDocument(theme);
+}
+
 const initialState: UIState = {
-  theme: 'dark',
+  theme: getInitialTheme(),
   contextMenu: {
     isOpen: false,
     x: 0,
@@ -49,11 +88,11 @@ export const uiSlice = createSlice({
   reducers: {
     setTheme: (state, action: PayloadAction<'dark' | 'light'>) => {
       state.theme = action.payload;
-      document.documentElement.setAttribute('data-theme', action.payload);
+      persistTheme(action.payload);
     },
     toggleTheme: (state) => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', state.theme);
+      persistTheme(state.theme);
     },
     openContextMenu: (
       state,

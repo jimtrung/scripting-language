@@ -41,7 +41,7 @@ export class ArtistController {
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.CREATED)
   async submitApplication(body, req) {
-    const { userId } = requireAuth(req);
+    const { userId } = await requireRole(req, ['listener']);
     const data = { ...(body || {}) };
 
     if (req && Array.isArray(req.files)) {
@@ -70,7 +70,7 @@ export class ArtistController {
   @Get('applications/me')
   @Bind(Req())
   async getMyApplication(req) {
-    const { userId } = requireAuth(req);
+    const { userId } = await requireRole(req, ['listener', 'artist']);
     return this.artistService.getMyApplication(userId);
   }
 
@@ -232,7 +232,7 @@ export class ArtistController {
   @Delete('playlists/:id')
   @Bind(Param('id'), Req())
   async deleteArtistPlaylist(id, req) {
-    const actor = await requireRole(req, ['artist', 'admin']);
+    const actor = await requireRole(req, ['artist']);
     return this.artistService.deleteArtistPlaylist(actor.userId, actor.role, id);
   }
 
@@ -294,6 +294,19 @@ export class ArtistController {
     const p = parseInt(page, 10) || 1;
     const ps = parseInt(pageSize, 10) || 20;
     return this.artistService.findAll(p, ps);
+  }
+
+  @Get(':id/tracks')
+  @Bind(Param('id'))
+  async getPublicTracks(id) {
+    return this.artistService.getPublicArtistTracks(id);
+  }
+
+  @Get(':id/playlists')
+  @Bind(Param('id'), Req())
+  async getPublicPlaylists(id, req) {
+    const requesterId = extractUserId(req);
+    return this.artistService.getPublicArtistPlaylists(id, requesterId);
   }
 
   @Get(':id')

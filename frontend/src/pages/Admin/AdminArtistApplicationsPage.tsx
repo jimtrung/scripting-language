@@ -30,11 +30,11 @@ const AdminArtistApplicationsPage = () => {
       const data = await adminApi.getArtistApplications(statusFilter);
       setApplications(data);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load artist applications.');
+      setError(err?.response?.data?.message || t('admin.applications.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, t]);
 
   useEffect(() => {
     load();
@@ -66,15 +66,15 @@ const AdminArtistApplicationsPage = () => {
       notify(
         res?.message ||
           (action === 'approve'
-            ? `Approved "${app.stageName}" as an artist.`
-            : `Rejected application for "${app.stageName}".`),
+            ? t('admin.applications.approvedToast', { name: app.stageName })
+            : t('admin.applications.rejectedToast', { name: app.stageName })),
         'success',
       );
       setReviewTarget(null);
       setReviewNotes('');
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to review artist application.', 'error');
+      notify(err?.response?.data?.message || t('admin.applications.reviewError'), 'error');
     } finally {
       setBusyId(null);
     }
@@ -137,8 +137,8 @@ const AdminArtistApplicationsPage = () => {
                 <th>{t('admin.applications.colGenreBio')}</th>
                 <th>{t('admin.applications.colPortfolio')}</th>
                 <th>{t('admin.applications.colSubmitted')}</th>
-                <th>Status</th>
-                <th>Actions</th>
+                <th>{t('admin.common.status')}</th>
+                <th>{t('admin.common.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -169,7 +169,7 @@ const AdminArtistApplicationsPage = () => {
                     </td>
                     <td style={{ maxWidth: 300 }}>
                       <div>
-                        <span className={styles.badge}>{app.genre || 'Unspecified'}</span>
+                        <span className={styles.badge}>{app.genre || t('admin.applications.unspecified')}</span>
                       </div>
                       {app.bio && (
                         <div
@@ -192,7 +192,7 @@ const AdminArtistApplicationsPage = () => {
                           rel="noreferrer"
                           className={styles.btn}
                         >
-                          View Link
+                          {t('admin.applications.viewLink')}
                         </a>
                       ) : (
                         <span style={{ color: 'var(--text-muted)' }}>—</span>
@@ -211,11 +211,11 @@ const AdminArtistApplicationsPage = () => {
                               : styles.badgeWarn
                         }`}
                       >
-                        {app.status}
+                        {t(`admin.moderation.${app.status}`, { defaultValue: app.status })}
                       </span>
                       {app.reviewerUsername && (
                         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-                          by @{app.reviewerUsername}
+                          {t('admin.applications.reviewedBy', { username: app.reviewerUsername })}
                         </div>
                       )}
                     </td>
@@ -228,7 +228,7 @@ const AdminArtistApplicationsPage = () => {
                             disabled={busyId === app.id}
                             onClick={() => openReviewModal(app, 'approve')}
                           >
-                            Approve
+                            {t('admin.common.approve')}
                           </button>
                           <button
                             type="button"
@@ -236,12 +236,12 @@ const AdminArtistApplicationsPage = () => {
                             disabled={busyId === app.id}
                             onClick={() => openReviewModal(app, 'reject')}
                           >
-                            Reject
+                            {t('admin.common.reject')}
                           </button>
                         </div>
                       ) : (
                         <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          {app.reviewNotes || 'Reviewed'}
+                          {app.reviewNotes || t('admin.applications.reviewed')}
                         </span>
                       )}
                     </td>
@@ -285,25 +285,25 @@ const AdminArtistApplicationsPage = () => {
           >
             <h3 id="review-dialog-title" style={{ margin: 0, color: 'var(--text-primary)' }}>
               {reviewTarget.action === 'approve'
-                ? `Approve "${reviewTarget.app.stageName}"?`
-                : `Reject "${reviewTarget.app.stageName}"?`}
+                ? t('admin.applications.confirmApproveTitle', { name: reviewTarget.app.stageName })
+                : t('admin.applications.confirmRejectTitle', { name: reviewTarget.app.stageName })}
             </h3>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
               {reviewTarget.action === 'approve'
-                ? `This will upgrade @${reviewTarget.app.applicantUsername}'s role to Artist, create their verified artist profile, and unlock Artist Studio.`
-                : `The applicant @${reviewTarget.app.applicantUsername} will be notified and may revise and re-apply later.`}
+                ? t('admin.applications.confirmApproveDesc', { username: reviewTarget.app.applicantUsername })
+                : t('admin.applications.confirmRejectDesc', { username: reviewTarget.app.applicantUsername })}
             </p>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-                Review Notes (Optional)
+                {t('admin.applications.reviewNotesLabel')}
               </span>
               <textarea
                 rows={3}
                 className={styles.input}
                 placeholder={
                   reviewTarget.action === 'approve'
-                    ? 'Welcome to Resonance!'
-                    : 'Share a brief reason so the applicant can improve their request...'
+                    ? t('admin.applications.approvePlaceholder')
+                    : t('admin.applications.rejectPlaceholder')
                 }
                 value={reviewNotes}
                 onChange={(e) => setReviewNotes(e.target.value)}
@@ -316,7 +316,7 @@ const AdminArtistApplicationsPage = () => {
                 disabled={busyId === reviewTarget.app.id}
                 onClick={() => setReviewTarget(null)}
               >
-                Cancel
+                {t('admin.common.cancel')}
               </button>
               <button
                 type="button"
@@ -327,10 +327,10 @@ const AdminArtistApplicationsPage = () => {
                 onClick={confirmReview}
               >
                 {busyId === reviewTarget.app.id
-                  ? 'Processing...'
+                  ? t('admin.dialog.processing')
                   : reviewTarget.action === 'approve'
-                    ? 'Confirm Approve'
-                    : 'Confirm Reject'}
+                    ? t('admin.applications.confirmApproveBtn')
+                    : t('admin.applications.confirmRejectBtn')}
               </button>
             </div>
           </div>

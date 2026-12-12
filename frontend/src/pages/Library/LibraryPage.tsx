@@ -11,6 +11,7 @@ import TrackRow from '../../components/Shared/TrackRow';
 import Modal from '../../components/Shared/Modal';
 import Button from '../../components/Shared/Button';
 import { useCatalogue } from '../../hooks/useCatalogue';
+import { useAuth } from '../../hooks/useAuth';
 import { playlistApi, mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
 import { trackApi } from '../../api/track.api';
 import type { Track, Playlist } from '../../types';
@@ -33,7 +34,12 @@ const LibraryPage = () => {
   const [activeTab, setActiveTab] = useState<'playlists' | 'liked'>(
     location.pathname.endsWith('/liked') ? 'liked' : 'playlists',
   );
+  const { profile } = useAuth();
+  const currentUserId = profile?.userId || (profile as any)?.id || null;
   const { playlists: apiPlaylists } = useCatalogue();
+  const ownPlaylists = apiPlaylists.filter(
+    (playlist) => Boolean(currentUserId) && playlist.ownerId === currentUserId,
+  );
   const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
   const [likedSongs, setLikedSongs] = useState<Track[]>([]);
   const [loadingLiked, setLoadingLiked] = useState(false);
@@ -151,7 +157,7 @@ const LibraryPage = () => {
             <p className={styles.likedCardMeta}>{t('library.songsCount', { count: likedSongIds.length })}</p>
           </div>
 
-          {apiPlaylists.map((playlist: Playlist) => (
+          {ownPlaylists.map((playlist: Playlist) => (
             <PlaylistCard key={playlist.id} playlist={playlist} />
           ))}
         </div>

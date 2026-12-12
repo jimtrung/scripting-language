@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../../store/store';
 import { setTheme } from '../../store/uiSlice';
+import { setAutoplay } from '../../store/playerSlice';
 import { Icon } from '../../components/Icons/Icons';
 import Button from '../../components/Shared/Button';
 import { authApi } from '../../api/auth.api';
@@ -17,11 +18,16 @@ const SettingsPage = () => {
   const { t, i18n } = useTranslation();
   const dispatch = useDispatch();
   const currentTheme = useSelector((state: RootState) => state.ui.theme);
+  const autoplayEnabled = useSelector((state: RootState) => state.player.autoplay);
 
   const [settings, setSettings] = useState<Settings>({
-    autoplay: true,
+    autoplay: autoplayEnabled,
     explicitContent: false,
   });
+
+  useEffect(() => {
+    setSettings((prev) => ({ ...prev, autoplay: autoplayEnabled }));
+  }, [autoplayEnabled]);
 
   const [saveStatus, setSaveStatus] = useState('');
 
@@ -167,7 +173,13 @@ const SettingsPage = () => {
   };
 
   const handleToggle = (key: keyof Settings) => {
-    setSettings((prev) => ({ ...prev, [key]: !prev[key] }));
+    setSettings((prev) => {
+      const nextValue = !prev[key];
+      if (key === 'autoplay') {
+        dispatch(setAutoplay(nextValue));
+      }
+      return { ...prev, [key]: nextValue };
+    });
   };
 
   const handleThemeChange = (theme: 'dark' | 'light') => {

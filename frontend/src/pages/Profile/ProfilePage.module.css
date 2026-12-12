@@ -206,6 +206,19 @@
   align-items: start;
 }
 
+.bodyGridSingle {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.memberSince {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
 .mainCol {
   min-width: 0;
 }
@@ -267,6 +280,12 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: var(--space-5);
+}
+
+.trackList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .empty {

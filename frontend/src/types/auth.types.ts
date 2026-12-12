@@ -37,6 +37,7 @@ export interface ResendVerificationEmailRequest {
 
 export interface UpdateProfileRequest {
   name?: string;
+  bio?: string;
   avatar?: any;
 }
 

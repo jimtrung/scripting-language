@@ -70,6 +70,35 @@ describe('Artist Registration, Review & Studio Workflow', () => {
     ).rejects.toThrow(ConflictException);
   });
 
+  it('blocks admin and moderator accounts from applying to become an artist', async () => {
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: ADMIN_ID, username: 'admin', role: 'admin' }],
+    });
+    await expect(
+      artistService.submitApplication(ADMIN_ID, { stage_name: 'Admin Beats' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: MOD_ID, username: 'mod', role: 'moderator' }],
+    });
+    await expect(
+      artistService.submitApplication(MOD_ID, { stage_name: 'Mod Beats' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    mockQuery.mockResolvedValueOnce({ rows: [{ role: 'admin' }] });
+    await expect(
+      artistController.submitApplication(
+        { stage_name: 'Admin Beats' },
+        makeAuthReq(ADMIN_ID, 'admin'),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    mockQuery.mockResolvedValueOnce({ rows: [{ role: 'moderator' }] });
+    await expect(
+      artistController.getMyApplication(makeAuthReq(MOD_ID, 'moderator')),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
   it('rejects application if user already has a pending request', async () => {
     mockQuery
       .mockResolvedValueOnce({

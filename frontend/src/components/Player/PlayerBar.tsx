@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import type { RootState } from '../../store/store';
 import {
   togglePlay,
@@ -19,13 +20,16 @@ import { Icon, type IconName } from '../Icons/Icons';
 import styles from './PlayerBar.module.css';
 
 const clampPercent = (value: number) => Math.min(100, Math.max(0, value));
+const EMPTY_ARTISTS: any[] = [];
 
 const PlayerBar = () => {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
 
   const { currentTrack, isPlaying, progress, volume, shuffle, repeat, isLoading } = useSelector(
     (state: RootState) => state.player,
   );
+  const catalogueArtists = useSelector((state: RootState) => state.homeData?.artists ?? EMPTY_ARTISTS);
 
   const currentTime = currentTrack
     ? Math.floor((progress / 100) * (currentTrack.duration || 0))
@@ -165,6 +169,18 @@ const PlayerBar = () => {
 
   const duration = currentTrack.duration || 0;
 
+  const handleGoToArtist = () => {
+    const matched = catalogueArtists.find(
+      (a) =>
+        (currentTrack.artistId && a.id === currentTrack.artistId) ||
+        (currentTrack.artistName &&
+          a.name?.toLowerCase() === currentTrack.artistName.toLowerCase()),
+    );
+    const target = matched?.username || currentTrack.artistId || currentTrack.artistName;
+    if (!target) return;
+    navigate(`/profile/${encodeURIComponent(target)}`);
+  };
+
   return (
     <div className={styles.playerBar}>
       {/* Left — track identity */}
@@ -193,7 +209,14 @@ const PlayerBar = () => {
         </button>
         <div className={styles.trackDetails}>
           <div className={styles.trackTitle}>{currentTrack.title}</div>
-          <div className={styles.trackArtist}>{currentTrack.artistName || 'Unknown Artist'}</div>
+          <button
+            type="button"
+            className={styles.trackArtist}
+            onClick={handleGoToArtist}
+            disabled={!currentTrack.artistId && !currentTrack.artistName}
+          >
+            {currentTrack.artistName || 'Unknown Artist'}
+          </button>
         </div>
       </div>
 

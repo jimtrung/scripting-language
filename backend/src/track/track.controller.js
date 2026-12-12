@@ -16,9 +16,10 @@ import {
 } from '@nestjs/common';
 import crypto from 'crypto';
 import { TrackService } from './track.service';
+import { PlaybackAnalyticsService } from './playback-analytics.service';
 import { uploadToRustFS } from '../storage/rustfs';
 import { ImageOptimizationService } from '../storage/image-optimization.service';
-import { requireAuth } from '../auth/jwt-auth.guard';
+import { requireAuth, extractUserId } from '../auth/jwt-auth.guard';
 import { query, isUuid } from '../database/pool';
 import {
   validateAudioUpload,
@@ -165,6 +166,30 @@ export class TrackController {
     const actor = requireAuth(req);
     await assertTrackOwnerOrAdmin(id, actor);
     return this.trackService.update(id, body || {});
+  }
+
+  /**
+   * POST /track/:id/playback-event
+   * Records deduplicated playback telemetry (qualified stream, completion, skip, listening duration).
+   * Supports both authenticated and anonymous playback sessions.
+   */
+  @Post(':id/playback-event')
+  @Bind(Param('id'), Body(), Req())
+  @HttpCode(HttpStatus.OK)
+  async recordPlaybackEvent(id, body, req) {
+    const userId = extractUserId(req);
+    const analytics = this.playbackAnalyticsService || new PlaybackAnalyticsService();
+    return analytics.recordPlaybackEvent({
+      userId,
+      trackId: id,
+      playlistId: body?.playlist_id || body?.playlistId || null,
+      sessionId: body?.session_id || body?.sessionId || null,
+      playIndex: body?.play_index ?? body?.playIndex ?? 0,
+      eventType: body?.event_type || body?.eventType || 'progress',
+      listenDuration: body?.listen_duration ?? body?.listenDuration ?? 0,
+      playbackPosition: body?.playback_position ?? body?.playbackPosition ?? 0,
+      trackDuration: body?.track_duration ?? body?.trackDuration ?? 0,
+    });
   }
 
   /**

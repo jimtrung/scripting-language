@@ -30,8 +30,7 @@
   flex-shrink: 0;
 }
 
-.collapseBtn,
-.moreBtn {
+.collapseBtn {
   width: 44px;
   height: 44px;
   display: flex;
@@ -42,10 +41,14 @@
   transition: all var(--transition-fast);
 }
 
-.collapseBtn:hover,
-.moreBtn:hover {
+.collapseBtn:hover {
   color: var(--text-primary);
   background-color: var(--bg-hover);
+}
+
+.headerSpacer {
+  width: 44px;
+  height: 44px;
 }
 
 .nowPlaying {
@@ -119,6 +122,20 @@
 .artist {
   font-size: 1.125rem;
   color: var(--text-secondary);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.artist:hover:not(:disabled) {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.artist:disabled {
+  cursor: default;
 }
 
 /* Progress */
@@ -228,13 +245,19 @@
   padding: var(--space-4) 0;
 }
 
-.actionBtn {
+.actionGroup {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+}
+
+.actionBtn {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text-muted);
-  font-size: 0.875rem;
   border-radius: var(--radius-full);
   transition: all var(--transition-fast);
 }

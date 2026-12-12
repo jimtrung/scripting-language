@@ -447,32 +447,6 @@ const HomePage = () => {
           </div>
         </section>
       </div>
-
-      {/* Catalogue strip */}
-      <section className={styles.catalogue} aria-label={t('home.catalogue')}>
-        <div className={styles.catalogueStats}>
-          <span className={styles.catalogueStat}>
-            <strong>{new Intl.NumberFormat(i18n.language || 'en').format(catalogueTracks.length)}</strong>
-            <span>{t('home.tracks')}</span>
-          </span>
-          <span className={styles.catalogueStat}>
-            <strong>{new Intl.NumberFormat(i18n.language || 'en').format(playlists.length)}</strong>
-            <span>{t('common.playlists')}</span>
-          </span>
-          <span className={styles.catalogueStat}>
-            <strong>{new Intl.NumberFormat(i18n.language || 'en').format(catalogueArtists.length)}</strong>
-            <span>{t('common.artists')}</span>
-          </span>
-        </div>
-        <button
-          type="button"
-          className={styles.catalogueLink}
-          onClick={() => openFilteredSearch('all')}
-        >
-          <span>{t('home.exploreCatalogue')}</span>
-          <Icon name="ArrowUpRight" size={18} />
-        </button>
-      </section>
     </div>
   );
 };

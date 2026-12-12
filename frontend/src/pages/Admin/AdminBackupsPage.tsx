@@ -169,7 +169,7 @@ export const AdminBackupsPage = () => {
                     </td>
                     <td>
                       <span className={isOk ? ui.badgeSuccess : ui.badgeDanger}>
-                        {b.status}
+                        {t(`admin.backups.statuses.${b.status}`, { defaultValue: b.status })}
                       </span>
                     </td>
                     <td>{new Date(b.createdAt).toLocaleString()}</td>

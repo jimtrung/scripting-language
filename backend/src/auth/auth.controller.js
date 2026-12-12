@@ -522,8 +522,8 @@ export class AuthController {
   @Bind(Req(), Body())
   async updateProfile(req, body) {
     const { userId } = requireAuth(req);
-    const { name } = body || {};
-    let avatar = (body && body.avatar) || null;
+    const { name, bio } = body || {};
+    let avatar = body && body.avatar !== undefined ? body.avatar : undefined;
     if (req && req.files && Array.isArray(req.files)) {
       const avatarFile = req.files.find((f) => f.fieldname === 'avatar');
       if (avatarFile) {
@@ -560,6 +560,6 @@ export class AuthController {
         }
       }
     }
-    return this.authService.updateProfile(userId, { name, avatar });
+    return this.authService.updateProfile(userId, { name, bio, avatar });
   }
 }

@@ -30,6 +30,7 @@ export const Profile = sequelize.define(
   {
     user_id: { type: DataTypes.UUID, primaryKey: true },
     name: { type: DataTypes.TEXT, allowNull: true },
+    bio: { type: DataTypes.TEXT, allowNull: true },
     avatar_url: { type: DataTypes.TEXT, allowNull: true },
   },
   { tableName: 'profiles', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },

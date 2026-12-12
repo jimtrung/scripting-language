@@ -99,7 +99,13 @@ const PlaylistPage = () => {
     );
   }
 
-  if (error || !playlist) {
+  const myUserId = profile?.userId || (profile as any)?.id;
+  const isPrivateAndNotOwner =
+    playlist &&
+    (playlist as any).isPublic === false &&
+    (!myUserId || playlist.ownerId !== myUserId);
+
+  if (error || !playlist || isPrivateAndNotOwner) {
     return (
       <div className={styles.page}>
         <div style={{ padding: '2rem' }}>
@@ -111,9 +117,7 @@ const PlaylistPage = () => {
   }
 
   const tracks: Track[] = (playlist as any)?.tracksData || [];
-  const myUserId = profile?.userId || (profile as any)?.id;
-  const canEditPlaylist =
-    profile?.role === 'admin' || (Boolean(myUserId) && playlist.ownerId === myUserId);
+  const canEditPlaylist = Boolean(myUserId) && playlist.ownerId === myUserId;
 
   const handleAddTrackToThisPlaylist = async (trackId: string) => {
     if (!playlist?.id) return;

@@ -779,7 +779,7 @@ export class AuthService {
     const result = await query(
       `SELECT u.id, u.username, u.email, u.role, u.is_verified, u.is_premium,
               u.created_at AS user_created_at, u.updated_at AS user_updated_at,
-              p.name, p.avatar_url,
+              p.name, p.bio AS profile_bio, p.avatar_url,
               p.created_at AS profile_created_at,
               p.updated_at AS profile_updated_at,
               a.id AS artist_id,
@@ -808,7 +808,7 @@ export class AuthService {
       name: user.name || user.username,
       email: user.email,
       avatar_url: user.avatar_url,
-      bio: user.artist_bio || undefined,
+      bio: user.profile_bio ?? user.artist_bio ?? undefined,
       genre: user.artist_genre || undefined,
       is_verified: user.is_verified,
       is_premium: user.is_premium,
@@ -841,9 +841,17 @@ export class AuthService {
       .replace(/[^a-z0-9]/g, '');
 
     const artistRes = await query(
-      `SELECT a.id, a.name, a.avatar_url, a.is_verified, a.user_id,
+      `SELECT a.id, a.name, a.avatar_url, a.bio, a.genre, a.is_verified, a.user_id,
               a.created_at, a.updated_at,
-              COUNT(f.user_id)::int AS followers
+              COUNT(f.user_id)::int AS followers,
+              CASE WHEN a.user_id IS NOT NULL
+                THEN (SELECT count(*)::int FROM user_follow_artists f2 WHERE f2.user_id = a.user_id)
+                ELSE 0
+              END AS following,
+              CASE WHEN a.user_id IS NOT NULL
+                THEN (SELECT count(*)::int FROM playlists pl WHERE pl.owner_id = a.user_id AND pl.is_public = TRUE)
+                ELSE 0
+              END AS playlists
        FROM artists a
        LEFT JOIN user_follow_artists f ON f.artist_id = a.id
        WHERE LOWER(REGEXP_REPLACE(a.name, '[^a-zA-Z0-9]', '', 'g')) = $1
@@ -870,21 +878,23 @@ export class AuthService {
       name: artist.name,
       email: null,
       avatar_url: resolveStoredAvatar(artist.name, artist.avatar_url),
+      bio: artist.bio || undefined,
+      genre: artist.genre || undefined,
       is_verified: Boolean(artist.is_verified),
       is_premium: false,
       role: 'artist',
-      followers: artist.followers || 0,
-      following: 0,
-      playlists: 0,
+      followers: Number(artist.followers || 0),
+      following: Number(artist.following || 0),
+      playlists: Number(artist.playlists || 0),
       created_at: artist.created_at,
       updated_at: artist.updated_at,
     };
   }
 
   /**
-   * Update the authenticated user's profile (name and/or avatar).
+   * Update the authenticated user's profile (name, bio, and/or avatar).
    */
-  async updateProfile(userId, { name, avatar } = {}) {
+  async updateProfile(userId, { name, bio, avatar } = {}) {
     if (!isUuid(userId)) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
@@ -895,20 +905,24 @@ export class AuthService {
     }
 
     const nameProvided = name !== undefined;
+    const bioProvided = bio !== undefined;
     const avatarProvided = avatar !== undefined;
 
     await query(
-      `INSERT INTO profiles (user_id, name, avatar_url)
-       VALUES ($1, $2, $3)
+      `INSERT INTO profiles (user_id, name, bio, avatar_url)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (user_id) DO UPDATE
-       SET name = CASE WHEN $4::boolean THEN EXCLUDED.name ELSE profiles.name END,
-           avatar_url = CASE WHEN $5::boolean THEN EXCLUDED.avatar_url ELSE profiles.avatar_url END,
+       SET name = CASE WHEN $5::boolean THEN EXCLUDED.name ELSE profiles.name END,
+           bio = CASE WHEN $6::boolean THEN EXCLUDED.bio ELSE profiles.bio END,
+           avatar_url = CASE WHEN $7::boolean THEN EXCLUDED.avatar_url ELSE profiles.avatar_url END,
            updated_at = now()`,
       [
         userId,
         nameProvided ? name : null,
+        bioProvided ? bio : null,
         avatarProvided ? avatar : null,
         nameProvided,
+        bioProvided,
         avatarProvided,
       ],
     );

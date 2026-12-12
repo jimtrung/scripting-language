@@ -143,7 +143,7 @@ const AdminLayoutShell = () => {
   return (
     <div className={styles.shell}>
       <a href="#admin-main" className={styles.skipLink}>
-        Skip to main content
+        {t('admin.skipToMain')}
       </a>
 
       {mobileOpen && (
@@ -213,7 +213,7 @@ const AdminLayoutShell = () => {
               <div className={styles.adminProfileMeta}>
                 <span className={styles.adminProfileName}>{profile?.username || 'admin'}</span>
                 <span className={styles.adminProfileRole}>
-                  {isModeratorOnly ? 'Moderator' : 'Administrator'}
+                  {isModeratorOnly ? t('admin.common.moderator') : t('admin.administrator')}
                 </span>
               </div>
             </div>
@@ -274,7 +274,7 @@ const AdminLayoutShell = () => {
 
             <nav className={styles.breadcrumbs} aria-label="Breadcrumb">
               <Link to="/admin" className={styles.crumbLink}>
-                Admin
+                {t('admin.common.admin')}
               </Link>
               {!isOverview && (
                 <>
@@ -289,7 +289,7 @@ const AdminLayoutShell = () => {
 
           <div className={styles.topbarRight} ref={menuRef}>
             <Link to="/" className={styles.btn}>
-              <span>View Storefront</span>
+              <span>{t('admin.layout.viewStorefront')}</span>
               <Icon name="ArrowUpRight" size={14} />
             </Link>
 
@@ -311,15 +311,15 @@ const AdminLayoutShell = () => {
               <div className={styles.dropdownMenu} role="menu">
                 <div className={styles.dropdownHeader}>
                   <strong>{profile?.username || 'admin'}</strong>
-                  <span>{user?.email || 'Administrator'}</span>
+                  <span>{user?.email || t('admin.administrator')}</span>
                 </div>
                 <Link to="/profile/me" className={styles.dropdownItem} role="menuitem">
                   <Icon name="User" size={15} />
-                  <span>My Profile</span>
+                  <span>{t('admin.layout.myProfile')}</span>
                 </Link>
                 <Link to="/settings" className={styles.dropdownItem} role="menuitem">
                   <Icon name="Settings" size={15} />
-                  <span>Account Settings</span>
+                  <span>{t('admin.layout.accountSettings')}</span>
                 </Link>
                 <div className={styles.dropdownDivider} />
                 <button
@@ -329,7 +329,7 @@ const AdminLayoutShell = () => {
                   onClick={handleLogout}
                 >
                   <Icon name="SignIn" size={15} />
-                  <span>Sign out</span>
+                  <span>{t('common.logout')}</span>
                 </button>
               </div>
             )}

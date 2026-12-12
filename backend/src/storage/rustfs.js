@@ -8,10 +8,30 @@ import https from 'https';
  * (PUT with Cache-Control, DELETE, HEAD, and health check).
  */
 
-const ENDPOINT =
+const USE_SSL =
+  String(
+    process.env.RUSTFS_USE_SSL ?? process.env.STORAGE_USE_SSL ?? 'false',
+  )
+    .trim()
+    .toLowerCase() === 'true';
+
+function resolveEndpoint(rawEndpoint, useSsl) {
+  const trimmed = String(rawEndpoint || '').trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return `${useSsl ? 'https' : 'http'}://127.0.0.1:9000`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return useSsl ? trimmed.replace(/^http:\/\//i, 'https://') : trimmed;
+  }
+  return `${useSsl ? 'https' : 'http'}://${trimmed}`;
+}
+
+const ENDPOINT = resolveEndpoint(
   process.env.RUSTFS_ENDPOINT ||
-  process.env.STORAGE_ENDPOINT ||
-  'http://127.0.0.1:9000';
+    process.env.STORAGE_ENDPOINT ||
+    'http://127.0.0.1:9000',
+  USE_SSL,
+);
 const PUBLIC_BASE_URL = (
   process.env.RUSTFS_PUBLIC_URL ||
   process.env.STORAGE_PUBLIC_URL ||
@@ -405,10 +425,14 @@ export async function existsInRustFS(key, bucket = DEFAULT_BUCKET) {
 
 /**
  * Base URL where objects in a bucket are served from.
+ * Prefers the configured HTTPS public URL when set for the default bucket.
  * @param {string} [bucket]
  * @returns {string}
  */
 export function getStorageBaseUrl(bucket = DEFAULT_BUCKET) {
+  if (PUBLIC_BASE_URL && bucket === DEFAULT_BUCKET) {
+    return PUBLIC_BASE_URL;
+  }
   return `${ENDPOINT}/${bucket}`;
 }
 
@@ -418,9 +442,16 @@ export function getStorageBaseUrl(bucket = DEFAULT_BUCKET) {
  */
 export function extractStorageKey(url, bucket = DEFAULT_BUCKET) {
   if (typeof url !== 'string' || !url.trim()) return null;
-  const base = `${getStorageBaseUrl(bucket)}/`;
-  if (!url.startsWith(base)) return null;
-  return url.slice(base.length).split('?')[0] || null;
+  const bases = [
+    ...(PUBLIC_BASE_URL && bucket === DEFAULT_BUCKET ? [`${PUBLIC_BASE_URL}/`] : []),
+    `${ENDPOINT}/${bucket}/`,
+  ];
+  for (const base of bases) {
+    if (url.startsWith(base)) {
+      return url.slice(base.length).split('?')[0] || null;
+    }
+  }
+  return null;
 }
 
 /**
