@@ -68,8 +68,9 @@ export class PlaylistController {
     const playlistId = body?.playlist_id || body?.playlistId;
     const trackId = body?.track_id || body?.trackId;
     const position = body?.position;
+    const addedAt = body?.added_at || body?.addedAt || body?.created_at || null;
     await assertPlaylistOwner(playlistId, req);
-    return this.playlistService.addTrack(playlistId, trackId, position);
+    return this.playlistService.addTrack(playlistId, trackId, position, addedAt);
   }
 
   @Patch(':id')
@@ -92,7 +93,8 @@ export class PlaylistController {
   async addTrack(id, body, req) {
     await assertPlaylistOwner(id, req);
     const trackId = (body && (body.track_id || body.trackId)) || '';
-    return this.playlistService.addTrack(id, trackId);
+    const addedAt = body?.added_at || body?.addedAt || body?.created_at || null;
+    return this.playlistService.addTrack(id, trackId, undefined, addedAt);
   }
 
   @Delete(':id/tracks/:trackId')

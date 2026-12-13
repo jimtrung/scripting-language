@@ -3,7 +3,6 @@ package generator
 import (
 	"fmt"
 	"math/rand"
-	"time"
 
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
 )
@@ -72,11 +71,11 @@ func (pg *PlaylistGenerator) Generate(quantity int, tracksPerPlaylist int) error
 				PlaylistId: playlistID,
 				TrackId:    tracks[trackIdx].Id,
 				Position:   j + 1,
-				AddedAt:    time.Now().UTC().Format(time.RFC3339),
+				AddedAt:    randomTimestampLast7Days(),
 			})
 		}
 
-		now := time.Now().UTC().Format(time.RFC3339)
+		now := randomTimestampLast7Days()
 		playlists[i] = model.PlaylistJSON{
 			Id:          playlistID,
 			OwnerId:     user.Id,

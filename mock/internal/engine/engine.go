@@ -135,7 +135,7 @@ func (e *Engine) EnsureAdminAuth(ctx context.Context) (string, error) {
 			Message:  "admin credentials not configured (set MOCK_ADMIN_USERNAME and MOCK_ADMIN_PASSWORD in mock/.env)",
 		}
 	}
-	resp, err := e.API.LoginAdmin(ctx, e.Cfg.AdminUsername, e.Cfg.AdminPassword)
+	resp, err := e.API.LoginAdmin(ctx, e.Cfg.AdminUsername, e.Cfg.AdminPassword, e.Cfg.Admin2FACode, e.Cfg.AdminRecoveryCode)
 	if err != nil {
 		return "", err
 	}
@@ -189,7 +189,7 @@ func (e *Engine) StartDatasetGeneration(datasetID string) (*RunHandle, error) {
 		"Creating artists",
 		"Uploading tracks",
 		"Creating playlists & relationships",
-		"Simulating favorites, streams & premium",
+		"Simulating favorites, follows, streams & premium",
 		"Exporting JSON",
 		"Finalizing session",
 	}
@@ -216,19 +216,20 @@ func (e *Engine) StartDatasetGeneration(datasetID string) (*RunHandle, error) {
 			e.apiCreateUsers(ctx, ctrl, rng, mf, mf.Config.Users, tr, rec, bundle)
 
 			tr.SetStage(3, stages[3])
-			e.apiCreateArtists(ctx, ctrl, rng, mf, mf.Config.Artists, adminTok, tr, rec, bundle)
+			e.apiCreateArtists(ctx, ctrl, rng, mf, mf.Config.Artists, adminTok, adminErr, tr, rec, bundle)
 
 			tr.SetStage(4, stages[4])
-			e.apiCreateTracks(ctx, ctrl, rng, mf, mf.Config.Tracks, adminTok, tr, rec, bundle)
+			e.apiCreateTracks(ctx, ctrl, rng, mf, mf.Config.Tracks, adminTok, adminErr, tr, rec, bundle)
 
 			tr.SetStage(5, stages[5])
 			e.apiCreatePlaylists(ctx, ctrl, rng, mf, mf.Config.Playlists, mf.Config.TracksPerList, "mixed", nil, tr, rec, bundle)
 
 			tr.SetStage(6, stages[6])
 			e.apiCreateFavorites(ctx, ctrl, rng, mf, mf.Config.Favorites, nil, nil, tr, rec, bundle)
+			e.apiCreateFollows(ctx, ctrl, rng, mf, mf.Config.Follows, nil, nil, tr, rec, bundle)
 			e.apiRecordListeningEvents(ctx, ctrl, rng, mf, mf.Config.ListeningEvents, tr, rec, bundle)
 			if mf.Config.PremiumUsers > 0 {
-				e.apiUpgradePremium(ctx, ctrl, mf, nil, mf.Config.PremiumUsers, "monthly", adminTok, tr, rec, bundle)
+				e.apiUpgradePremium(ctx, ctrl, mf, nil, mf.Config.PremiumUsers, "monthly", adminTok, adminErr, tr, rec, bundle)
 			}
 
 			if ctx.Err() != nil {
@@ -245,6 +246,186 @@ func (e *Engine) StartDatasetGeneration(datasetID string) (*RunHandle, error) {
 				mf.LastError = ""
 			}
 			_ = e.Datasets.Save(mf, mf.Status == dataset.StatusLoaded || mf.Status == dataset.StatusPartial)
+			return ctx.Err()
+		})
+}
+
+func isNotFoundErr(err error) bool {
+	var apiErr *apiclient.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == 404
+}
+
+// StartDatasetCleanup deletes all backend entities recorded in a dataset manifest
+// (playlists -> tracks -> artists -> users) via admin APIs, then resets the local manifest.
+func (e *Engine) StartDatasetCleanup(datasetID string) (*RunHandle, error) {
+	mf, err := e.Datasets.Get(datasetID)
+	if err != nil {
+		return nil, err
+	}
+	expected := len(mf.Playlists) + len(mf.Tracks) + len(mf.Artists) + len(mf.Users)
+	stages := []string{
+		"Initializing cleanup session",
+		"Authenticating admin account",
+		"Deleting playlists",
+		"Deleting tracks",
+		"Deleting artists",
+		"Deleting users",
+		"Resetting local manifest",
+		"Exporting JSON",
+		"Finalizing session",
+	}
+	return e.launchRun(mf.ID, "dataset_cleanup", "Delete "+mf.Name+" Data", stages, max(expected, 1),
+		map[string]any{
+			"dataset_id": mf.ID,
+			"counts": map[string]int{
+				"playlists": len(mf.Playlists),
+				"tracks":    len(mf.Tracks),
+				"artists":   len(mf.Artists),
+				"users":     len(mf.Users),
+			},
+		},
+		func(ctx context.Context, ctrl *worker.Controller, tr *progress.Tracker, rec *session.Record, bundle *exporter.Bundle) error {
+			tr.SetStage(1, stages[1])
+			adminTok, adminErr := e.EnsureAdminAuth(ctx)
+			if adminErr != nil {
+				recordFailure(tr, rec, bundle, "admin_auth", "/auth/signin", adminErr)
+				tr.Log(progress.LogError, "Admin login required to delete backend data: %v", adminErr)
+				return adminErr
+			}
+			tr.Log(progress.LogInfo, "Authenticated admin account for dataset cleanup against %s.", e.Cfg.APIBaseURL)
+
+			var mu sync.Mutex
+			remainingPlaylists := make([]dataset.PlaylistRef, 0)
+			remainingTracks := make([]dataset.TrackRef, 0)
+			remainingArtists := make([]dataset.ArtistRef, 0)
+			remainingUsers := make([]dataset.UserRef, 0)
+
+			// 1. Delete playlists
+			tr.SetStage(2, stages[2])
+			if len(mf.Playlists) > 0 {
+				tr.Log(progress.LogInfo, "Deleting %d playlist(s) via DELETE /admin/playlists/:id...", len(mf.Playlists))
+				_ = worker.RunConcurrent(ctx, ctrl, e.Cfg.MaxConcurrency, len(mf.Playlists), tr.AddConcurrency, func(c context.Context, idx int) error {
+					pl := mf.Playlists[idx]
+					err := e.API.DeleteAdminPlaylist(c, adminTok, pl.ID)
+					if err != nil {
+						if isNotFoundErr(err) {
+							tr.Record(0, 0, 1)
+							tr.Log(progress.LogInfo, "Playlist %q (%s) already removed (404).", pl.Name, pl.ID)
+							return nil
+						}
+						mu.Lock()
+						remainingPlaylists = append(remainingPlaylists, pl)
+						recordFailure(tr, rec, bundle, "delete_playlist", "/admin/playlists/"+pl.ID, err)
+						mu.Unlock()
+						return err
+					}
+					tr.Record(1, 0, 0)
+					tr.Log(progress.LogSuccess, "Deleted playlist %q (%s)", pl.Name, pl.ID)
+					return nil
+				})
+			}
+
+			// 2. Delete tracks
+			tr.SetStage(3, stages[3])
+			if len(mf.Tracks) > 0 {
+				tr.Log(progress.LogInfo, "Deleting %d track(s) via DELETE /admin/tracks/:id...", len(mf.Tracks))
+				_ = worker.RunConcurrent(ctx, ctrl, e.Cfg.MaxConcurrency, len(mf.Tracks), tr.AddConcurrency, func(c context.Context, idx int) error {
+					tk := mf.Tracks[idx]
+					err := e.API.DeleteAdminTrack(c, adminTok, tk.ID)
+					if err != nil {
+						if isNotFoundErr(err) {
+							tr.Record(0, 0, 1)
+							tr.Log(progress.LogInfo, "Track %q (%s) already removed (404).", tk.Title, tk.ID)
+							return nil
+						}
+						mu.Lock()
+						remainingTracks = append(remainingTracks, tk)
+						recordFailure(tr, rec, bundle, "delete_track", "/admin/tracks/"+tk.ID, err)
+						mu.Unlock()
+						return err
+					}
+					tr.Record(1, 0, 0)
+					tr.Log(progress.LogSuccess, "Deleted track %q (%s)", tk.Title, tk.ID)
+					return nil
+				})
+			}
+
+			// 3. Delete artists
+			tr.SetStage(4, stages[4])
+			if len(mf.Artists) > 0 {
+				tr.Log(progress.LogInfo, "Deleting %d artist(s) via DELETE /admin/artists/:id...", len(mf.Artists))
+				_ = worker.RunConcurrent(ctx, ctrl, e.Cfg.MaxConcurrency, len(mf.Artists), tr.AddConcurrency, func(c context.Context, idx int) error {
+					ar := mf.Artists[idx]
+					err := e.API.DeleteAdminArtist(c, adminTok, ar.ID)
+					if err != nil {
+						if isNotFoundErr(err) {
+							tr.Record(0, 0, 1)
+							tr.Log(progress.LogInfo, "Artist %q (%s) already removed (404).", ar.Name, ar.ID)
+							return nil
+						}
+						mu.Lock()
+						remainingArtists = append(remainingArtists, ar)
+						recordFailure(tr, rec, bundle, "delete_artist", "/admin/artists/"+ar.ID, err)
+						mu.Unlock()
+						return err
+					}
+					tr.Record(1, 0, 0)
+					tr.Log(progress.LogSuccess, "Deleted artist %q (%s)", ar.Name, ar.ID)
+					return nil
+				})
+			}
+
+			// 4. Delete users
+			tr.SetStage(5, stages[5])
+			if len(mf.Users) > 0 {
+				tr.Log(progress.LogInfo, "Deleting %d user(s) via DELETE /admin/users/:id...", len(mf.Users))
+				_ = worker.RunConcurrent(ctx, ctrl, e.Cfg.MaxConcurrency, len(mf.Users), tr.AddConcurrency, func(c context.Context, idx int) error {
+					u := mf.Users[idx]
+					err := e.API.DeleteAdminUser(c, adminTok, u.ID)
+					if err != nil {
+						if isNotFoundErr(err) {
+							tr.Record(0, 0, 1)
+							tr.Log(progress.LogInfo, "User @%s (%s) already removed (404).", u.Username, u.ID)
+							return nil
+						}
+						mu.Lock()
+						remainingUsers = append(remainingUsers, u)
+						recordFailure(tr, rec, bundle, "delete_user", "/admin/users/"+u.ID, err)
+						mu.Unlock()
+						return err
+					}
+					e.tokenMu.Lock()
+					delete(e.userTokens, u.ID)
+					e.tokenMu.Unlock()
+					tr.Record(1, 0, 0)
+					tr.Log(progress.LogSuccess, "Deleted user @%s (%s)", u.Username, u.ID)
+					return nil
+				})
+			}
+
+			// 5. Reset or update local manifest
+			tr.SetStage(6, stages[6])
+			if ctx.Err() == nil && len(remainingPlaylists) == 0 && len(remainingTracks) == 0 && len(remainingArtists) == 0 && len(remainingUsers) == 0 {
+				if rErr := e.Datasets.Reset(mf.ID); rErr != nil {
+					tr.Log(progress.LogWarning, "Failed to reset local manifest: %v", rErr)
+				} else {
+					tr.Log(progress.LogSuccess, "Local dataset manifest %q reset cleanly.", mf.Name)
+				}
+			} else {
+				mf.Playlists = remainingPlaylists
+				mf.Tracks = remainingTracks
+				mf.Artists = remainingArtists
+				mf.Users = remainingUsers
+				mf.Favorites = nil
+				mf.Follows = nil
+				mf.ListeningCnt = 0
+				mf.Status = dataset.StatusPartial
+				mf.LastError = fmt.Sprintf("Cleanup incomplete: %d users, %d artists, %d tracks, %d playlists remaining.",
+					len(remainingUsers), len(remainingArtists), len(remainingTracks), len(remainingPlaylists))
+				_ = e.Datasets.Save(mf, false)
+				tr.Log(progress.LogWarning, "%s", mf.LastError)
+			}
+
 			return ctx.Err()
 		})
 }
@@ -281,11 +462,11 @@ func (e *Engine) StartGenerateNewData(req GenerateNewReq) (*RunHandle, error) {
 				seed = time.Now().UnixNano()
 			}
 			rng := rand.New(rand.NewSource(seed))
-			adminTok, _ := e.EnsureAdminAuth(ctx)
+			adminTok, adminErr := e.EnsureAdminAuth(ctx)
 
 			e.apiCreateUsers(ctx, ctrl, rng, fresh, req.Users, tr, rec, bundle)
-			e.apiCreateArtists(ctx, ctrl, rng, fresh, req.Artists, adminTok, tr, rec, bundle)
-			e.apiCreateTracks(ctx, ctrl, rng, fresh, req.Tracks, adminTok, tr, rec, bundle)
+			e.apiCreateArtists(ctx, ctrl, rng, fresh, req.Artists, adminTok, adminErr, tr, rec, bundle)
+			e.apiCreateTracks(ctx, ctrl, rng, fresh, req.Tracks, adminTok, adminErr, tr, rec, bundle)
 			e.apiCreatePlaylists(ctx, ctrl, rng, fresh, req.Playlists, req.TracksPerList, "mixed", nil, tr, rec, bundle)
 
 			_ = e.Datasets.Save(fresh, true)
@@ -322,7 +503,7 @@ func (e *Engine) StartAddData(req AddDataReq) (*RunHandle, error) {
 			}
 			tr.SetStage(2, stages[2])
 			rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-			adminTok, _ := e.EnsureAdminAuth(ctx)
+			adminTok, adminErr := e.EnsureAdminAuth(ctx)
 
 			switch strings.ToLower(req.EntityType) {
 			case "user":
@@ -337,12 +518,14 @@ func (e *Engine) StartAddData(req AddDataReq) (*RunHandle, error) {
 					e.apiRecordListeningForUser(ctx, ctrl, rng, fresh, u, req.Count, tr, rec, bundle)
 				case "add_playlists":
 					e.apiCreatePlaylists(ctx, ctrl, rng, fresh, req.Count, 3, "public", []string{u.ID}, tr, rec, bundle)
+				case "follow_artists":
+					e.apiCreateFollows(ctx, ctrl, rng, fresh, req.Count, []string{u.ID}, nil, tr, rec, bundle)
 				case "upgrade_premium":
 					interval := req.BillingInt
 					if interval == "" {
 						interval = "monthly"
 					}
-					e.apiUpgradePremium(ctx, ctrl, fresh, []string{u.ID}, 1, interval, adminTok, tr, rec, bundle)
+					e.apiUpgradePremium(ctx, ctrl, fresh, []string{u.ID}, 1, interval, adminTok, adminErr, tr, rec, bundle)
 				default:
 					return fmt.Errorf("unsupported user sub-operation %q", req.SubOperation)
 				}
@@ -356,20 +539,7 @@ func (e *Engine) StartAddData(req AddDataReq) (*RunHandle, error) {
 				case "add_tracks":
 					e.apiCreateTracksForArtist(ctx, ctrl, rng, fresh, a, req.Count, adminTok, tr, rec, bundle)
 				case "follow_artist":
-					for i := 0; i < min(req.Count, len(fresh.Users)); i++ {
-						tok, err := e.EnsureUserToken(ctx, fresh.Users[i])
-						if err != nil {
-							recordFailure(tr, rec, bundle, "follow_artist", "/artist/"+a.ID+"/follow", err)
-							continue
-						}
-						if err := e.API.FollowArtist(ctx, tok, a.ID); err != nil {
-							recordFailure(tr, rec, bundle, "follow_artist", "/artist/"+a.ID+"/follow", err)
-						} else {
-							tr.Record(1, 0, 0)
-							rec.SuccessCount++
-							tr.Log(progress.LogSuccess, "@%s followed artist %q.", fresh.Users[i].Username, a.Name)
-						}
-					}
+					e.apiCreateFollows(ctx, ctrl, rng, fresh, req.Count, nil, []string{a.ID}, tr, rec, bundle)
 				case "update_profile":
 					tok := adminTok
 					if a.UserID != "" {
@@ -450,7 +620,7 @@ func (e *Engine) StartAddData(req AddDataReq) (*RunHandle, error) {
 						if existing[t.ID] {
 							continue
 						}
-						if err := e.API.AddTrackToPlaylist(ctx, ownerTok, pl.ID, t.ID); err != nil {
+						if err := e.API.AddTrackToPlaylist(ctx, ownerTok, pl.ID, t.ID, randomTimestampLast7Days(rng)); err != nil {
 							recordFailure(tr, rec, bundle, "add_track_to_playlist", "/playlist/"+pl.ID+"/tracks", err)
 						} else {
 							pl.TrackIDs = append(pl.TrackIDs, t.ID)
@@ -649,6 +819,23 @@ func (e *Engine) launchRun(
 	}, nil
 }
 
+// --- Simulated Timestamp Helper ---
+
+const simulatedHistoryWindow = 7 * 24 * time.Hour
+
+// randomTimestampLast7Days returns a random UTC timestamp uniformly distributed
+// between 7 days ago and now.
+func randomTimestampLast7Days(rng *rand.Rand) time.Time {
+	now := time.Now().UTC()
+	var offsetNs int64
+	if rng != nil {
+		offsetNs = rng.Int63n(int64(simulatedHistoryWindow) + 1)
+	} else {
+		offsetNs = rand.Int63n(int64(simulatedHistoryWindow) + 1)
+	}
+	return now.Add(-time.Duration(offsetNs))
+}
+
 // --- API Step Implementations ---
 
 func (e *Engine) apiCreateUsers(
@@ -676,12 +863,13 @@ func (e *Engine) apiCreateUsers(
 		if len(e.avatarFiles) > 0 {
 			avatarPath = e.avatarFiles[rng.Intn(len(e.avatarFiles))]
 		}
+		createdAt := randomTimestampLast7Days(rng)
 		mu.Unlock()
 
 		username := fmt.Sprintf("%s_%s_%d", base, runSuffix, idx+1)
 		email := fmt.Sprintf("%s@resonance.mock", username)
 
-		authResp, err := e.API.Signup(c, username, email, mockUserPassword)
+		authResp, err := e.API.Signup(c, username, email, mockUserPassword, createdAt)
 		if err != nil {
 			mu.Lock()
 			recordFailure(tr, rec, bundle, "signup", "/auth/signup", err)
@@ -732,6 +920,7 @@ func (e *Engine) apiCreateArtists(
 	mf *dataset.Manifest,
 	count int,
 	adminTok string,
+	adminErr error,
 	tr *progress.Tracker,
 	rec *session.Record,
 	bundle *exporter.Bundle,
@@ -740,7 +929,11 @@ func (e *Engine) apiCreateArtists(
 		return
 	}
 	if adminTok == "" {
-		recordBlocked(tr, rec, "create_artist", "/artist", count, "admin credentials not configured (MOCK_ADMIN_USERNAME / MOCK_ADMIN_PASSWORD)")
+		reason := "admin credentials not configured (MOCK_ADMIN_USERNAME / MOCK_ADMIN_PASSWORD)"
+		if adminErr != nil {
+			reason = adminErr.Error()
+		}
+		recordBlocked(tr, rec, "create_artist", "/artist", count, reason)
 		return
 	}
 	tr.Log(progress.LogInfo, "Creating %d artist(s) via backend API...", count)
@@ -779,7 +972,7 @@ func (e *Engine) apiCreateArtists(
 		}
 
 		if created == nil {
-			created, err = e.API.CreateArtist(ctx, adminTok, name)
+			created, err = e.API.CreateArtist(ctx, adminTok, name, randomTimestampLast7Days(rng))
 		}
 		if err != nil || created == nil {
 			if err == nil {
@@ -811,6 +1004,7 @@ func (e *Engine) apiCreateTracks(
 	mf *dataset.Manifest,
 	count int,
 	adminTok string,
+	adminErr error,
 	tr *progress.Tracker,
 	rec *session.Record,
 	bundle *exporter.Bundle,
@@ -819,11 +1013,15 @@ func (e *Engine) apiCreateTracks(
 		return
 	}
 	if len(mf.Artists) == 0 {
-		recordFailure(tr, rec, bundle, "create_tracks", "/track", fmt.Errorf("no artists in dataset manifest"))
+		recordBlocked(tr, rec, "create_track", "/track", count, "no artists in active dataset manifest")
 		return
 	}
 	if adminTok == "" {
-		recordBlocked(tr, rec, "create_track", "/track", count, "admin credentials not configured (MOCK_ADMIN_USERNAME / MOCK_ADMIN_PASSWORD)")
+		reason := "admin credentials not configured (MOCK_ADMIN_USERNAME / MOCK_ADMIN_PASSWORD)"
+		if adminErr != nil {
+			reason = adminErr.Error()
+		}
+		recordBlocked(tr, rec, "create_track", "/track", count, reason)
 		return
 	}
 	tr.Log(progress.LogInfo, "Uploading %d track(s) via POST /track (multipart audio + cover)...", count)
@@ -886,7 +1084,7 @@ func (e *Engine) uploadSingleTrack(
 	if len(e.avatarFiles) > 0 {
 		coverPath = e.avatarFiles[rng.Intn(len(e.avatarFiles))]
 	}
-	dto, err := e.API.CreateTrack(ctx, token, artist.ID, title, dur, trackNum, rng.Float64() < 0.15, audioPath, coverPath)
+	dto, err := e.API.CreateTrack(ctx, token, artist.ID, title, dur, trackNum, rng.Float64() < 0.15, audioPath, coverPath, randomTimestampLast7Days(rng))
 	if err != nil {
 		recordFailure(tr, rec, bundle, "create_track", "/track", err)
 		return
@@ -920,6 +1118,16 @@ func (e *Engine) apiCreatePlaylists(
 ) {
 	if count <= 0 || len(mf.Users) == 0 {
 		return
+	}
+	if len(mf.Tracks) == 0 && tracksPerList > 0 {
+		if remoteTracks, err := e.API.ListTracks(ctx); err == nil && len(remoteTracks) > 0 {
+			tr.Log(progress.LogInfo, "Manifest had 0 tracks; loaded %d existing track(s) from GET /track for playlists.", len(remoteTracks))
+			for _, rt := range remoteTracks {
+				mf.Tracks = append(mf.Tracks, dataset.TrackRef{
+					ID: rt.ID, ArtistID: rt.ArtistID, Title: rt.Title, Duration: rt.Duration, IsPremiumOnly: rt.IsPremiumOnly, AudioURL: rt.AudioURL,
+				})
+			}
+		}
 	}
 	owners := make([]dataset.UserRef, 0)
 	if len(ownerIDs) > 0 {
@@ -956,7 +1164,8 @@ func (e *Engine) apiCreatePlaylists(
 		}
 
 		name := fmt.Sprintf("%s #%d", e.playlistNames[rng.Intn(len(e.playlistNames))], len(mf.Playlists)+1)
-		plDTO, err := e.API.CreatePlaylist(ctx, tok, name, isPublic)
+		plCreatedAt := randomTimestampLast7Days(rng)
+		plDTO, err := e.API.CreatePlaylist(ctx, tok, name, isPublic, plCreatedAt)
 		if err != nil {
 			recordFailure(tr, rec, bundle, "create_playlist", "/playlist", err)
 			continue
@@ -974,12 +1183,17 @@ func (e *Engine) apiCreatePlaylists(
 		if len(mf.Tracks) > 0 && tracksPerList > 0 {
 			n := min(tracksPerList, len(mf.Tracks))
 			perm := rng.Perm(len(mf.Tracks))
+			now := time.Now().UTC()
 			for j := 0; j < n; j++ {
 				if err := ctrl.WaitIfPaused(ctx); err != nil {
 					break
 				}
 				t := mf.Tracks[perm[j]]
-				if err := e.API.AddTrackToPlaylist(ctx, tok, plDTO.ID, t.ID); err != nil {
+				addedAt := plCreatedAt.Add(time.Duration(j*15) * time.Second)
+				if addedAt.After(now) {
+					addedAt = now
+				}
+				if err := e.API.AddTrackToPlaylist(ctx, tok, plDTO.ID, t.ID, addedAt); err != nil {
 					recordFailure(tr, rec, bundle, "add_track_to_playlist", "/playlist/"+plDTO.ID+"/tracks", err)
 				} else {
 					ref.TrackIDs = append(ref.TrackIDs, t.ID)
@@ -997,7 +1211,7 @@ func (e *Engine) apiCreatePlaylists(
 			TargetID:    ref.ID,
 			Status:      "succeeded",
 			Summary:     fmt.Sprintf("@%s created playlist %q (public=%v, %d tracks)", owner.Username, ref.Name, ref.IsPublic, len(ref.TrackIDs)),
-			ExecutedAt:  time.Now().UTC(),
+			ExecutedAt:  plCreatedAt,
 		}
 		rec.Actions = append(rec.Actions, actRes)
 		bundle.Actions = append(bundle.Actions, actRes)
@@ -1016,8 +1230,25 @@ func (e *Engine) apiCreateFavorites(
 	rec *session.Record,
 	bundle *exporter.Bundle,
 ) {
-	if count <= 0 || len(mf.Users) == 0 || len(mf.Tracks) == 0 {
+	if count <= 0 {
 		return
+	}
+	if len(mf.Users) == 0 {
+		recordBlocked(tr, rec, "add_favorite", "/favorites/:trackId", count, "active dataset manifest has 0 users")
+		return
+	}
+	if len(mf.Tracks) == 0 {
+		if remoteTracks, err := e.API.ListTracks(ctx); err == nil && len(remoteTracks) > 0 {
+			tr.Log(progress.LogInfo, "Manifest had 0 tracks; loaded %d existing track(s) from GET /track.", len(remoteTracks))
+			for _, rt := range remoteTracks {
+				mf.Tracks = append(mf.Tracks, dataset.TrackRef{
+					ID: rt.ID, ArtistID: rt.ArtistID, Title: rt.Title, Duration: rt.Duration, IsPremiumOnly: rt.IsPremiumOnly, AudioURL: rt.AudioURL,
+				})
+			}
+		} else {
+			recordBlocked(tr, rec, "add_favorite", "/favorites/:trackId", count, "no tracks exist in active dataset or backend catalog")
+			return
+		}
 	}
 	existing := make(map[string]bool, len(mf.Favorites))
 	for _, f := range mf.Favorites {
@@ -1070,7 +1301,8 @@ func (e *Engine) apiCreateFavorites(
 			recordFailure(tr, rec, bundle, "signin_favorite", "/auth/signin", err)
 			continue
 		}
-		if err := e.API.AddFavorite(ctx, tok, t.ID); err != nil {
+		favAt := randomTimestampLast7Days(rng)
+		if err := e.API.AddFavorite(ctx, tok, t.ID, favAt); err != nil {
 			recordFailure(tr, rec, bundle, "add_favorite", "/favorites/"+t.ID, err)
 			continue
 		}
@@ -1082,7 +1314,7 @@ func (e *Engine) apiCreateFavorites(
 			TargetID:    t.ID,
 			Status:      "succeeded",
 			Summary:     fmt.Sprintf("@%s favorited %q", u.Username, t.Title),
-			ExecutedAt:  time.Now().UTC(),
+			ExecutedAt:  favAt,
 		}
 		rec.Actions = append(rec.Actions, actRes)
 		bundle.Actions = append(bundle.Actions, actRes)
@@ -1090,6 +1322,134 @@ func (e *Engine) apiCreateFavorites(
 		tr.Record(1, 0, 0)
 	}
 	tr.Log(progress.LogSuccess, "Created %d favorite(s) through backend API.", created)
+}
+
+func (e *Engine) apiCreateFollows(
+	ctx context.Context,
+	ctrl *worker.Controller,
+	rng *rand.Rand,
+	mf *dataset.Manifest,
+	count int,
+	userIDs, artistIDs []string,
+	tr *progress.Tracker,
+	rec *session.Record,
+	bundle *exporter.Bundle,
+) {
+	if count <= 0 {
+		return
+	}
+	if len(mf.Users) == 0 {
+		recordBlocked(tr, rec, "follow_artist", "/artist/:id/follow", count, "active dataset manifest has 0 users")
+		return
+	}
+	if len(mf.Artists) == 0 {
+		if remoteArtists, err := e.API.ListArtists(ctx, 1, 100); err == nil && len(remoteArtists) > 0 {
+			tr.Log(progress.LogInfo, "Manifest had 0 artists; loaded %d existing artist(s) from GET /artist.", len(remoteArtists))
+			for _, ra := range remoteArtists {
+				mf.Artists = append(mf.Artists, dataset.ArtistRef{
+					ID: ra.ID, UserID: ra.UserID, Name: ra.Name, Genre: ra.Genre, IsVerified: ra.IsVerified,
+				})
+			}
+		} else {
+			recordBlocked(tr, rec, "follow_artist", "/artist/:id/follow", count, "no artists exist in active dataset or backend catalog")
+			return
+		}
+	}
+
+	existing := make(map[string]bool, len(mf.Follows))
+	for _, f := range mf.Follows {
+		existing[f.UserID+"|"+f.ArtistID] = true
+	}
+
+	users := mf.Users
+	if len(userIDs) > 0 {
+		users = nil
+		for _, id := range userIDs {
+			if u, ok := findUser(mf, id); ok {
+				users = append(users, u)
+			}
+		}
+	}
+	artists := mf.Artists
+	if len(artistIDs) > 0 {
+		artists = nil
+		for _, id := range artistIDs {
+			if a, ok := findArtist(mf, id); ok {
+				artists = append(artists, a)
+			}
+		}
+	}
+	if len(users) == 0 || len(artists) == 0 {
+		return
+	}
+
+	// Build all valid (user, artist) candidate pairs excluding self-follows and existing pairs.
+	type followPair struct {
+		user   dataset.UserRef
+		artist dataset.ArtistRef
+	}
+	candidates := make([]followPair, 0, len(users)*len(artists))
+	for _, u := range users {
+		for _, a := range artists {
+			if a.UserID != "" && a.UserID == u.ID {
+				continue
+			}
+			if existing[u.ID+"|"+a.ID] {
+				continue
+			}
+			candidates = append(candidates, followPair{user: u, artist: a})
+		}
+	}
+	if len(candidates) == 0 {
+		tr.Record(0, 0, count)
+		tr.Log(progress.LogWarning, "Skipped follows: all eligible user-artist pairs are already followed.")
+		return
+	}
+	rng.Shuffle(len(candidates), func(i, j int) { candidates[i], candidates[j] = candidates[j], candidates[i] })
+
+	target := min(count, len(candidates))
+	tr.Log(progress.LogInfo, "Creating up to %d follow relationship(s) via POST /artist/:id/follow...", target)
+	created := 0
+	for i := 0; i < target; i++ {
+		if err := ctrl.WaitIfPaused(ctx); err != nil {
+			return
+		}
+		pair := candidates[i]
+		tok, err := e.EnsureUserToken(ctx, pair.user)
+		if err != nil {
+			recordFailure(tr, rec, bundle, "signin_follow", "/auth/signin", err)
+			continue
+		}
+		followAt := randomTimestampLast7Days(rng)
+		if err := e.API.FollowArtist(ctx, tok, pair.artist.ID, followAt); err != nil {
+			if apiclient.IsConflict(err) {
+				existing[pair.user.ID+"|"+pair.artist.ID] = true
+				tr.Record(0, 0, 1)
+				tr.Log(progress.LogWarning, "Skipped duplicate follow: @%s -> %q", pair.user.Username, pair.artist.Name)
+				continue
+			}
+			recordFailure(tr, rec, bundle, "follow_artist", "/artist/"+pair.artist.ID+"/follow", err)
+			continue
+		}
+		existing[pair.user.ID+"|"+pair.artist.ID] = true
+		mf.Follows = append(mf.Follows, dataset.FollowRef{UserID: pair.user.ID, ArtistID: pair.artist.ID})
+		actRes := session.ActionResult{
+			ActionType:  string(ActionFollowArtists),
+			ActorUserID: pair.user.ID,
+			TargetID:    pair.artist.ID,
+			Status:      "succeeded",
+			Summary:     fmt.Sprintf("@%s followed artist %q", pair.user.Username, pair.artist.Name),
+			ExecutedAt:  followAt,
+		}
+		rec.Actions = append(rec.Actions, actRes)
+		bundle.Actions = append(bundle.Actions, actRes)
+		created++
+		tr.Record(1, 0, 0)
+	}
+	if count > target {
+		tr.Record(0, 0, count-target)
+	}
+	tr.Log(progress.LogSuccess, "Created %d follow relationship(s) through backend API.", created)
 }
 
 func (e *Engine) apiRecordListeningEvents(
@@ -1102,10 +1462,28 @@ func (e *Engine) apiRecordListeningEvents(
 	rec *session.Record,
 	bundle *exporter.Bundle,
 ) {
-	if count <= 0 || len(mf.Users) == 0 || len(mf.Tracks) == 0 {
+	if count <= 0 {
 		return
 	}
+	if len(mf.Users) == 0 {
+		recordBlocked(tr, rec, "add_favorite", "/favorites/:trackId", count, "active dataset manifest has 0 users")
+		return
+	}
+	if len(mf.Tracks) == 0 {
+		if remoteTracks, err := e.API.ListTracks(ctx); err == nil && len(remoteTracks) > 0 {
+			tr.Log(progress.LogInfo, "Manifest had 0 tracks; loaded %d existing track(s) from GET /track.", len(remoteTracks))
+			for _, rt := range remoteTracks {
+				mf.Tracks = append(mf.Tracks, dataset.TrackRef{
+					ID: rt.ID, ArtistID: rt.ArtistID, Title: rt.Title, Duration: rt.Duration, IsPremiumOnly: rt.IsPremiumOnly, AudioURL: rt.AudioURL,
+				})
+			}
+		} else {
+			recordBlocked(tr, rec, "add_favorite", "/favorites/:trackId", count, "no tracks exist in active dataset or backend catalog")
+			return
+		}
+	}
 	tr.Log(progress.LogInfo, "Recording %d playback event(s) via POST /track/:id/playback-event...", count)
+	sessionCursor := make(map[string]time.Time)
 	for i := 0; i < count; i++ {
 		if err := ctrl.WaitIfPaused(ctx); err != nil {
 			return
@@ -1122,7 +1500,18 @@ func (e *Engine) apiRecordListeningEvents(
 			dur = 180
 		}
 		sessKey := fmt.Sprintf("mock-play-%s-%d", u.ID[:8], i/3)
-		if err := e.API.RecordPlaybackEvent(ctx, tok, t.ID, sessKey, i, "complete", dur, dur); err != nil {
+		listenedAt, ok := sessionCursor[sessKey]
+		if !ok {
+			listenedAt = randomTimestampLast7Days(rng)
+		} else {
+			listenedAt = listenedAt.Add(time.Duration(dur) * time.Second)
+			now := time.Now().UTC()
+			if listenedAt.After(now) {
+				listenedAt = now
+			}
+		}
+		sessionCursor[sessKey] = listenedAt
+		if err := e.API.RecordPlaybackEvent(ctx, tok, t.ID, sessKey, i, "complete", dur, dur, listenedAt); err != nil {
 			recordFailure(tr, rec, bundle, "playback_event", "/track/"+t.ID+"/playback-event", err)
 			continue
 		}
@@ -1160,7 +1549,8 @@ func (e *Engine) apiRecordListeningForUser(
 		if dur <= 0 {
 			dur = 180
 		}
-		if err := e.API.RecordPlaybackEvent(ctx, tok, t.ID, "mock-user-"+uuid.NewString()[:8], i, "complete", dur, dur); err != nil {
+		listenedAt := randomTimestampLast7Days(rng)
+		if err := e.API.RecordPlaybackEvent(ctx, tok, t.ID, "mock-user-"+uuid.NewString()[:8], i, "complete", dur, dur, listenedAt); err != nil {
 			recordFailure(tr, rec, bundle, "playback_event", "/track/"+t.ID+"/playback-event", err)
 			continue
 		}
@@ -1178,6 +1568,7 @@ func (e *Engine) apiUpgradePremium(
 	count int,
 	billingInterval string,
 	adminTok string,
+	adminErr error,
 	tr *progress.Tracker,
 	rec *session.Record,
 	bundle *exporter.Bundle,
@@ -1186,7 +1577,11 @@ func (e *Engine) apiUpgradePremium(
 		billingInterval = "monthly"
 	}
 	if adminTok == "" {
-		recordBlocked(tr, rec, "upgrade_premium", "/api/admin/payments/:id/reconcile", max(count, len(userIDs)), "admin credentials not configured (MOCK_ADMIN_USERNAME / MOCK_ADMIN_PASSWORD)")
+		reason := "admin credentials not configured (MOCK_ADMIN_USERNAME / MOCK_ADMIN_PASSWORD)"
+		if adminErr != nil {
+			reason = adminErr.Error()
+		}
+		recordBlocked(tr, rec, "upgrade_premium", "/api/admin/payments/:id/reconcile", max(count, len(userIDs)), reason)
 		return
 	}
 
@@ -1241,7 +1636,8 @@ func (e *Engine) apiUpgradePremium(
 
 		// Step 2: Admin reconciles payment (marks Payment Succeeded, activates Subscription, sets is_premium=true)
 		provTx := "MOCK-TX-" + strings.ToUpper(uuid.NewString()[:8])
-		recon, err := e.API.ReconcilePayment(ctx, adminTok, chk.Payment.ID, provTx, "Mock completed payment simulation")
+		paidAt := randomTimestampLast7Days(nil)
+		recon, err := e.API.ReconcilePayment(ctx, adminTok, chk.Payment.ID, provTx, "Mock completed payment simulation", paidAt)
 		if err != nil {
 			recordFailure(tr, rec, bundle, "payment_reconcile", "/api/admin/payments/"+chk.Payment.ID+"/reconcile", err)
 			continue
@@ -1250,7 +1646,7 @@ func (e *Engine) apiUpgradePremium(
 
 		// Step 3: Verify via GET /api/subscriptions/me that backend recognizes user as Premium
 		subStatus, err := e.API.GetMySubscription(ctx, uTok)
-		if err != nil || !subStatus.IsPremium {
+		if err != nil || !subStatus.HasPremium() {
 			recordFailure(tr, rec, bundle, "verify_premium", "/api/subscriptions/me", fmt.Errorf("backend did not report isPremium=true after reconcile: %v", err))
 			continue
 		}
@@ -1272,7 +1668,7 @@ func (e *Engine) apiUpgradePremium(
 				"provider_tx_id":   provTx,
 				"verified_premium": true,
 			},
-			ExecutedAt: time.Now().UTC(),
+			ExecutedAt: paidAt,
 		}
 		rec.Actions = append(rec.Actions, actRes)
 		bundle.Actions = append(bundle.Actions, actRes)
@@ -1391,7 +1787,7 @@ func (e *Engine) RecoverSession(sessionID string) (*RunHandle, error) {
 			if err != nil {
 				return err
 			}
-			adminTok, _ := e.EnsureAdminAuth(ctx)
+			adminTok, adminErr := e.EnsureAdminAuth(ctx)
 			tr.SetStage(2, stages[2])
 
 			for _, op := range recoverable {
@@ -1433,7 +1829,7 @@ func (e *Engine) RecoverSession(sessionID string) (*RunHandle, error) {
 							}
 						}
 					}
-					if err := e.API.AddFavorite(ctx, tok, op.TargetID); err != nil {
+					if err := e.API.AddFavorite(ctx, tok, op.TargetID, randomTimestampLast7Days(nil)); err != nil {
 						recordFailure(tr, rec, bundle, "add_favorite", "/favorites/"+op.TargetID, err)
 					} else {
 						mf.Favorites = append(mf.Favorites, dataset.FavoriteRef{UserID: u.ID, TrackID: op.TargetID})
@@ -1458,7 +1854,7 @@ func (e *Engine) RecoverSession(sessionID string) (*RunHandle, error) {
 						tr.Log(progress.LogInfo, "Verified @%s is already Premium on backend; skipped duplicate upgrade.", u.Username)
 						continue
 					}
-					e.apiUpgradePremium(ctx, ctrl, mf, []string{u.ID}, 1, "monthly", adminTok, tr, rec, bundle)
+					e.apiUpgradePremium(ctx, ctrl, mf, []string{u.ID}, 1, "monthly", adminTok, adminErr, tr, rec, bundle)
 
 				default:
 					// Do not blindly retry non-idempotent operations whose outcome cannot be verified

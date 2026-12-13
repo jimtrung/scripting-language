@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { query, isUuid } from '../database/pool';
+import { parseOptionalTimestamp } from '../database/timestamp';
 
 /**
  * Consistent platform-wide playback analytics definitions:
@@ -87,6 +88,7 @@ export class PlaybackAnalyticsService {
     listenDuration = 0,
     playbackPosition = 0,
     trackDuration = 0,
+    listenedAt = null,
   }) {
     if (!isUuid(trackId)) {
       throw new BadRequestException('Invalid trackId');
@@ -114,6 +116,7 @@ export class PlaybackAnalyticsService {
 
     const safePos = Math.max(0, Math.round(Number(playbackPosition) || 0));
     const safePlayIndex = Math.max(0, Math.floor(Number(playIndex) || 0));
+    const resolvedListenedAt = parseOptionalTimestamp(listenedAt);
     const dedupeKey = cleanSessionId
       ? `${cleanSessionId}:${trackId}:${safePlayIndex}`
       : null;
@@ -132,9 +135,9 @@ export class PlaybackAnalyticsService {
           `INSERT INTO listening_events (
              user_id, track_id, playlist_id, session_id, event_type,
              listen_duration, playback_position, track_duration,
-             is_qualified_stream, completed, skipped, dedupe_key
+             is_qualified_stream, completed, skipped, dedupe_key, listened_at
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13::timestamptz, now()))
            ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL
            DO UPDATE SET
              listen_duration = GREATEST(listening_events.listen_duration, EXCLUDED.listen_duration),
@@ -165,15 +168,16 @@ export class PlaybackAnalyticsService {
             evaluated.completed,
             evaluated.skipped,
             dedupeKey,
+            resolvedListenedAt,
           ],
         )
       : await query(
           `INSERT INTO listening_events (
              user_id, track_id, playlist_id, session_id, event_type,
              listen_duration, playback_position, track_duration,
-             is_qualified_stream, completed, skipped
+             is_qualified_stream, completed, skipped, listened_at
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::timestamptz, now()))
            RETURNING id, is_qualified_stream, completed, skipped, listen_duration`,
           [
             cleanUserId,
@@ -187,6 +191,7 @@ export class PlaybackAnalyticsService {
             evaluated.isQualifiedStream,
             evaluated.completed,
             evaluated.skipped,
+            resolvedListenedAt,
           ],
         );
 
@@ -196,11 +201,14 @@ export class PlaybackAnalyticsService {
     if (newlyQualified) {
       await query(
         `INSERT INTO track_stats (track_id, play_count, last_played_at)
-         VALUES ($1, 1, now())
+         VALUES ($1, 1, COALESCE($2::timestamptz, now()))
          ON CONFLICT (track_id) DO UPDATE
          SET play_count = track_stats.play_count + 1,
-             last_played_at = now()`,
-        [trackId],
+             last_played_at = GREATEST(
+               COALESCE(track_stats.last_played_at, COALESCE($2::timestamptz, now())),
+               COALESCE($2::timestamptz, now())
+             )`,
+        [trackId, resolvedListenedAt],
       );
     }
 

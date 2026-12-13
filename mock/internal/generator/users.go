@@ -2,7 +2,6 @@ package generator
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
 	"golang.org/x/crypto/bcrypt"
@@ -35,6 +34,7 @@ func (ug *UserGenerator) Generate(quantity int) error {
 			return fmt.Errorf("failed to hash password for %s: %w", username, err)
 		}
 
+		createdAt := randomTimestampLast7Days()
 		users[i] = model.UserJSON{
 			Id:          newUUIDString(),
 			Username:    username,
@@ -45,8 +45,8 @@ func (ug *UserGenerator) Generate(quantity int) error {
 			Provider:    "local",
 			IsVerified:  true,
 			IsPremium:   i%10 == 0, // 10% premium users
-			CreatedAt:   time.Now().UTC().Format(time.RFC3339),
-			UpdatedAt:   time.Now().UTC().Format(time.RFC3339),
+			CreatedAt:   createdAt,
+			UpdatedAt:   createdAt,
 		}
 	}
 

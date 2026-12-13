@@ -20,6 +20,7 @@ const (
 	ActionFavoriteTracks  ActionType = "favorite_tracks"
 	ActionCreatePlaylists ActionType = "create_playlists"
 	ActionUpgradePremium  ActionType = "upgrade_premium"
+	ActionFollowArtists   ActionType = "follow_artists"
 )
 
 // FavoritePayload configures Action A: Favorite Tracks.
@@ -44,6 +45,14 @@ type PremiumPayload struct {
 	UserIDs         []string
 	Count           int
 	BillingInterval string // monthly | yearly
+}
+
+// FollowPayload configures Action D: Follow Artists (Followers & Following).
+type FollowPayload struct {
+	UserIDs   []string
+	ArtistIDs []string
+	Count     int
+	Seed      int64
 }
 
 // ActionHandler defines a modular simulated user action executed via backend HTTP APIs.
@@ -73,6 +82,7 @@ func NewActionRegistry() *ActionRegistry {
 	r.Register(&favoriteActionHandler{})
 	r.Register(&playlistActionHandler{})
 	r.Register(&premiumActionHandler{})
+	r.Register(&followActionHandler{})
 	return r
 }
 
@@ -167,11 +177,40 @@ func (h *premiumActionHandler) Execute(ctx context.Context, e *Engine, ctrl *wor
 	if !ok {
 		return fmt.Errorf("invalid premium payload")
 	}
-	adminTok, _ := e.EnsureAdminAuth(ctx)
+	adminTok, adminErr := e.EnsureAdminAuth(ctx)
 	count := p.Count
 	if count <= 0 && len(p.UserIDs) == 0 {
 		count = 2
 	}
-	e.apiUpgradePremium(ctx, ctrl, mf, p.UserIDs, count, p.BillingInterval, adminTok, tr, rec, bundle)
+	e.apiUpgradePremium(ctx, ctrl, mf, p.UserIDs, count, p.BillingInterval, adminTok, adminErr, tr, rec, bundle)
+	return nil
+}
+
+// --- D. Follow Artists (Followers & Following) ---
+
+type followActionHandler struct{}
+
+func (h *followActionHandler) Type() ActionType { return ActionFollowArtists }
+func (h *followActionHandler) Name() string     { return "Follow Artists" }
+func (h *followActionHandler) EstimateRequests(payload any, _ *dataset.Manifest) int {
+	if p, ok := payload.(FollowPayload); ok && p.Count > 0 {
+		return p.Count
+	}
+	return 8
+}
+func (h *followActionHandler) Execute(ctx context.Context, e *Engine, ctrl *worker.Controller, mf *dataset.Manifest, payload any, tr *progress.Tracker, rec *session.Record, bundle *exporter.Bundle) error {
+	p, ok := payload.(FollowPayload)
+	if !ok {
+		return fmt.Errorf("invalid follow payload")
+	}
+	seed := p.Seed
+	if seed == 0 {
+		seed = time.Now().UnixNano()
+	}
+	count := p.Count
+	if count <= 0 {
+		count = 8
+	}
+	e.apiCreateFollows(ctx, ctrl, rand.New(rand.NewSource(seed)), mf, count, p.UserIDs, p.ArtistIDs, tr, rec, bundle)
 	return nil
 }

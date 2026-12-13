@@ -35,6 +35,7 @@ type Config struct {
 	Playlists       int   `json:"playlists"`
 	TracksPerList   int   `json:"tracks_per_playlist"`
 	Favorites       int   `json:"favorites"`
+	Follows         int   `json:"follows"`
 	ListeningEvents int   `json:"listening_events"`
 	PremiumUsers    int   `json:"premium_users"`
 	Seed            int64 `json:"seed,omitempty"`
@@ -43,7 +44,7 @@ type Config struct {
 // Validate checks relational constraints before calling backend APIs.
 func (c Config) Validate() error {
 	if c.Users < 0 || c.Artists < 0 || c.Tracks < 0 || c.Playlists < 0 ||
-		c.TracksPerList < 0 || c.Favorites < 0 || c.ListeningEvents < 0 || c.PremiumUsers < 0 {
+		c.TracksPerList < 0 || c.Favorites < 0 || c.Follows < 0 || c.ListeningEvents < 0 || c.PremiumUsers < 0 {
 		return fmt.Errorf("entity quantities cannot be negative")
 	}
 	if c.Tracks > 0 && c.Artists == 0 {
@@ -54,6 +55,9 @@ func (c Config) Validate() error {
 	}
 	if c.Favorites > 0 && (c.Users == 0 || c.Tracks == 0) {
 		return fmt.Errorf("favorites require at least 1 user and 1 track")
+	}
+	if c.Follows > 0 && (c.Users == 0 || c.Artists == 0) {
+		return fmt.Errorf("follows require at least 1 user and 1 artist")
 	}
 	if c.ListeningEvents > 0 && (c.Users == 0 || c.Tracks == 0) {
 		return fmt.Errorf("listening events require at least 1 user and 1 track")
@@ -76,7 +80,7 @@ func (c Config) EstimatedRequests() int {
 	}
 	// Each user = signup + profile update; each premium = checkout + reconcile + verify
 	return c.Users*2 + c.Artists + c.Tracks + c.Playlists + plTracks +
-		c.Favorites + c.ListeningEvents + c.PremiumUsers*3
+		c.Favorites + c.Follows + c.ListeningEvents + c.PremiumUsers*3
 }
 
 // EstimatedDurationSeconds estimates execution time assuming ~15 API req/s.
@@ -95,17 +99,17 @@ func PredefinedConfig(p Profile) Config {
 	case ProfileSmall:
 		return Config{
 			Users: 8, Artists: 3, Tracks: 10, Playlists: 3, TracksPerList: 3,
-			Favorites: 8, ListeningEvents: 12, PremiumUsers: 2, Seed: 1001,
+			Favorites: 8, Follows: 10, ListeningEvents: 12, PremiumUsers: 2, Seed: 1001,
 		}
 	case ProfileMedium:
 		return Config{
 			Users: 25, Artists: 8, Tracks: 35, Playlists: 10, TracksPerList: 5,
-			Favorites: 30, ListeningEvents: 50, PremiumUsers: 6, Seed: 2002,
+			Favorites: 30, Follows: 45, ListeningEvents: 50, PremiumUsers: 6, Seed: 2002,
 		}
 	case ProfileLarge:
 		return Config{
 			Users: 80, Artists: 20, Tracks: 100, Playlists: 25, TracksPerList: 6,
-			Favorites: 100, ListeningEvents: 150, PremiumUsers: 15, Seed: 3003,
+			Favorites: 100, Follows: 180, ListeningEvents: 150, PremiumUsers: 15, Seed: 3003,
 		}
 	default:
 		return PredefinedConfig(ProfileSmall)
@@ -154,12 +158,18 @@ type FavoriteRef struct {
 	TrackID string `json:"track_id"`
 }
 
+type FollowRef struct {
+	UserID   string `json:"user_id"`
+	ArtistID string `json:"artist_id"`
+}
+
 type Stats struct {
 	Users           int `json:"users"`
 	Artists         int `json:"artists"`
 	Tracks          int `json:"tracks"`
 	Playlists       int `json:"playlists"`
 	Favorites       int `json:"favorites"`
+	Follows         int `json:"follows"`
 	ListeningEvents int `json:"listening_events"`
 	PremiumUsers    int `json:"premium_users"`
 }
@@ -180,6 +190,7 @@ type Manifest struct {
 	Tracks        []TrackRef    `json:"tracks"`
 	Playlists     []PlaylistRef `json:"playlists"`
 	Favorites     []FavoriteRef `json:"favorites"`
+	Follows       []FollowRef   `json:"follows"`
 	ListeningCnt  int           `json:"listening_events_count"`
 	IsActive      bool          `json:"is_active"`
 	CreatedAt     time.Time     `json:"created_at"`
@@ -202,6 +213,7 @@ func (m *Manifest) RecomputeStats() {
 		Tracks:          len(m.Tracks),
 		Playlists:       len(m.Playlists),
 		Favorites:       len(m.Favorites),
+		Follows:         len(m.Follows),
 		ListeningEvents: m.ListeningCnt,
 		PremiumUsers:    prem,
 	}

@@ -92,4 +92,23 @@ func TestStandaloneTUINavigationAndResize(t *testing.T) {
 	if !strings.Contains(m.View(), "70%") {
 		t.Fatalf("expected 70%% in execution screen")
 	}
+
+	// Spacebar toggles Sub-Operation on Add Data screen and Option on Action Config screen
+	m.addEntityType = "user"
+	m.addSubIdx = 0
+	m.addFocus = 0
+	m.screen = ScreenOpAddDataConfig
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = u.(Model)
+	if m.addSubIdx != 1 {
+		t.Fatalf("expected Space to cycle addSubIdx from 0 to 1, got %d", m.addSubIdx)
+	}
+
+	m.initActionInputs(engine.ActionCreatePlaylists)
+	m.screen = ScreenOpActionConfig
+	u, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	m = u.(Model)
+	if m.actionOpt != 1 {
+		t.Fatalf("expected Space to cycle actionOpt from 0 to 1, got %d", m.actionOpt)
+	}
 }

@@ -82,6 +82,7 @@ export class AdminPremiumController {
     return this.paymentService.reconcileBankTransfer(id, actor, {
       providerTransId: body?.providerTransId || null,
       note: body?.notes || body?.note || '',
+      paidAt: body?.paid_at || body?.paidAt || null,
     });
   }
 

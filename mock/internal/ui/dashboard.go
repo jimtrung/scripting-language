@@ -71,7 +71,8 @@ func (m Model) viewDashboard(w int) string {
 		right = append(right,
 			fmt.Sprintf("%s  %s", styleTitle.Render(active.Name), renderDatasetBadge(active.Status)),
 			fmt.Sprintf("Users: %-4d  Artists: %-4d  Tracks: %-4d", st.Users, st.Artists, st.Tracks),
-			fmt.Sprintf("Playlists: %-3d  Favorites: %-4d  Streams: %-4d  Premium: %d", st.Playlists, st.Favorites, st.ListeningEvents, st.PremiumUsers),
+			fmt.Sprintf("Playlists: %-3d  Favorites: %-4d  Follows: %-4d", st.Playlists, st.Favorites, st.Follows),
+			fmt.Sprintf("Streams: %-4d  Premium: %d", st.ListeningEvents, st.PremiumUsers),
 		)
 	}
 

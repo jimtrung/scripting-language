@@ -3,6 +3,7 @@ package apiclient
 import (
 	"context"
 	"net/http"
+	"time"
 )
 
 // AuthUser represents the user object returned by /auth/signup, /auth/signin, /auth/me.
@@ -52,13 +53,17 @@ func (c *Client) Health(ctx context.Context) (bool, error) {
 }
 
 // Signup calls POST /auth/signup to register a new user (which also creates their profile row).
-func (c *Client) Signup(ctx context.Context, username, email, password string) (*AuthResponse, error) {
-	var resp AuthResponse
-	err := c.DoJSON(ctx, http.MethodPost, "/auth/signup", map[string]any{
+func (c *Client) Signup(ctx context.Context, username, email, password string, createdAt ...time.Time) (*AuthResponse, error) {
+	payload := map[string]any{
 		"username": username,
 		"email":    email,
 		"password": password,
-	}, &resp, RequestOptions{Idempotent: false})
+	}
+	if len(createdAt) > 0 && !createdAt[0].IsZero() {
+		payload["created_at"] = createdAt[0].UTC().Format(time.RFC3339)
+	}
+	var resp AuthResponse
+	err := c.DoJSON(ctx, http.MethodPost, "/auth/signup", payload, &resp, RequestOptions{Idempotent: false})
 	if err != nil {
 		return nil, err
 	}

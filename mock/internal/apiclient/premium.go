@@ -1,19 +1,59 @@
 package apiclient
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 )
+
+// FlexFloat64 unmarshals either a JSON number (59000) or a JSON numeric string ("59000.00")
+// as returned by PostgreSQL NUMERIC/DECIMAL columns.
+type FlexFloat64 float64
+
+func (f *FlexFloat64) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*f = 0
+		return nil
+	}
+	if trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			*f = 0
+			return nil
+		}
+		v, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			return err
+		}
+		*f = FlexFloat64(v)
+		return nil
+	}
+	var v float64
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return err
+	}
+	*f = FlexFloat64(v)
+	return nil
+}
 
 // SubscriptionPlanDTO matches GET /api/subscriptions/plans.
 type SubscriptionPlanDTO struct {
-	ID              string  `json:"id"`
-	Code            string  `json:"code"`
-	Name            string  `json:"name"`
-	Price           float64 `json:"price"`
-	Currency        string  `json:"currency"`
-	BillingInterval string  `json:"billing_interval"`
+	ID              string      `json:"id"`
+	Code            string      `json:"code"`
+	Name            string      `json:"name"`
+	Price           FlexFloat64 `json:"price"`
+	Currency        string      `json:"currency"`
+	BillingInterval string      `json:"billing_interval"`
 }
 
 // CheckoutResponse matches POST /api/subscriptions/checkout.
@@ -24,12 +64,12 @@ type CheckoutResponse struct {
 		BillingInterval string `json:"billing_interval"`
 	} `json:"subscription"`
 	Payment struct {
-		ID            string  `json:"id"`
-		Status        string  `json:"status"`
-		Amount        float64 `json:"amount"`
-		Currency      string  `json:"currency"`
-		Provider      string  `json:"provider"`
-		ReferenceCode string  `json:"reference_code"`
+		ID            string      `json:"id"`
+		Status        string      `json:"status"`
+		Amount        FlexFloat64 `json:"amount"`
+		Currency      string      `json:"currency"`
+		Provider      string      `json:"provider"`
+		ReferenceCode string      `json:"reference_code"`
 	} `json:"payment"`
 }
 
@@ -46,6 +86,9 @@ type ReconcileResponse struct {
 // MySubscriptionDTO matches GET /api/subscriptions/me.
 type MySubscriptionDTO struct {
 	IsPremium    bool `json:"isPremium"`
+	Entitlements *struct {
+		IsPremium bool `json:"isPremium"`
+	} `json:"entitlements"`
 	Subscription *struct {
 		ID              string `json:"id"`
 		Status          string `json:"status"`
@@ -54,12 +97,27 @@ type MySubscriptionDTO struct {
 	} `json:"subscription"`
 }
 
+// HasPremium reports whether the user holds active Premium entitlements
+// from either the nested entitlements object (NestJS backend) or top-level field.
+func (m *MySubscriptionDTO) HasPremium() bool {
+	if m == nil {
+		return false
+	}
+	if m.IsPremium {
+		return true
+	}
+	if m.Entitlements != nil && m.Entitlements.IsPremium {
+		return true
+	}
+	return m.Subscription != nil && strings.EqualFold(m.Subscription.Status, "Active")
+}
+
 // AdminStatsDTO matches GET /admin/stats.
 type AdminStatsDTO struct {
-	TotalUsers   int     `json:"total_users"`
-	TotalArtists int     `json:"total_artists"`
-	TotalTracks  int     `json:"total_tracks"`
-	Revenue      float64 `json:"revenue"`
+	TotalUsers   int         `json:"total_users"`
+	TotalArtists int         `json:"total_artists"`
+	TotalTracks  int         `json:"total_tracks"`
+	Revenue      FlexFloat64 `json:"revenue"`
 }
 
 // GetSubscriptionPlans calls GET /api/subscriptions/plans.
@@ -91,12 +149,16 @@ func (c *Client) CheckoutSubscription(ctx context.Context, userToken, billingInt
 // This is the backend's official safe payment completion mechanism: it marks the payment
 // Succeeded, creates a payment_transactions ledger entry, activates the user_subscriptions
 // record, and sets users.is_premium = TRUE.
-func (c *Client) ReconcilePayment(ctx context.Context, adminToken, paymentID, providerTransID, note string) (*ReconcileResponse, error) {
-	var resp ReconcileResponse
-	err := c.DoJSON(ctx, http.MethodPost, "/api/admin/payments/"+url.PathEscape(paymentID)+"/reconcile", map[string]any{
+func (c *Client) ReconcilePayment(ctx context.Context, adminToken, paymentID, providerTransID, note string, paidAt ...time.Time) (*ReconcileResponse, error) {
+	payload := map[string]any{
 		"providerTransId": providerTransID,
 		"note":            note,
-	}, &resp, RequestOptions{
+	}
+	if len(paidAt) > 0 && !paidAt[0].IsZero() {
+		payload["paid_at"] = paidAt[0].UTC().Format(time.RFC3339)
+	}
+	var resp ReconcileResponse
+	err := c.DoJSON(ctx, http.MethodPost, "/api/admin/payments/"+url.PathEscape(paymentID)+"/reconcile", payload, &resp, RequestOptions{
 		Token:      adminToken,
 		Idempotent: true,
 	})

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
 )
@@ -49,7 +48,7 @@ func (tg *TrackGenerator) Generate(quantity int) error {
 	tracks := make([]model.TrackJSON, quantity)
 	for i := 0; i < quantity; i++ {
 		artist := artists[i%len(artists)]
-		now := time.Now().UTC().Format(time.RFC3339)
+		now := randomTimestampLast7Days()
 
 		tracks[i] = model.TrackJSON{
 			Id:        newUUIDString(),

@@ -6,6 +6,7 @@ import {
   Post,
   Delete,
   Param,
+  Body,
   Req,
   HttpCode,
   HttpStatus,
@@ -28,11 +29,15 @@ export class FavoritesController {
   }
 
   @Post(':trackId')
-  @Bind(Param('trackId'), Req())
+  @Bind(Param('trackId'), Body(), Req())
   @HttpCode(HttpStatus.OK)
-  async addFavorite(trackId, req) {
+  async addFavorite(trackId, body, req) {
     const { userId } = requireAuth(req);
-    return this.trackService.addFavorite(userId, trackId);
+    return this.trackService.addFavorite(
+      userId,
+      trackId,
+      body?.created_at || body?.createdAt || null,
+    );
   }
 
   @Delete(':trackId')

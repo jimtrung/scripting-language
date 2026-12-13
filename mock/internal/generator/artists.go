@@ -2,7 +2,6 @@ package generator
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/jimtrung/music-streaming-mock-data/internal/model"
 )
@@ -40,7 +39,7 @@ func (ag *ArtistGenerator) Generate(quantity int) error {
 	for i := 0; i < quantity; i++ {
 		user := users[i]
 		artistName := ag.ctx.GetRandomArtistName()
-		now := time.Now().UTC().Format(time.RFC3339)
+		now := randomTimestampLast7Days()
 
 		artists[i] = model.ArtistJSON{
 			Id:         newUUIDString(),

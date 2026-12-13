@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { query, withTransaction, isUuid } from '../database/pool';
+import { parseOptionalTimestamp } from '../database/timestamp';
 import { sendEmail } from './mailer';
 import {
   generateOtp,
@@ -67,7 +68,7 @@ export class AuthService {
   /**
    * Register a new user and create an associated profile.
    */
-  async signup(username, email, password) {
+  async signup(username, email, password, createdAt = null) {
     if (!username || !email || !password) {
       throw new HttpException(
         'username, email and password are required',
@@ -91,23 +92,24 @@ export class AuthService {
 
     const skipVerification = process.env.SKIP_EMAIL_VERIFICATION === 'true';
     const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+    const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
 
     let user;
     try {
       user = await withTransaction(async (client) => {
         const inserted = await client.query(
-          `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium)
-           VALUES ($1, $2, $3, 'listener', 'local', $4, FALSE)
+          `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium, created_at, updated_at)
+           VALUES ($1, $2, $3, 'listener', 'local', $4, FALSE, COALESCE($5::timestamptz, now()), COALESCE($5::timestamptz, now()))
            RETURNING ${USER_FIELDS}`,
-          [username, email, hashedPassword, skipVerification],
+          [username, email, hashedPassword, skipVerification, resolvedCreatedAt],
         );
 
         const created = inserted.rows[0];
 
         await client.query(
-          `INSERT INTO profiles (user_id, name, avatar_url)
-           VALUES ($1, $2, NULL)`,
-          [created.id, username],
+          `INSERT INTO profiles (user_id, name, avatar_url, created_at, updated_at)
+           VALUES ($1, $2, NULL, COALESCE($3::timestamptz, now()), COALESCE($3::timestamptz, now()))`,
+          [created.id, username, resolvedCreatedAt],
         );
 
         return created;

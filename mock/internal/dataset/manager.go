@@ -320,6 +320,43 @@ func (m *Manager) Save(mf *Manifest, setActive bool) error {
 	return m.saveIndex()
 }
 
+// Reset clears all stored entity references for a dataset manifest.
+// Predefined profiles (small, medium, large) are reset back to StatusNotGenerated
+// so they can be cleanly regenerated; custom datasets are removed from disk and index.
+func (m *Manager) Reset(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	mf, ok := m.manifests[id]
+	if !ok {
+		return fmt.Errorf("dataset %q not found", id)
+	}
+	if m.activeID == id {
+		m.activeID = ""
+	}
+	if mf.Profile == ProfileCustom {
+		delete(m.manifests, id)
+		_ = os.RemoveAll(filepath.Join(m.baseDir, "custom", id))
+		return m.saveIndex()
+	}
+
+	mf.Status = StatusNotGenerated
+	mf.Users = []UserRef{}
+	mf.Artists = []ArtistRef{}
+	mf.Tracks = []TrackRef{}
+	mf.Playlists = []PlaylistRef{}
+	mf.Favorites = []FavoriteRef{}
+	mf.Follows = []FollowRef{}
+	mf.ListeningCnt = 0
+	mf.IsActive = false
+	mf.LastLoadedAt = nil
+	mf.LastError = ""
+	if err := m.saveManifestLocked(mf); err != nil {
+		return err
+	}
+	return m.saveIndex()
+}
+
 func cloneManifest(src *Manifest) *Manifest {
 	if src == nil {
 		return nil
@@ -330,6 +367,7 @@ func cloneManifest(src *Manifest) *Manifest {
 	cp.Tracks = append([]TrackRef(nil), src.Tracks...)
 	cp.Playlists = append([]PlaylistRef(nil), src.Playlists...)
 	cp.Favorites = append([]FavoriteRef(nil), src.Favorites...)
+	cp.Follows = append([]FollowRef(nil), src.Follows...)
 	return &cp
 }
 

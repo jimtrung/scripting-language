@@ -23,6 +23,7 @@ type Screen int
 const (
 	ScreenDashboard Screen = iota
 	ScreenDatasetSelect
+	ScreenDatasetDeleteConfirm
 	ScreenCustomDataset
 	ScreenCustomReview
 	ScreenOpsMenu
@@ -71,10 +72,12 @@ type Model struct {
 	errMsg        string
 
 	// Custom dataset form
-	customInputs []textinput.Model
-	customFocus  int
-	pendingName  string
-	pendingCfg   dataset.Config
+	customInputs       []textinput.Model
+	customFocus        int
+	pendingName        string
+	pendingCfg         dataset.Config
+	deleteTargetID     string
+	deleteReturnScreen Screen
 
 	// Generate new data form
 	genInputs []textinput.Model
@@ -157,6 +160,7 @@ func (m *Model) initCustomInputs() {
 		newNumInput("4"),  // Playlists
 		newNumInput("3"),  // Tracks/Playlist
 		newNumInput("10"), // Favorites
+		newNumInput("12"), // Follows
 		newNumInput("15"), // Listening Events
 		newNumInput("2"),  // Premium Users
 		newNumInput("42"), // Seed
@@ -204,6 +208,8 @@ func (m *Model) initActionInputs(act engine.ActionType) {
 		m.actionInputs = []textinput.Model{newNumInput("3"), newNumInput("4")}
 	case engine.ActionUpgradePremium:
 		m.actionInputs = []textinput.Model{newNumInput("2")}
+	case engine.ActionFollowArtists:
+		m.actionInputs = []textinput.Model{newNumInput("10")}
 	}
 	for i := range m.actionInputs {
 		if i == 0 {
@@ -320,6 +326,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.updateDashboard(msg)
 	case ScreenDatasetSelect:
 		return m.updateDatasetSelect(msg)
+	case ScreenDatasetDeleteConfirm:
+		return m.updateDatasetDeleteConfirm(msg)
 	case ScreenCustomDataset:
 		return m.updateCustomDataset(msg)
 	case ScreenCustomReview:
@@ -370,6 +378,8 @@ func (m Model) View() string {
 			body = m.viewDashboard(w)
 		case ScreenDatasetSelect:
 			body = m.viewDatasetSelect(w)
+		case ScreenDatasetDeleteConfirm:
+			body = m.viewDatasetDeleteConfirm(w)
 		case ScreenCustomDataset:
 			body = m.viewCustomDataset(w)
 		case ScreenCustomReview:
@@ -416,6 +426,10 @@ func (m Model) View() string {
 
 func (m Model) footerHint() string {
 	switch m.screen {
+	case ScreenDatasetSelect:
+		return "↑/↓: Navigate  •  Enter: Select/Generate  •  d: Delete Old Data  •  Esc: Back  •  ?: Help"
+	case ScreenDatasetDeleteConfirm:
+		return "Enter: Delete from Backend & Local  •  l: Reset Local Only  •  Esc: Cancel  •  ?: Help"
 	case ScreenExecution:
 		return "p: Pause/Resume  •  x: Cancel  •  s: Summary  •  ↑/↓: Scroll Logs  •  Esc: Dashboard  •  ?: Help"
 	case ScreenCustomDataset, ScreenOpGenerateNew, ScreenOpAddDataConfig, ScreenOpActionConfig:
@@ -437,6 +451,7 @@ func (m Model) viewHelp(w int) string {
 		"  p                  Pause / Resume active session",
 		"  x                  Cancel active session safely",
 		"  s                  View execution summary & JSON export path",
+		"  d                  Delete old data from selected dataset (in Dataset Selection)",
 		"  r                  Re-check backend health",
 		"  ?                  Toggle this help overlay",
 		"  Ctrl+C             Exit application",

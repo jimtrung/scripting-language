@@ -189,6 +189,7 @@ export class TrackController {
       listenDuration: body?.listen_duration ?? body?.listenDuration ?? 0,
       playbackPosition: body?.playback_position ?? body?.playbackPosition ?? 0,
       trackDuration: body?.track_duration ?? body?.trackDuration ?? 0,
+      listenedAt: body?.listened_at || body?.listenedAt || body?.created_at || null,
     });
   }
 

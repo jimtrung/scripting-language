@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import crypto from 'crypto';
 import { query, isUuid } from '../database/pool';
+import { parseOptionalTimestamp } from '../database/timestamp';
 
 const DEFAULT_TRACK_COVER =
   'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4';
@@ -68,12 +69,13 @@ export class TrackService {
       data.duration !== undefined && data.duration !== null
         ? parseInt(data.duration, 10) || 0
         : 210;
+    const createdAt = parseOptionalTimestamp(data.created_at || data.createdAt);
 
     try {
       const result = await query(
         `INSERT INTO tracks
-           (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), COALESCE($9::timestamptz, now()))
          RETURNING ${TRACK_FIELDS}`,
         [
           id,
@@ -84,6 +86,7 @@ export class TrackService {
           data.cover_url || DEFAULT_TRACK_COVER,
           trackNumber,
           duration,
+          createdAt,
         ],
       );
 
@@ -208,7 +211,7 @@ export class TrackService {
     return result.rows.map(toTrackDTO);
   }
 
-  async addFavorite(userId, trackId) {
+  async addFavorite(userId, trackId, createdAt = null) {
     if (!isUuid(userId)) {
       throw new BadRequestException('A valid user is required');
     }
@@ -216,11 +219,13 @@ export class TrackService {
       throw new NotFoundException(`Track with id "${trackId}" not found`);
     }
 
+    const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
+
     await query(
-      `INSERT INTO user_likes_tracks (user_id, track_id)
-       VALUES ($1, $2)
+      `INSERT INTO user_likes_tracks (user_id, track_id, created_at)
+       VALUES ($1, $2, COALESCE($3::timestamptz, now()))
        ON CONFLICT DO NOTHING`,
-      [userId, trackId],
+      [userId, trackId, resolvedCreatedAt],
     );
 
     return {

@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,6 +35,7 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 	tracks := map[string]apiclient.TrackDTO{}
 	playlists := map[string]apiclient.PlaylistDTO{}
 	favorites := map[string]bool{}
+	follows := map[string]bool{}
 
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -104,6 +106,35 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(art)
 
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/artist/") && strings.HasSuffix(r.URL.Path, "/follow"):
+			aid := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/artist/"), "/follow")
+			uid := usersByTok[tok]
+			var body struct {
+				CreatedAt string `json:"created_at"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.CreatedAt != "" {
+				parsed, err := time.Parse(time.RFC3339, body.CreatedAt)
+				if err != nil {
+					t.Errorf("invalid follow created_at %q: %v", body.CreatedAt, err)
+				} else {
+					now := time.Now().UTC().Add(2 * time.Second)
+					oldest := time.Now().UTC().Add(-7*24*time.Hour - 2*time.Second)
+					if parsed.Before(oldest) || parsed.After(now) {
+						t.Errorf("follow created_at %s outside [now-7d, now]", parsed)
+					}
+				}
+			}
+			key := uid + "|" + aid
+			if follows[key] {
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"message":"Already following this artist"}`))
+				return
+			}
+			follows[key] = true
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"message": "Successfully followed artist"})
+
 		case r.Method == http.MethodPost && r.URL.Path == "/track":
 			_ = r.ParseMultipartForm(10 << 20)
 			tr := apiclient.TrackDTO{
@@ -118,6 +149,22 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 			_ = json.NewEncoder(w).Encode(tr)
 
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/track/") && strings.HasSuffix(r.URL.Path, "/playback-event"):
+			var body struct {
+				ListenedAt string `json:"listened_at"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.ListenedAt != "" {
+				parsed, err := time.Parse(time.RFC3339, body.ListenedAt)
+				if err != nil {
+					t.Errorf("invalid listened_at timestamp %q: %v", body.ListenedAt, err)
+				} else {
+					now := time.Now().UTC().Add(2 * time.Second)
+					oldest := time.Now().UTC().Add(-7*24*time.Hour - 2*time.Second)
+					if parsed.Before(oldest) || parsed.After(now) {
+						t.Errorf("listened_at %s outside [now-7d, now]", parsed)
+					}
+				}
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"recorded": true})
 
 		case r.Method == http.MethodPost && r.URL.Path == "/playlist":
@@ -166,7 +213,9 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 
 		case r.Method == http.MethodGet && r.URL.Path == "/api/subscriptions/me":
 			uid := usersByTok[tok]
-			_ = json.NewEncoder(w).Encode(map[string]any{"isPremium": premiumUsers[uid]})
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"entitlements": map[string]any{"isPremium": premiumUsers[uid]},
+			})
 
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -212,7 +261,7 @@ func TestAPIDrivenDatasetGenerationReuseActionsAndSanitizedExport(t *testing.T) 
 
 	// 1. Create & generate a custom dataset through mock NestJS HTTP APIs
 	mf, err := dsMgr.CreateCustom("api-test", "E2E API test", dataset.Config{
-		Users: 4, Artists: 2, Tracks: 4, Playlists: 2, TracksPerList: 2, Favorites: 3, ListeningEvents: 4, PremiumUsers: 1, Seed: 77,
+		Users: 4, Artists: 2, Tracks: 4, Playlists: 2, TracksPerList: 2, Favorites: 3, Follows: 4, ListeningEvents: 4, PremiumUsers: 1, Seed: 77,
 	})
 	if err != nil {
 		t.Fatalf("CreateCustom: %v", err)
@@ -231,7 +280,7 @@ func TestAPIDrivenDatasetGenerationReuseActionsAndSanitizedExport(t *testing.T) 
 		t.Fatalf("expected error preventing duplicate generation of already-ready dataset")
 	}
 	reused, alreadyReady, err := dsMgr.SelectOrReuse(mf.ID)
-	if err != nil || !alreadyReady || reused.Stats.Users != 4 || reused.Stats.PremiumUsers != 1 {
+	if err != nil || !alreadyReady || reused.Stats.Users != 4 || reused.Stats.PremiumUsers != 1 || reused.Stats.Follows != 4 {
 		t.Fatalf("unexpected reused manifest: ready=%v stats=%+v err=%v", alreadyReady, reused.Stats, err)
 	}
 
@@ -348,5 +397,25 @@ func TestMissingAdminCredentialsMarksBlockedAndSessionRecovery(t *testing.T) {
 	recovered := <-recHandle.Done
 	if recovered.Status != "completed" || recovered.SuccessCount != 1 {
 		t.Fatalf("expected recovery to complete 1 operation, got status=%s success=%d", recovered.Status, recovered.SuccessCount)
+	}
+}
+
+func TestRandomTimestampLast7DaysRange(t *testing.T) {
+	rng := rand.New(rand.NewSource(42))
+	seenDays := map[string]bool{}
+	for i := 0; i < 100; i++ {
+		before := time.Now().UTC()
+		ts := randomTimestampLast7Days(rng)
+		after := time.Now().UTC()
+
+		minAllowed := before.Add(-7*24*time.Hour - time.Second)
+		maxAllowed := after.Add(time.Second)
+		if ts.Before(minAllowed) || ts.After(maxAllowed) {
+			t.Fatalf("timestamp %s out of range [%s, %s]", ts, minAllowed, maxAllowed)
+		}
+		seenDays[ts.Format("2006-01-02")] = true
+	}
+	if len(seenDays) < 4 {
+		t.Fatalf("expected timestamps distributed across multiple days in the last 7 days, got %d distinct day(s)", len(seenDays))
 	}
 }

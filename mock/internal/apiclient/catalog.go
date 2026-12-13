@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 // ArtistDTO matches GET/POST /artist responses.
@@ -50,11 +51,15 @@ type PlaylistDTO struct {
 }
 
 // CreateArtist calls POST /artist (requires Admin Bearer token).
-func (c *Client) CreateArtist(ctx context.Context, adminToken, name string) (*ArtistDTO, error) {
-	var resp ArtistDTO
-	err := c.DoJSON(ctx, http.MethodPost, "/artist", map[string]any{
+func (c *Client) CreateArtist(ctx context.Context, adminToken, name string, createdAt ...time.Time) (*ArtistDTO, error) {
+	payload := map[string]any{
 		"name": name,
-	}, &resp, RequestOptions{Token: adminToken})
+	}
+	if len(createdAt) > 0 && !createdAt[0].IsZero() {
+		payload["created_at"] = createdAt[0].UTC().Format(time.RFC3339)
+	}
+	var resp ArtistDTO
+	err := c.DoJSON(ctx, http.MethodPost, "/artist", payload, &resp, RequestOptions{Token: adminToken})
 	if err != nil {
 		return nil, err
 	}
@@ -127,8 +132,14 @@ func (c *Client) ListArtists(ctx context.Context, page, pageSize int) ([]ArtistD
 }
 
 // FollowArtist calls POST /artist/:id/follow as an authenticated user.
-func (c *Client) FollowArtist(ctx context.Context, userToken, artistID string) error {
-	return c.DoJSON(ctx, http.MethodPost, "/artist/"+url.PathEscape(artistID)+"/follow", nil, nil, RequestOptions{
+func (c *Client) FollowArtist(ctx context.Context, userToken, artistID string, createdAt ...time.Time) error {
+	var payload any
+	if len(createdAt) > 0 && !createdAt[0].IsZero() {
+		payload = map[string]any{
+			"created_at": createdAt[0].UTC().Format(time.RFC3339),
+		}
+	}
+	return c.DoJSON(ctx, http.MethodPost, "/artist/"+url.PathEscape(artistID)+"/follow", payload, nil, RequestOptions{
 		Token:      userToken,
 		Idempotent: true,
 	})
@@ -141,6 +152,7 @@ func (c *Client) CreateTrack(
 	duration, trackNumber int,
 	isPremiumOnly bool,
 	audioPath, coverPath string,
+	createdAt ...time.Time,
 ) (*TrackDTO, error) {
 	fields := map[string]string{
 		"artist_id":       artistID,
@@ -148,6 +160,9 @@ func (c *Client) CreateTrack(
 		"duration":        strconv.Itoa(duration),
 		"track_number":    strconv.Itoa(trackNumber),
 		"is_premium_only": strconv.FormatBool(isPremiumOnly),
+	}
+	if len(createdAt) > 0 && !createdAt[0].IsZero() {
+		fields["created_at"] = createdAt[0].UTC().Format(time.RFC3339)
 	}
 	var files []MultipartFile
 	if audioPath != "" {
@@ -191,23 +206,34 @@ func (c *Client) RecordPlaybackEvent(
 	playIndex int,
 	eventType string,
 	listenDuration, trackDuration int,
+	listenedAt ...time.Time,
 ) error {
-	return c.DoJSON(ctx, http.MethodPost, "/track/"+url.PathEscape(trackID)+"/playback-event", map[string]any{
+	payload := map[string]any{
 		"session_id":        sessionID,
 		"play_index":        playIndex,
 		"event_type":        eventType,
 		"listen_duration":   listenDuration,
 		"playback_position": listenDuration,
 		"track_duration":    trackDuration,
-	}, nil, RequestOptions{
+	}
+	if len(listenedAt) > 0 && !listenedAt[0].IsZero() {
+		payload["listened_at"] = listenedAt[0].UTC().Format(time.RFC3339)
+	}
+	return c.DoJSON(ctx, http.MethodPost, "/track/"+url.PathEscape(trackID)+"/playback-event", payload, nil, RequestOptions{
 		Token:      userToken,
 		Idempotent: true,
 	})
 }
 
 // AddFavorite calls POST /favorites/:trackId as an authenticated user.
-func (c *Client) AddFavorite(ctx context.Context, userToken, trackID string) error {
-	return c.DoJSON(ctx, http.MethodPost, "/favorites/"+url.PathEscape(trackID), nil, nil, RequestOptions{
+func (c *Client) AddFavorite(ctx context.Context, userToken, trackID string, createdAt ...time.Time) error {
+	var payload any
+	if len(createdAt) > 0 && !createdAt[0].IsZero() {
+		payload = map[string]any{
+			"created_at": createdAt[0].UTC().Format(time.RFC3339),
+		}
+	}
+	return c.DoJSON(ctx, http.MethodPost, "/favorites/"+url.PathEscape(trackID), payload, nil, RequestOptions{
 		Token:      userToken,
 		Idempotent: true,
 	})
@@ -224,12 +250,16 @@ func (c *Client) GetFavorites(ctx context.Context, userToken string) ([]TrackDTO
 }
 
 // CreatePlaylist calls POST /playlist as an authenticated user.
-func (c *Client) CreatePlaylist(ctx context.Context, userToken, name string, isPublic bool) (*PlaylistDTO, error) {
-	var resp PlaylistDTO
-	err := c.DoJSON(ctx, http.MethodPost, "/playlist", map[string]any{
+func (c *Client) CreatePlaylist(ctx context.Context, userToken, name string, isPublic bool, createdAt ...time.Time) (*PlaylistDTO, error) {
+	payload := map[string]any{
 		"name":      name,
 		"is_public": isPublic,
-	}, &resp, RequestOptions{Token: userToken})
+	}
+	if len(createdAt) > 0 && !createdAt[0].IsZero() {
+		payload["created_at"] = createdAt[0].UTC().Format(time.RFC3339)
+	}
+	var resp PlaylistDTO
+	err := c.DoJSON(ctx, http.MethodPost, "/playlist", payload, &resp, RequestOptions{Token: userToken})
 	if err != nil {
 		return nil, err
 	}
@@ -237,10 +267,14 @@ func (c *Client) CreatePlaylist(ctx context.Context, userToken, name string, isP
 }
 
 // AddTrackToPlaylist calls POST /playlist/:id/tracks as the playlist owner.
-func (c *Client) AddTrackToPlaylist(ctx context.Context, ownerToken, playlistID, trackID string) error {
-	return c.DoJSON(ctx, http.MethodPost, "/playlist/"+url.PathEscape(playlistID)+"/tracks", map[string]any{
+func (c *Client) AddTrackToPlaylist(ctx context.Context, ownerToken, playlistID, trackID string, addedAt ...time.Time) error {
+	payload := map[string]any{
 		"track_id": trackID,
-	}, nil, RequestOptions{
+	}
+	if len(addedAt) > 0 && !addedAt[0].IsZero() {
+		payload["added_at"] = addedAt[0].UTC().Format(time.RFC3339)
+	}
+	return c.DoJSON(ctx, http.MethodPost, "/playlist/"+url.PathEscape(playlistID)+"/tracks", payload, nil, RequestOptions{
 		Token:      ownerToken,
 		Idempotent: true,
 	})
@@ -267,4 +301,36 @@ func (c *Client) ListPlaylists(ctx context.Context, token string) ([]PlaylistDTO
 		Idempotent: true,
 	})
 	return resp, err
+}
+
+// DeleteAdminPlaylist calls DELETE /admin/playlists/:id as an authenticated admin.
+func (c *Client) DeleteAdminPlaylist(ctx context.Context, adminToken, playlistID string) error {
+	return c.DoJSON(ctx, http.MethodDelete, "/admin/playlists/"+url.PathEscape(playlistID), nil, nil, RequestOptions{
+		Token:      adminToken,
+		Idempotent: true,
+	})
+}
+
+// DeleteAdminTrack calls DELETE /admin/tracks/:id as an authenticated admin.
+func (c *Client) DeleteAdminTrack(ctx context.Context, adminToken, trackID string) error {
+	return c.DoJSON(ctx, http.MethodDelete, "/admin/tracks/"+url.PathEscape(trackID), nil, nil, RequestOptions{
+		Token:      adminToken,
+		Idempotent: true,
+	})
+}
+
+// DeleteAdminArtist calls DELETE /admin/artists/:id as an authenticated admin.
+func (c *Client) DeleteAdminArtist(ctx context.Context, adminToken, artistID string) error {
+	return c.DoJSON(ctx, http.MethodDelete, "/admin/artists/"+url.PathEscape(artistID), nil, nil, RequestOptions{
+		Token:      adminToken,
+		Idempotent: true,
+	})
+}
+
+// DeleteAdminUser calls DELETE /admin/users/:id as an authenticated admin.
+func (c *Client) DeleteAdminUser(ctx context.Context, adminToken, userID string) error {
+	return c.DoJSON(ctx, http.MethodDelete, "/admin/users/"+url.PathEscape(userID), nil, nil, RequestOptions{
+		Token:      adminToken,
+		Idempotent: true,
+	})
 }

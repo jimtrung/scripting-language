@@ -245,7 +245,8 @@ export class ArtistController {
   async createArtist(body, req) {
     const actor = await requireRole(req, ['admin']);
     const name = (body && body.name) || 'Artist';
-    return this.artistService.createArtist(name, actor.userId);
+    const createdAt = body?.created_at || body?.createdAt || null;
+    return this.artistService.createArtist(name, actor.userId, createdAt);
   }
 
   @Get()
@@ -276,11 +277,12 @@ export class ArtistController {
   }
 
   @Post(':id/follow')
-  @Bind(Param('id'), Req())
+  @Bind(Param('id'), Body(), Req())
   @HttpCode(HttpStatus.CREATED)
-  async follow(id, req) {
+  async follow(id, body, req) {
     const { userId } = requireAuth(req);
-    return this.artistService.follow(userId, id);
+    const createdAt = body?.created_at || body?.createdAt || null;
+    return this.artistService.follow(userId, id, createdAt);
   }
 
   @Delete(':id/follow')

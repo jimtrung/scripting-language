@@ -114,7 +114,8 @@ export function computeDelta(current, previous) {
       trend: cur > 0 ? 'up' : 'flat',
     };
   }
-  const pct = Number((((cur - prev) / prev) * 100).toFixed(1));
+  const rawPct = ((cur - prev) / prev) * 100;
+  const pct = Number(Math.min(999, Math.max(-100, rawPct)).toFixed(1));
   return {
     value: cur,
     previous: prev,
@@ -232,33 +233,33 @@ export class AdminAnalyticsService {
         ).catch(() => ({ rows: [{ backups_storage_bytes: 0 }] })),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
+             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
            FROM users`,
-          [win.start, win.end],
+          [win.start, win.end, win.prevStart, win.prevEnd],
         ),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
+             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
            FROM tracks
            WHERE COALESCE(status, 'published') != 'removed'`,
-          [win.start, win.end],
+          [win.start, win.end, win.prevStart, win.prevEnd],
         ),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
+             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
            FROM artists`,
-          [win.start, win.end],
+          [win.start, win.end, win.prevStart, win.prevEnd],
         ),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
+             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
            FROM playlists
            WHERE COALESCE(status, 'active') != 'removed'`,
-          [win.start, win.end],
+          [win.start, win.end, win.prevStart, win.prevEnd],
         ),
         query(
           `SELECT
@@ -284,31 +285,31 @@ export class AdminAnalyticsService {
         range: win,
         kpis: {
           total_users: {
-            ...computeCumulativeDelta(
-              periodUsersRes.rows[0]?.total_at_end ?? t.total_users,
+            ...computeDelta(
               periodUsersRes.rows[0]?.cur,
+              periodUsersRes.rows[0]?.prev,
             ),
             total: Number(t.total_users || 0),
           },
           active_users: computeDelta(l.active_users_cur, l.active_users_prev),
           total_tracks: {
-            ...computeCumulativeDelta(
-              periodTracksRes.rows[0]?.total_at_end ?? t.total_tracks,
+            ...computeDelta(
               periodTracksRes.rows[0]?.cur,
+              periodTracksRes.rows[0]?.prev,
             ),
             total: Number(t.total_tracks || 0),
           },
           total_artists: {
-            ...computeCumulativeDelta(
-              periodArtistsRes.rows[0]?.total_at_end ?? t.total_artists,
+            ...computeDelta(
               periodArtistsRes.rows[0]?.cur,
+              periodArtistsRes.rows[0]?.prev,
             ),
             total: Number(t.total_artists || 0),
           },
           total_playlists: {
-            ...computeCumulativeDelta(
-              periodPlaylistsRes.rows[0]?.total_at_end ?? t.total_playlists,
+            ...computeDelta(
               periodPlaylistsRes.rows[0]?.cur,
+              periodPlaylistsRes.rows[0]?.prev,
             ),
             total: Number(t.total_playlists || 0),
           },

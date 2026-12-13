@@ -6,6 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { query, withTransaction, isUuid } from '../database/pool';
+import { parseOptionalTimestamp } from '../database/timestamp';
 import { getPaymentProvider } from './payment-provider';
 import { logSecurityEvent } from '../security/security-logger';
 import { sendEmail } from '../auth/mailer';
@@ -352,7 +353,7 @@ export class PaymentService {
   /**
    * Admin-only secure manual bank transfer reconciliation.
    */
-  async reconcileBankTransfer(paymentId, adminActor, { providerTransId = null, note = '' } = {}) {
+  async reconcileBankTransfer(paymentId, adminActor, { providerTransId = null, note = '', paidAt = null } = {}) {
     if (!isUuid(paymentId)) {
       throw new NotFoundException('Payment not found');
     }
@@ -383,6 +384,7 @@ export class PaymentService {
       rawPayload: { reconciledBy: adminActor.userId, note },
       transactionType: 'reconciliation',
       createdBy: adminActor.userId,
+      paidAt,
     });
 
     logSecurityEvent('admin_payment_reconciled', {
@@ -505,6 +507,7 @@ export class PaymentService {
     rawPayload,
     transactionType = 'callback',
     createdBy = null,
+    paidAt = null,
   }) {
     const result = await withTransaction(async (client) => {
       // 1. Replay protection via payment_webhook_events
@@ -557,22 +560,25 @@ export class PaymentService {
         return { duplicate: true, status: 'already_succeeded', payment };
       }
 
+      const resolvedPaidAt = parseOptionalTimestamp(paidAt);
+
       const updatedPayRes = await client.query(
         `UPDATE payments
          SET status = $2,
              provider_trans_id = COALESCE($3, provider_trans_id),
              failure_reason = $4,
-             paid_at = CASE WHEN $2 = 'Succeeded' THEN now() ELSE paid_at END,
+             paid_at = CASE WHEN $2 = 'Succeeded' THEN COALESCE($5::timestamptz, now()) ELSE paid_at END,
+             created_at = CASE WHEN $2 = 'Succeeded' AND $5::timestamptz IS NOT NULL THEN LEAST(created_at, $5::timestamptz) ELSE created_at END,
              updated_at = now()
          WHERE id = $1
          RETURNING *`,
-        [payment.id, status, providerTransId || null, failureReason],
+        [payment.id, status, providerTransId || null, failureReason, resolvedPaidAt],
       );
       const updatedPayment = updatedPayRes.rows[0];
 
       await client.query(
-        `INSERT INTO payment_transactions (payment_id, transaction_type, provider, provider_trans_id, amount, currency, status, raw_payload, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO payment_transactions (payment_id, transaction_type, provider, provider_trans_id, amount, currency, status, raw_payload, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()))`,
         [
           payment.id,
           transactionType,
@@ -583,12 +589,13 @@ export class PaymentService {
           status,
           JSON.stringify(rawPayload || {}),
           createdBy,
+          resolvedPaidAt,
         ],
       );
 
       let activatedSubscription = null;
       if (status === 'Succeeded' && payment.subscription_id) {
-        activatedSubscription = await this._activateSubscription(client, updatedPayment);
+        activatedSubscription = await this._activateSubscription(client, updatedPayment, resolvedPaidAt);
       } else if (status !== 'Succeeded' && payment.subscription_id) {
         await client.query(
           `UPDATE user_subscriptions
@@ -616,7 +623,7 @@ export class PaymentService {
     return result;
   }
 
-  async _activateSubscription(client, payment) {
+  async _activateSubscription(client, payment, activatedAt = null) {
     // Expire any previous Active subscription for this user to uphold one-active invariant
     await client.query(
       `UPDATE user_subscriptions
@@ -632,7 +639,7 @@ export class PaymentService {
     const sub = subRes.rows[0];
     if (!sub) return null;
 
-    const now = new Date();
+    const now = activatedAt instanceof Date ? activatedAt : new Date();
     const baseStart =
       sub.status === 'Active' && sub.end_date && new Date(sub.end_date) > now
         ? new Date(sub.end_date)
@@ -649,6 +656,7 @@ export class PaymentService {
            start_date = COALESCE(start_date, $5),
            end_date = $6,
            next_billing_date = $6,
+           created_at = CASE WHEN $7::timestamptz IS NOT NULL THEN LEAST(created_at, $7::timestamptz) ELSE created_at END,
            cancelled_at = NULL,
            updated_at = now()
        WHERE id = $1
@@ -660,18 +668,20 @@ export class PaymentService {
         payment.amount,
         now,
         endDate,
+        activatedAt,
       ],
     );
 
     await client.query(
-      `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata)
-       VALUES ($1, $2, $3, 'activated', $4, 'Active', $5)`,
+      `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata, created_at)
+       VALUES ($1, $2, $3, 'activated', $4, 'Active', $5, COALESCE($6::timestamptz, now()))`,
       [
         payment.subscription_id,
         payment.user_id,
         payment.plan_id,
         sub.status,
         JSON.stringify({ paymentId: payment.id, endDate }),
+        activatedAt,
       ],
     );
 

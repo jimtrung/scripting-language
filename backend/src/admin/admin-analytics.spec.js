@@ -147,6 +147,14 @@ describe('Admin Music Analytics & Content Management', () => {
         change_percent: 100,
         trend: 'up',
       });
+      // Extreme low-baseline spike (1 before + 223 added = 224) is capped at 999% instead of 22300%
+      expect(computeCumulativeDelta(224, 223)).toEqual({
+        total: 224,
+        value: 223,
+        previous: 1,
+        change_percent: 999,
+        trend: 'up',
+      });
     });
   });
 

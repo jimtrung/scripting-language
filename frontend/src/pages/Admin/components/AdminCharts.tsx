@@ -154,7 +154,12 @@ export const KpiCard = ({
         <span>{sub || t('admin.charts.selectedPeriod')}</span>
         {changePercent !== undefined && (
           <span className={deltaClass}>
-            {arrow} {changePercent > 0 ? `+${changePercent}%` : `${changePercent}%`}
+            {arrow}{' '}
+            {changePercent >= 999
+              ? '>+999%'
+              : changePercent > 0
+                ? `+${changePercent}%`
+                : `${changePercent}%`}
           </span>
         )}
       </div>

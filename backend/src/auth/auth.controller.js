@@ -132,7 +132,8 @@ export class AuthController {
       body?.captchaToken || body?.captcha_token,
       { remoteIp: getClientIp(req), expectedAction: 'signup' },
     );
-    const result = await this.authService.signup(username, email, password);
+    const createdAt = body?.created_at || body?.createdAt || null;
+    const result = await this.authService.signup(username, email, password, createdAt);
     if (result.access_token || result.refresh_token) {
       setAuthCookies(res, result.access_token, result.refresh_token);
     }

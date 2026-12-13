@@ -20,7 +20,7 @@ func (m Model) updateOpsMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.cursor--
 		}
 	case "down", "j":
-		if m.cursor < 2 {
+		if m.cursor < 3 {
 			m.cursor++
 		}
 	case "enter":
@@ -34,6 +34,17 @@ func (m Model) updateOpsMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case 2:
 			m.cursor = 0
 			m.screen = ScreenOpActionsMenu
+		case 3:
+			active := m.eng.Datasets.GetActive()
+			if active == nil {
+				m.errMsg = "No active dataset selected."
+				return m, nil
+			}
+			m.deleteTargetID = active.ID
+			m.deleteReturnScreen = ScreenOpsMenu
+			m.errMsg = ""
+			m.notice = ""
+			m.screen = ScreenDatasetDeleteConfirm
 		}
 	}
 	return m, nil
@@ -48,7 +59,8 @@ func (m Model) viewOpsMenu(w int) string {
 	opts := []struct{ title, desc string }{
 		{"1. Generate New Data", "Create additional users, artists, tracks, and playlists through backend APIs"},
 		{"2. Add Data to Existing Entities", "Select an existing user, artist, track, or playlist and extend it via APIs"},
-		{"3. Simulate Application Actions", "Simulate Favorite Tracks, Public/Private Playlists, and Premium Upgrades"},
+		{"3. Simulate Application Actions", "Simulate Favorite Tracks, Playlists, Premium Upgrades, and Artist Follows"},
+		{"4. Delete Old Dataset Data", "Delete this dataset's mock playlists, tracks, artists, and users via backend APIs & reset manifest"},
 	}
 	lines := []string{
 		styleTitle.Render("Option 2 — Mock Operations"),
@@ -125,7 +137,7 @@ func (m Model) viewOpGenerateNew(w int) string {
 // --- Operation 2: Add Data to Existing Entities ---
 
 var entityTypeChoices = []struct{ id, title, desc string }{
-	{"user", "User", "Add favorites, listening history, playlists, or upgrade to Premium"},
+	{"user", "User", "Add favorites, listening history, playlists, follow artists, or upgrade to Premium"},
 	{"artist", "Artist", "Upload tracks, add followers, or update artist profile"},
 	{"track", "Track", "Update track metadata or reassign artist"},
 	{"playlist", "Playlist", "Add tracks, toggle public/private visibility, or rename"},
@@ -279,7 +291,7 @@ func (m Model) viewOpAddDataPicker(w int) string {
 func subOpsFor(et string) []string {
 	switch et {
 	case "user":
-		return []string{"add_favorites", "add_listening_history", "add_playlists", "upgrade_premium"}
+		return []string{"add_favorites", "add_listening_history", "add_playlists", "follow_artists", "upgrade_premium"}
 	case "artist":
 		return []string{"add_tracks", "follow_artist", "update_profile"}
 	case "track":
@@ -296,9 +308,21 @@ func (m Model) updateOpAddDataConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.screen = ScreenOpAddDataPicker
 		return m, nil
-	case "space":
-		m.addSubIdx = (m.addSubIdx + 1) % len(subs)
-		return m, nil
+	case " ", "space":
+		if m.addFocus == 0 || m.addMetaInput.Value() == "" {
+			m.addSubIdx = (m.addSubIdx + 1) % len(subs)
+			return m, nil
+		}
+	case "left":
+		if m.addFocus == 0 {
+			m.addSubIdx = (m.addSubIdx - 1 + len(subs)) % len(subs)
+			return m, nil
+		}
+	case "right":
+		if m.addFocus == 0 {
+			m.addSubIdx = (m.addSubIdx + 1) % len(subs)
+			return m, nil
+		}
 	case "tab", "down", "up":
 		if m.addFocus == 0 {
 			m.addFocus = 1
@@ -366,6 +390,7 @@ var actMenu = []struct {
 	{engine.ActionFavoriteTracks, "A. Favorite Tracks", "Authenticate mock users and call POST /favorites/:trackId"},
 	{engine.ActionCreatePlaylists, "B. Create Playlists", "Create public/private playlists via POST /playlist & POST /playlist/:id/tracks"},
 	{engine.ActionUpgradePremium, "C. Upgrade Account to Premium", "POST /api/subscriptions/checkout + POST /api/admin/payments/:id/reconcile + verify"},
+	{engine.ActionFollowArtists, "D. Follow Artists (Followers & Following)", "Authenticate mock users and call POST /artist/:id/follow"},
 }
 
 func (m Model) updateOpActionsMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -411,8 +436,11 @@ func (m Model) updateOpActionConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.screen = ScreenOpActionsMenu
 		return m, nil
-	case "space":
+	case " ", "space", "right":
 		m.actionOpt = (m.actionOpt + 1) % 3
+		return m, nil
+	case "left":
+		m.actionOpt = (m.actionOpt + 2) % 3
 		return m, nil
 	case "tab", "down":
 		if len(m.actionInputs) > 0 {
@@ -439,6 +467,8 @@ func (m Model) updateOpActionConfig(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				Count:           parseIntDef(m.actionInputs[0].Value(), 2),
 				BillingInterval: interval,
 			}
+		case engine.ActionFollowArtists:
+			payload = engine.FollowPayload{Count: parseIntDef(m.actionInputs[0].Value(), 10)}
 		}
 		handle, err := m.eng.StartAction(m.selectedAction, payload)
 		if err != nil {
@@ -481,6 +511,13 @@ func (m Model) viewOpActionConfig(w int) string {
 			"",
 			fmt.Sprintf("  Users to Upgrade       : %s", m.actionInputs[0].View()),
 			fmt.Sprintf("  Billing Interval (Space): %s", badgeYellow.Render(interval)),
+		)
+	case engine.ActionFollowArtists:
+		lines = append(lines,
+			styleTitle.Render("Action D — Follow Artists (Followers & Following)"),
+			styleSub.Render("Randomly pairs mock users with artists via POST /artist/:id/follow (skips self-follow & duplicates)."),
+			"",
+			fmt.Sprintf("  Total Follows to Add   : %s", m.actionInputs[0].View()),
 		)
 	}
 	lines = append(lines, "", logSuccess.Render("Press Enter to execute action through backend API."))

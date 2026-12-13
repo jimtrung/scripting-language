@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { query, isUuid } from '../database/pool';
+import { parseOptionalTimestamp } from '../database/timestamp';
 
 const PLAYLIST_FIELDS = `
   p.id, p.owner_id, u.username AS owner_name, p.name, p.is_public,
@@ -78,12 +79,13 @@ export class PlaylistService {
 
     const name = data.name || 'New Playlist';
     const isPublic = data.is_public ?? data.isPublic ?? true;
+    const createdAt = parseOptionalTimestamp(data.created_at || data.createdAt);
 
     const result = await query(
-      `INSERT INTO playlists (owner_id, name, is_public)
-       VALUES ($1, $2, $3)
+      `INSERT INTO playlists (owner_id, name, is_public, created_at, updated_at)
+       VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()), COALESCE($4::timestamptz, now()))
        RETURNING id`,
-      [ownerId, name, Boolean(isPublic)],
+      [ownerId, name, Boolean(isPublic), createdAt],
     );
 
     return this.findById(result.rows[0].id, ownerId);
@@ -127,7 +129,7 @@ export class PlaylistService {
     return { success: true, message: 'Playlist deleted' };
   }
 
-  async addTrack(playlistId, trackId, position) {
+  async addTrack(playlistId, trackId, position, addedAt = null) {
     if (!isUuid(playlistId)) {
       throw new NotFoundException(`Playlist with id "${playlistId}" not found`);
     }
@@ -158,12 +160,14 @@ export class PlaylistService {
       resolvedPosition = next.rows[0].position;
     }
 
+    const resolvedAddedAt = parseOptionalTimestamp(addedAt);
+
     await query(
-      `INSERT INTO playlist_tracks (playlist_id, track_id, position)
-       VALUES ($1, $2, $3)
+      `INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at)
+       VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))
        ON CONFLICT (playlist_id, track_id)
        DO UPDATE SET position = EXCLUDED.position`,
-      [playlistId, trackId, resolvedPosition],
+      [playlistId, trackId, resolvedPosition, resolvedAddedAt],
     );
 
     return this.findById(playlistId, null, { skipPrivacyCheck: true });

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import crypto from 'crypto';
 import { query, isUuid } from '../database/pool';
+import { parseOptionalTimestamp } from '../database/timestamp';
 import {
   resolveArtistAvatar,
   resolveStoredAvatar,
@@ -720,10 +721,11 @@ export class ArtistService {
   // ----------------------------------------------------
   // Artist Directory & Follow
   // ----------------------------------------------------
-  async createArtist(name, userId) {
+  async createArtist(name, userId, createdAt = null) {
     const artistId = crypto.randomUUID();
     const artistName = name || 'Artist';
     const ownerId = isUuid(userId) ? userId : null;
+    const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
     const sourceAvatar = await resolveArtistAvatar(artistName);
 
     let avatarUrl = sourceAvatar;
@@ -734,10 +736,10 @@ export class ArtistService {
     }
 
     const result = await query(
-      `INSERT INTO artists (id, name, avatar_url, is_verified, user_id)
-       VALUES ($1, $2, $3, FALSE, $4)
+      `INSERT INTO artists (id, name, avatar_url, is_verified, user_id, created_at, updated_at)
+       VALUES ($1, $2, $3, FALSE, $4, COALESCE($5::timestamptz, now()), COALESCE($5::timestamptz, now()))
        RETURNING ${ARTIST_FIELDS}`,
-      [artistId, artistName, avatarUrl, ownerId],
+      [artistId, artistName, avatarUrl, ownerId, resolvedCreatedAt],
     );
 
     return toArtistDTO(result.rows[0]);
@@ -893,7 +895,7 @@ export class ArtistService {
     }));
   }
 
-  async follow(userId, artistId) {
+  async follow(userId, artistId, createdAt = null) {
     if (!isUuid(userId)) {
       throw new UnauthorizedException('Authentication is required');
     }
@@ -915,11 +917,13 @@ export class ArtistService {
       throw new BadRequestException('You cannot follow your own artist profile');
     }
 
+    const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
+
     try {
       await query(
-        `INSERT INTO user_follow_artists (user_id, artist_id)
-         VALUES ($1, $2)`,
-        [userId, resolvedArtistId],
+        `INSERT INTO user_follow_artists (user_id, artist_id, created_at)
+         VALUES ($1, $2, COALESCE($3::timestamptz, now()))`,
+        [userId, resolvedArtistId, resolvedCreatedAt],
       );
     } catch (err) {
       if (err && err.code === '23505') {
