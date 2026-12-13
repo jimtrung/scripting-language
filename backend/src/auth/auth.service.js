@@ -818,6 +818,7 @@ export class AuthService {
               p.created_at AS profile_created_at,
               p.updated_at AS profile_updated_at,
               a.id AS artist_id,
+              a.avatar_url AS artist_avatar_url,
               a.bio AS artist_bio,
               a.genre AS artist_genre,
               (SELECT count(*)::int FROM user_follow_artists f WHERE f.artist_id = a.id) AS followers,
@@ -842,7 +843,7 @@ export class AuthService {
       username: user.username,
       name: user.name || user.username,
       email: user.email,
-      avatar_url: user.avatar_url,
+      avatar_url: user.avatar_url || user.artist_avatar_url || null,
       bio: user.profile_bio ?? user.artist_bio ?? undefined,
       genre: user.artist_genre || undefined,
       is_verified: user.is_verified,
@@ -876,7 +877,9 @@ export class AuthService {
       .replace(/[^a-z0-9]/g, '');
 
     const artistRes = await query(
-      `SELECT a.id, a.name, a.avatar_url, a.bio, a.genre, a.is_verified, a.user_id,
+      `SELECT a.id, a.name,
+              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
+              a.bio, a.genre, a.is_verified, a.user_id,
               a.created_at, a.updated_at,
               COUNT(f.user_id)::int AS followers,
               CASE WHEN a.user_id IS NOT NULL
@@ -888,10 +891,11 @@ export class AuthService {
                 ELSE 0
               END AS playlists
        FROM artists a
+       LEFT JOIN profiles p ON p.user_id = a.user_id
        LEFT JOIN user_follow_artists f ON f.artist_id = a.id
        WHERE LOWER(REGEXP_REPLACE(a.name, '[^a-zA-Z0-9]', '', 'g')) = $1
           OR a.id::text = $2
-       GROUP BY a.id
+       GROUP BY a.id, p.avatar_url
        LIMIT 1`,
       [normalizedSlug, String(username || '')],
     );
@@ -961,6 +965,13 @@ export class AuthService {
         avatarProvided,
       ],
     );
+
+    if (avatarProvided) {
+      await query(
+        'UPDATE artists SET avatar_url = $2, updated_at = now() WHERE user_id = $1',
+        [userId, avatar],
+      );
+    }
 
     return this.getProfile(userId);
   }

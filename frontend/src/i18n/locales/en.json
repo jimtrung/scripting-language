@@ -18,6 +18,8 @@
     "profiles": "Profiles",
     "topResult": "Top Result",
     "likedSongs": "Liked Songs",
+    "artistStudio": "Artist Studio",
+    "becomeArtist": "Become an Artist",
     "adminPanel": "Admin Panel",
     "dashboard": "Dashboard",
     "manageUsers": "Users",
@@ -859,5 +861,109 @@
     "perk3Desc": "Listeners can follow your verified artist profile and keep up with your music.",
     "perk4Title": "Real-Time Artist Stats",
     "perk4Desc": "Monitor total plays, track likes, top songs, and recent followers in Artist Studio."
+  },
+  "artistStudio": {
+    "title": "Artist Studio",
+    "verifiedArtist": "Verified Artist",
+    "followersCount": "{{count}} Followers",
+    "publicProfile": "Public Profile",
+    "refresh": "Refresh",
+    "sectionsAria": "Artist Studio sections",
+    "kpiAria": "Artist key statistics",
+    "loading": "Loading Artist Studio...",
+    "loadError": "Failed to load Artist Studio data.",
+    "tabs": {
+      "stats": "Stats & Overview",
+      "tracks": "Tracks ({{count}})",
+      "playlists": "Playlists ({{count}})",
+      "profile": "Artist Profile"
+    },
+    "kpi": {
+      "followers": "Followers",
+      "totalPlays": "Total Plays",
+      "trackLikes": "Track Likes",
+      "publishedTracks": "Published Tracks",
+      "playlists": "Playlists"
+    },
+    "topTracks": {
+      "title": "Top Performing Tracks",
+      "subtitle": "Ranked by total streams and listener likes.",
+      "empty": "No tracks uploaded yet. Head to the Tracks tab to publish your first release.",
+      "meta": "{{plays}} plays · {{likes}} likes · {{duration}}"
+    },
+    "recentFollowers": {
+      "title": "Recent Followers",
+      "subtitle": "Listeners who recently followed your artist page.",
+      "empty": "No followers yet. Share your public artist profile to grow your audience!"
+    },
+    "upload": {
+      "title": "Upload New Track",
+      "subtitle": "Upload an audio file (MP3, WAV, FLAC, OGG) or link a hosted audio URL.",
+      "trackTitleLabel": "Track Title *",
+      "trackTitlePlaceholder": "e.g. Midnight Echoes",
+      "audioFileLabel": "Audio File",
+      "audioUrlLabel": "Or Audio URL",
+      "coverFileLabel": "Cover Artwork File",
+      "coverUrlLabel": "Or Cover Image URL",
+      "durationLabel": "Duration (Auto-detected)",
+      "durationDetecting": "Detecting duration...",
+      "durationDetected": "{{formatted}} ({{seconds}}s)",
+      "durationPlaceholder": "Detected automatically from audio",
+      "durationUnavailable": "Will be detected on playback",
+      "trackNumberLabel": "Track Number",
+      "premiumOnlyLabel": "Premium-only exclusive track",
+      "uploading": "Uploading...",
+      "publishButton": "Publish Track",
+      "titleRequired": "Please enter a track title.",
+      "audioRequired": "Please upload an audio file or provide an audio URL.",
+      "success": "Track uploaded successfully!",
+      "error": "Failed to upload track."
+    },
+    "tracks": {
+      "title": "Your Tracks",
+      "subtitle": "{{count}} published track(s) in your catalog.",
+      "empty": "You haven't uploaded any tracks yet.",
+      "playAria": "Play {{title}}",
+      "deleteButton": "Delete",
+      "deleteConfirm": "Delete track \"{{title}}\"? This action cannot be undone.",
+      "deleteSuccess": "Deleted track \"{{title}}\".",
+      "deleteError": "Failed to delete track."
+    },
+    "playlists": {
+      "createTitle": "Create Artist Playlist",
+      "createSubtitle": "Bundle your tracks into curated playlists for your listeners.",
+      "nameLabel": "Playlist Name *",
+      "namePlaceholder": "e.g. Late Night Sessions",
+      "publicLabel": "Public playlist (visible to all listeners)",
+      "addTracksLabel": "Add Your Tracks ({{count}} selected)",
+      "creating": "Creating...",
+      "createButton": "Create Playlist",
+      "nameRequired": "Please enter a playlist name.",
+      "createSuccess": "Playlist created successfully!",
+      "createError": "Failed to create playlist.",
+      "yourTitle": "Your Playlists",
+      "yourSubtitle": "{{count}} playlist(s) created.",
+      "empty": "No playlists created yet. Create one to showcase your releases.",
+      "publicBadge": "Public",
+      "privateBadge": "Private",
+      "trackCount_one": "{{count}} track",
+      "trackCount_other": "{{count}} tracks",
+      "openButton": "Open",
+      "deleteButton": "Delete",
+      "deleteConfirm": "Delete playlist \"{{name}}\"?",
+      "deleteSuccess": "Deleted playlist \"{{name}}\".",
+      "deleteError": "Failed to delete playlist."
+    },
+    "profile": {
+      "title": "Edit Artist Identity",
+      "subtitle": "Keep your public artist stage name, genre, and bio up to date.",
+      "stageNameLabel": "Stage Name",
+      "genreLabel": "Primary Genre",
+      "bioLabel": "Bio",
+      "saving": "Saving...",
+      "saveButton": "Save Changes",
+      "saveSuccess": "Artist profile updated!",
+      "saveError": "Failed to update artist profile."
+    }
   }
 }

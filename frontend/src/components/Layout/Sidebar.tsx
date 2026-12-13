@@ -93,7 +93,7 @@ const Sidebar = () => {
             <li>
               <NavLink to="/artist/studio" className={navItemClass}>
                 <Icon name="Mic" size={20} />
-                <span>Artist Studio</span>
+                <span>{t('common.artistStudio')}</span>
               </NavLink>
             </li>
           )}
@@ -101,7 +101,7 @@ const Sidebar = () => {
             <li>
               <NavLink to="/become-artist" className={navItemClass}>
                 <Icon name="Mic" size={20} />
-                <span>Become an Artist</span>
+                <span>{t('common.becomeArtist')}</span>
               </NavLink>
             </li>
           )}

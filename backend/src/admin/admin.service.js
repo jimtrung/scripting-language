@@ -407,6 +407,17 @@ export class AdminService {
           );
           artistRecord = insertedArtist.rows[0];
         }
+
+        if (artistRecord?.avatar_url) {
+          await client.query(
+            `INSERT INTO profiles (user_id, name, avatar_url)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (user_id) DO UPDATE
+             SET avatar_url = EXCLUDED.avatar_url,
+                 updated_at = now()`,
+            [application.user_id, application.stage_name, artistRecord.avatar_url],
+          );
+        }
       }
 
       return {

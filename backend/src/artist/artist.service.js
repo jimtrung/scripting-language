@@ -188,9 +188,12 @@ export class ArtistService {
       ),
       query('SELECT id, username, role FROM users WHERE id = $1', [userId]),
       query(
-        `SELECT ${ARTIST_FIELDS}
-         FROM artists
-         WHERE user_id = $1
+        `SELECT a.id, a.name,
+                COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
+                a.bio, a.genre, a.is_verified, a.user_id, a.created_at, a.updated_at
+         FROM artists a
+         LEFT JOIN profiles p ON p.user_id = a.user_id
+         WHERE a.user_id = $1
          LIMIT 1`,
         [userId],
       ),
@@ -219,7 +222,13 @@ export class ArtistService {
     }
 
     const existing = await query(
-      `SELECT ${ARTIST_FIELDS} FROM artists WHERE user_id = $1 LIMIT 1`,
+      `SELECT a.id, a.name,
+              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
+              a.bio, a.genre, a.is_verified, a.user_id, a.created_at, a.updated_at
+       FROM artists a
+       LEFT JOIN profiles p ON p.user_id = a.user_id
+       WHERE a.user_id = $1
+       LIMIT 1`,
       [userId],
     );
     if (existing.rows[0]) {
@@ -317,6 +326,17 @@ export class ArtistService {
         avatarUrl ?? null,
       ],
     );
+
+    if (avatarUrl !== undefined) {
+      await query(
+        `INSERT INTO profiles (user_id, name, avatar_url)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE
+         SET avatar_url = EXCLUDED.avatar_url,
+             updated_at = now()`,
+        [userId, name ?? artist.name, avatarUrl],
+      );
+    }
 
     return toArtistDTO(updated.rows[0]);
   }
@@ -770,12 +790,15 @@ export class ArtistService {
     const ps = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), 100);
 
     const result = await query(
-      `SELECT a.id, a.name, a.avatar_url, a.bio, a.genre, a.is_verified,
+      `SELECT a.id, a.name,
+              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
+              a.bio, a.genre, a.is_verified,
               a.user_id, a.created_at, a.updated_at,
               COUNT(f.user_id)::int AS followers_count
        FROM artists a
+       LEFT JOIN profiles p ON p.user_id = a.user_id
        LEFT JOIN user_follow_artists f ON f.artist_id = a.id
-       GROUP BY a.id
+       GROUP BY a.id, p.avatar_url
        ORDER BY a.created_at ASC, a.id ASC
        LIMIT $1 OFFSET $2`,
       [ps, (p - 1) * ps],
@@ -790,13 +813,16 @@ export class ArtistService {
     }
 
     const result = await query(
-      `SELECT a.id, a.name, a.avatar_url, a.bio, a.genre, a.is_verified,
+      `SELECT a.id, a.name,
+              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
+              a.bio, a.genre, a.is_verified,
               a.user_id, a.created_at, a.updated_at,
               COUNT(f.user_id)::int AS followers_count
        FROM artists a
+       LEFT JOIN profiles p ON p.user_id = a.user_id
        LEFT JOIN user_follow_artists f ON f.artist_id = a.id
        WHERE a.id = $1
-       GROUP BY a.id`,
+       GROUP BY a.id, p.avatar_url`,
       [id],
     );
 
