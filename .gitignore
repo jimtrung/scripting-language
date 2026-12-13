@@ -62,6 +62,10 @@ pids/
 # Go binaries & mock runtime artifacts
 mock/bin/
 mock/data/
+mock/datasets/
+mock/exports/
+mock/sessions/
+mock/logs/
 mock/output/
 mock/mock_logs/
 *.exe
