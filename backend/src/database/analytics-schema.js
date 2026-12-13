@@ -9,7 +9,6 @@ export async function ensureAnalyticsSchema() {
     `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bio TEXT`,
     `ALTER TABLE artists ADD COLUMN IF NOT EXISTS bio TEXT`,
     `ALTER TABLE artists ADD COLUMN IF NOT EXISTS genre TEXT`,
-    `ALTER TABLE albums ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'published'`,
     `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS genre TEXT`,
     `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS file_size_bytes BIGINT NOT NULL DEFAULT 0`,
     `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'published'`,

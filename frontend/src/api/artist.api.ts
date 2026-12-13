@@ -41,7 +41,6 @@ export interface ArtistStudioProfile {
 
 export interface ArtistStudioTrack {
   id: string;
-  albumId?: string | null;
   artistId: string;
   artistName: string;
   title: string;

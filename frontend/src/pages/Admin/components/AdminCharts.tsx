@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { AnalyticsRangePreset, AnalyticsRangeQuery } from '../../../api/admin.api';
 import styles from './AdminCharts.module.css';
 
@@ -11,10 +12,16 @@ export const CHART_PALETTE = [
   '#B9A7FF',
 ];
 
-export function formatDurationCompact(seconds: number): string {
+export function formatDurationCompact(seconds: number, language?: string): string {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
   const hrs = Math.floor(s / 3600);
   const mins = Math.floor((s % 3600) / 60);
+  const isVi = language?.startsWith('vi');
+  if (isVi) {
+    if (hrs >= 1) return `${hrs.toLocaleString('vi-VN')}g ${mins}p`;
+    if (mins >= 1) return `${mins}p ${s % 60}s`;
+    return `${s} giây`;
+  }
   if (hrs >= 1) return `${hrs.toLocaleString()}h ${mins}m`;
   if (mins >= 1) return `${mins}m ${s % 60}s`;
   return `${s}s`;
@@ -28,11 +35,12 @@ export function formatBytes(bytes: number): string {
   return `${b} B`;
 }
 
-export function formatBucketLabel(raw: string): string {
+export function formatBucketLabel(raw: string, language?: string): string {
   if (!raw) return '';
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return String(raw);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const locale = language?.startsWith('vi') ? 'vi-VN' : 'en-US';
+  return d.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 }
 
 export const DateRangeFilter = ({
@@ -44,13 +52,14 @@ export const DateRangeFilter = ({
   onChange: (next: AnalyticsRangeQuery) => void;
   showGranularity?: boolean;
 }) => {
+  const { t } = useTranslation();
   const presets: Array<{ id: AnalyticsRangePreset; label: string }> = [
-    { id: 'today', label: 'Today' },
-    { id: '7d', label: '7D' },
-    { id: '30d', label: '30D' },
-    { id: '90d', label: '90D' },
-    { id: '12m', label: '12M' },
-    { id: 'custom', label: 'Custom' },
+    { id: 'today', label: t('admin.charts.today') },
+    { id: '7d', label: t('admin.charts.7d') },
+    { id: '30d', label: t('admin.charts.30d') },
+    { id: '90d', label: t('admin.charts.90d') },
+    { id: '12m', label: t('admin.charts.12m') },
+    { id: 'custom', label: t('admin.charts.custom') },
   ];
 
   const activePreset = value.range || '30d';
@@ -107,10 +116,10 @@ export const DateRangeFilter = ({
             })
           }
         >
-          <option value="">Auto interval</option>
-          <option value="day">Daily</option>
-          <option value="week">Weekly</option>
-          <option value="month">Monthly</option>
+          <option value="">{t('admin.charts.autoInterval')}</option>
+          <option value="day">{t('admin.charts.daily')}</option>
+          <option value="week">{t('admin.charts.weekly')}</option>
+          <option value="month">{t('admin.charts.monthly')}</option>
         </select>
       )}
     </div>
@@ -130,6 +139,7 @@ export const KpiCard = ({
   changePercent?: number;
   trend?: 'up' | 'down' | 'flat';
 }) => {
+  const { t } = useTranslation();
   const deltaClass =
     trend === 'up' ? styles.deltaUp : trend === 'down' ? styles.deltaDown : styles.deltaFlat;
   const arrow = trend === 'up' ? '▲' : trend === 'down' ? '▼' : '•';
@@ -141,7 +151,7 @@ export const KpiCard = ({
       </div>
       <div className={styles.kpiValue}>{typeof value === 'number' ? value.toLocaleString() : value}</div>
       <div className={styles.kpiFoot}>
-        <span>{sub || 'Selected period'}</span>
+        <span>{sub || t('admin.charts.selectedPeriod')}</span>
         {changePercent !== undefined && (
           <span className={deltaClass}>
             {arrow} {changePercent > 0 ? `+${changePercent}%` : `${changePercent}%`}
@@ -165,11 +175,12 @@ export const LineAreaChart = ({
   height?: number;
   ariaLabel?: string;
 }) => {
+  const { t } = useTranslation();
   const [hovered, setHovered] = useState<number | null>(null);
   if (!data.length) {
     return (
       <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', padding: '18px 0' }}>
-        No recorded activity in this date range.
+        {t('admin.charts.noActivity')}
       </p>
     );
   }
@@ -295,11 +306,12 @@ export const DonutChart = ({
   slices: Array<{ label: string; value: number; sharePercent?: number }>;
   ariaLabel?: string;
 }) => {
+  const { t } = useTranslation();
   const total = slices.reduce((sum, s) => sum + s.value, 0);
   if (!slices.length || total === 0) {
     return (
       <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', padding: '12px 0' }}>
-        No genre streams recorded in this date range.
+        {t('admin.charts.noGenreStreams')}
       </p>
     );
   }
@@ -346,7 +358,7 @@ export const DonutChart = ({
           {total.toLocaleString()}
         </text>
         <text x="74" y="88" textAnchor="middle" fill="var(--text-muted)" fontSize="9">
-          STREAMS
+          {t('admin.charts.streamsUpper')}
         </text>
       </svg>
 
@@ -370,13 +382,15 @@ export const DonutChart = ({
   );
 };
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 
 export const ActivityHeatmap = ({
   cells,
 }: {
   cells: Array<{ dayOfWeek: number; hourOfDay: number; streams: number }>;
 }) => {
+  const { t } = useTranslation();
+  const days = DAY_KEYS.map((k) => t(`admin.charts.days.${k}`));
   const map = new Map<string, number>();
   let maxStreams = 0;
   for (const c of cells) {
@@ -387,15 +401,15 @@ export const ActivityHeatmap = ({
 
   return (
     <div className={styles.chartWrap}>
-      <div className={styles.heatmapGrid} role="img" aria-label="Listening activity heatmap by day and hour">
+      <div className={styles.heatmapGrid} role="img" aria-label={t('admin.dashboard.activityHeatmapTitle')}>
         <span />
         {Array.from({ length: 24 }, (_, h) => (
           <span key={h} className={styles.heatHourLabel}>
             {h % 6 === 0 ? `${h}h` : ''}
           </span>
         ))}
-        {DAYS.map((day, dIdx) => (
-          <div key={day} style={{ display: 'contents' }}>
+        {days.map((day, dIdx) => (
+          <div key={DAY_KEYS[dIdx]} style={{ display: 'contents' }}>
             <span>{day}</span>
             {Array.from({ length: 24 }, (_, h) => {
               const count = map.get(`${dIdx}:${h}`) || 0;
@@ -409,7 +423,7 @@ export const ActivityHeatmap = ({
                       ? { background: `rgba(216, 255, 79, ${alpha.toFixed(2)})` }
                       : undefined
                   }
-                  title={`${day} ${String(h).padStart(2, '0')}:00 — ${count} streams`}
+                  title={`${day} ${String(h).padStart(2, '0')}:00 — ${count} ${t('admin.charts.streamsUnit')}`}
                 />
               );
             })}

@@ -113,17 +113,6 @@ export const adminApi = {
       .get(`/admin/artists/${encodeURIComponent(id)}/analytics${buildQuery(params)}`)
       .then((res) => res.data),
 
-  getAlbumsAnalytics: (params: Record<string, any> = {}): Promise<any> =>
-    http.get(`/admin/albums${buildQuery(params)}`).then((res) => res.data),
-
-  getAlbumDetailAnalytics: (id: string, params: AnalyticsRangeQuery = {}): Promise<any> =>
-    http
-      .get(`/admin/albums/${encodeURIComponent(id)}/analytics${buildQuery(params)}`)
-      .then((res) => res.data),
-
-  updateAlbumAdmin: (id: string, payload: { title?: string; status?: string }): Promise<any> =>
-    http.patch(`/admin/albums/${encodeURIComponent(id)}`, payload).then((res) => res.data),
-
   getAuditLogs: (params: Record<string, any> = {}): Promise<any> =>
     http.get(`/admin/audit-logs${buildQuery(params)}`).then((res) => res.data),
 
@@ -140,7 +129,6 @@ export const adminApi = {
     users: any[];
     artists: any[];
     tracksCount: number;
-    albumsCount: number;
   }> => http.get('/admin/catalog').then((res) => res.data),
 
   deleteUser: (id: string): Promise<any> =>

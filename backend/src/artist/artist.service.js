@@ -718,48 +718,6 @@ export class ArtistService {
   }
 
   // ----------------------------------------------------
-  // Albums Management (Artist)
-  // ----------------------------------------------------
-  createAlbum(artistId, data) {
-    return {
-      id: crypto.randomUUID(),
-      artist_id: artistId,
-      title: data.title || 'Untitled Album',
-      cover_url: data.cover_url || null,
-      release_date: data.release_date || new Date().toISOString(),
-      created_at: new Date().toISOString(),
-    };
-  }
-
-  updateAlbum(id, data) {
-    return {
-      id,
-      ...data,
-      updated_at: new Date().toISOString(),
-    };
-  }
-
-  deleteAlbum(id) {
-    return { message: 'Album deleted successfully', id };
-  }
-
-  addTrackToAlbum(albumId, data) {
-    return {
-      message: 'Track added to album',
-      album_id: albumId,
-      track_id: data.track_id,
-    };
-  }
-
-  removeTrackFromAlbum(albumId, trackId) {
-    return {
-      message: 'Track removed from album',
-      album_id: albumId,
-      track_id: trackId,
-    };
-  }
-
-  // ----------------------------------------------------
   // Artist Directory & Follow
   // ----------------------------------------------------
   async createArtist(name, userId) {

@@ -155,7 +155,7 @@ const AdminArtistsPage = () => {
               <h3 className={styles.cardTitle}>{artistAnalytics.artist?.name} — Analytics</h3>
               <p className={styles.pageSub}>
                 {artistAnalytics.artist?.genre} · {artistAnalytics.artist?.totalTracks} tracks ·{' '}
-                {artistAnalytics.artist?.totalAlbums} albums · {artistAnalytics.artist?.followersCount} followers
+                {artistAnalytics.artist?.followersCount} followers
               </p>
             </div>
             <button type="button" className={styles.btn} onClick={() => setArtistAnalytics(null)}>

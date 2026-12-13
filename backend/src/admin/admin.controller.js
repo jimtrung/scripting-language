@@ -145,30 +145,6 @@ export class AdminController {
     return this.analyticsService.getArtistDetailAnalytics(id, queryParams || {});
   }
 
-  @Get('albums')
-  @Bind(Query(), Req())
-  async getAlbumsAnalytics(queryParams, req) {
-    await requireRole(req, ['admin']);
-    return this.analyticsService.getAlbumsAnalytics(queryParams || {});
-  }
-
-  @Get('albums/:id/analytics')
-  @Bind(Param('id'), Query(), Req())
-  async getAlbumDetailAnalytics(id, queryParams, req) {
-    await requireRole(req, ['admin']);
-    return this.analyticsService.getAlbumDetailAnalytics(id, queryParams || {});
-  }
-
-  @Patch('albums/:id')
-  @Bind(Param('id'), Body(), Req())
-  async updateAlbumAdmin(id, body, req) {
-    const actor = await requireRole(req, ['admin']);
-    const ip = getClientIp(req);
-    const result = await this.analyticsService.updateAlbumAdmin(id, body || {}, actor, ip);
-    logSecurityEvent('admin_album_updated', { actorId: actor.userId, targetAlbumId: id, ip });
-    return result;
-  }
-
   @Get('audit-logs')
   @Bind(Query(), Req())
   async getAuditLogs(queryParams, req) {

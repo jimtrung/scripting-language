@@ -32,7 +32,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin/artists': 'Artists Directory',
   '/admin/artist-applications': 'Artist Applications',
   '/admin/music': 'Tracks & Analytics',
-  '/admin/albums': 'Albums & Analytics',
   '/admin/playlists': 'Playlists & Analytics',
   '/admin/moderation': 'Content Moderation',
   '/admin/premium': 'Premium & Payments',
@@ -55,13 +54,16 @@ const AdminLayoutShell = () => {
 
   const routeTitleKeys: Record<string, string> = {
     '/admin': 'admin.routes.overview',
+    '/admin/analytics': 'admin.routes.analytics',
     '/admin/users': 'admin.routes.users',
     '/admin/artists': 'admin.routes.artists',
     '/admin/artist-applications': 'admin.routes.artistApplications',
     '/admin/music': 'admin.routes.music',
+    '/admin/playlists': 'admin.routes.playlists',
     '/admin/moderation': 'admin.routes.moderation',
     '/admin/premium': 'admin.routes.premium',
     '/admin/backups': 'admin.routes.backups',
+    '/admin/audit-logs': 'admin.routes.auditLogs',
   };
 
   const navGroups: NavGroupDef[] = isModeratorOnly
@@ -79,7 +81,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.overview'),
           items: [
             { to: '/admin', label: t('common.dashboard'), icon: 'Home', end: true },
-            { to: '/admin/analytics', label: 'Analytics', icon: 'Headphones' },
+            { to: '/admin/analytics', label: t('admin.nav.analytics'), icon: 'Headphones' },
           ],
         },
         {
@@ -94,8 +96,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
-            { to: '/admin/albums', label: 'Albums', icon: 'Library' },
-            { to: '/admin/playlists', label: 'Playlists', icon: 'Playlist' },
+            { to: '/admin/playlists', label: t('admin.nav.playlists'), icon: 'Playlist' },
             { to: '/admin/moderation', label: t('admin.nav.moderation'), icon: 'AlertTriangle' },
           ],
         },
@@ -104,7 +105,7 @@ const AdminLayoutShell = () => {
           items: [
             { to: '/admin/premium', label: t('admin.nav.premium'), icon: 'Headphones' },
             { to: '/admin/backups', label: t('admin.nav.backups'), icon: 'Lock' },
-            { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'Settings' },
+            { to: '/admin/audit-logs', label: t('admin.nav.auditLogs'), icon: 'Settings' },
           ],
         },
       ];

@@ -1,0 +1,44 @@
+{
+  "id": "MOCK-0003",
+  "name": "Add Data to user (add_favorites)",
+  "dataset_id": "medium",
+  "category": "add_data",
+  "status": "running",
+  "seed": 1797176585788480500,
+  "payload": {
+    "request": {
+      "dataset_id": "medium",
+      "entity_type": "user",
+      "entity_id": "bfca9255-9831-4d71-8fe2-eee8fad82a41",
+      "sub_operation": "add_favorites",
+      "count": 50,
+      "plan_code": "premium_monthly"
+    }
+  },
+  "progress": {
+    "stage": "exporting_json",
+    "stage_index": 5,
+    "total_stages": 7,
+    "stages": [
+      "initializing_session",
+      "loading_dataset",
+      "validating_existing_records",
+      "processing_relationships",
+      "validating_database_consistency",
+      "exporting_json",
+      "finalizing_session"
+    ],
+    "progress": 100,
+    "total": 50,
+    "processed": 50,
+    "succeeded": 50,
+    "failed": 0,
+    "skipped": 0,
+    "speed_per_sec": 0,
+    "elapsed_seconds": 0,
+    "estimated_remaining_seconds": 0
+  },
+  "created_at": "2026-12-13T15:43:05.7884805Z",
+  "started_at": "2026-12-13T15:43:05.7889985Z",
+  "updated_at": "2026-12-13T15:43:05.7884805Z"
+}

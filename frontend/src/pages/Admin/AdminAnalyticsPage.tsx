@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { adminApi, type AnalyticsRangeQuery } from '../../api/admin.api';
 import { AdminLoadingSkeleton, AdminErrorState } from './components/AdminState';
 import {
@@ -17,6 +18,14 @@ import styles from './AdminLayout.module.css';
 type AnalyticsTab = 'streams' | 'engagement' | 'genres';
 
 const AdminAnalyticsPage = () => {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const formatRole = (role?: string) => {
+    const key = String(role || 'listener').toLowerCase();
+    return t(`admin.common.${key}`, { defaultValue: role || 'listener' });
+  };
+  const formatGenre = (genre?: string) =>
+    !genre || genre === 'Uncategorized' ? t('admin.analytics.uncategorized') : genre;
   const [tab, setTab] = useState<AnalyticsTab>('streams');
   const [rangeQuery, setRangeQuery] = useState<AnalyticsRangeQuery>({ range: '30d' });
   const [streams, setStreams] = useState<any>(null);
@@ -38,11 +47,11 @@ const AdminAnalyticsPage = () => {
       setListeners(li);
       setGenres(gn);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load analytics');
+      setError(err?.response?.data?.message || t('admin.analytics.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [rangeQuery]);
+  }, [rangeQuery, t]);
 
   useEffect(() => {
     load();
@@ -52,16 +61,16 @@ const AdminAnalyticsPage = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>ANALYTICS</span>
-          <h2 className={styles.pageTitle}>Platform Analytics &amp; Engagement</h2>
+          <span className={styles.pageOverline}>{t('admin.analytics.overline')}</span>
+          <h2 className={styles.pageTitle}>{t('admin.analytics.title')}</h2>
           <p className={styles.pageSub}>
-            Streams, DAU/WAU/MAU, user retention cohorts, listening heatmaps, and genre breakdown.
+            {t('admin.analytics.subtitle')}
           </p>
         </div>
         <div className={styles.toolbar}>
           <DateRangeFilter value={rangeQuery} onChange={setRangeQuery} showGranularity />
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
-            Refresh
+            {t('admin.common.refresh')}
           </button>
         </div>
       </header>
@@ -75,10 +84,10 @@ const AdminAnalyticsPage = () => {
             onClick={() => setTab(tKey)}
           >
             {tKey === 'streams'
-              ? 'Streams & Activity'
+              ? t('admin.analytics.tabStreams')
               : tKey === 'engagement'
-                ? 'Listeners & Retention'
-                : 'Genres'}
+                ? t('admin.analytics.tabEngagement')
+                : t('admin.analytics.tabGenres')}
           </button>
         ))}
       </div>
@@ -92,32 +101,34 @@ const AdminAnalyticsPage = () => {
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Qualified Streams</h3>
+                <h3 className={styles.cardTitle}>{t('admin.analytics.qualifiedStreams')}</h3>
               </div>
               <LineAreaChart
                 data={(streams?.streamsOverTime || []).map((r: any) => ({
-                  label: formatBucketLabel(r.bucket),
+                  label: formatBucketLabel(r.bucket, lang),
                   value: Number(r.streams || 0),
                 }))}
+                ariaLabel={t('admin.analytics.qualifiedStreams')}
               />
             </section>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Listening Duration</h3>
+                <h3 className={styles.cardTitle}>{t('admin.analytics.listeningDuration')}</h3>
               </div>
               <LineAreaChart
                 data={(streams?.streamsOverTime || []).map((r: any) => ({
-                  label: formatBucketLabel(r.bucket),
+                  label: formatBucketLabel(r.bucket, lang),
                   value: Number(r.durationSeconds || 0),
                 }))}
                 color="#8AB4FF"
-                valueFormatter={formatDurationCompact}
+                valueFormatter={(v) => formatDurationCompact(v, lang)}
+                ariaLabel={t('admin.analytics.listeningDuration')}
               />
             </section>
           </div>
           <section className={styles.card}>
             <div className={styles.cardHeader}>
-              <h3 className={styles.cardTitle}>Activity Heatmap (Day × Hour UTC)</h3>
+              <h3 className={styles.cardTitle}>{t('admin.analytics.activityHeatmap')}</h3>
             </div>
             <ActivityHeatmap cells={streams?.activityHeatmap || []} />
           </section>
@@ -125,44 +136,64 @@ const AdminAnalyticsPage = () => {
       ) : tab === 'engagement' ? (
         <>
           <section className={chartStyles.kpiGrid}>
-            <KpiCard label="DAU (24h)" value={listeners?.dau ?? 0} sub="Daily active listeners" />
-            <KpiCard label="WAU (7d)" value={listeners?.wau ?? 0} sub="Weekly active listeners" />
-            <KpiCard label="MAU (30d)" value={listeners?.mau ?? 0} sub={`Stickiness: ${listeners?.stickinessPercent ?? 0}%`} />
-            <KpiCard label="New Registrations" value={listeners?.newRegistrations ?? 0} sub="Selected period" />
-            <KpiCard label="Returning Listeners" value={listeners?.returningListeners ?? 0} sub="Played before period" />
+            <KpiCard label={t('admin.analytics.dau')} value={listeners?.dau ?? 0} sub={t('admin.analytics.dauSub')} />
+            <KpiCard label={t('admin.analytics.wau')} value={listeners?.wau ?? 0} sub={t('admin.analytics.wauSub')} />
             <KpiCard
-              label="Avg Listening / User"
-              value={formatDurationCompact(listeners?.avgListeningSecondsPerUser ?? 0)}
-              sub={`Avg ${listeners?.avgSessionsPerUser ?? 0} sessions / user`}
+              label={t('admin.analytics.mau')}
+              value={listeners?.mau ?? 0}
+              sub={t('admin.analytics.stickiness', { percent: listeners?.stickinessPercent ?? 0 })}
+            />
+            <KpiCard
+              label={t('admin.analytics.newRegistrations')}
+              value={listeners?.newRegistrations ?? 0}
+              sub={t('admin.charts.selectedPeriod')}
+            />
+            <KpiCard
+              label={t('admin.analytics.returningListeners')}
+              value={listeners?.returningListeners ?? 0}
+              sub={t('admin.analytics.returningSub')}
+            />
+            <KpiCard
+              label={t('admin.analytics.avgListeningPerUser')}
+              value={formatDurationCompact(listeners?.avgListeningSecondsPerUser ?? 0, lang)}
+              sub={t('admin.analytics.avgSessionsSub', { count: listeners?.avgSessionsPerUser ?? 0 })}
             />
           </section>
 
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Most Active Listeners</h3>
+                <h3 className={styles.cardTitle}>{t('admin.analytics.mostActiveListeners')}</h3>
               </div>
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Username</th>
-                      <th>Role</th>
-                      <th>Streams</th>
-                      <th>Sessions</th>
-                      <th>Listening Time</th>
+                      <th>{t('admin.analytics.colUsername')}</th>
+                      <th>{t('admin.analytics.colRole')}</th>
+                      <th>{t('admin.analytics.colStreams')}</th>
+                      <th>{t('admin.analytics.colSessions')}</th>
+                      <th>{t('admin.analytics.colListeningTime')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(listeners?.mostActiveUsers || []).map((u: any) => (
-                      <tr key={u.id}>
-                        <td><strong>{u.username}</strong></td>
-                        <td><span className={styles.badge}>{u.role}</span></td>
-                        <td className={styles.monoCell}>{Number(u.streams || 0).toLocaleString()}</td>
-                        <td className={styles.monoCell}>{Number(u.sessions || 0).toLocaleString()}</td>
-                        <td className={styles.monoCell}>{formatDurationCompact(u.durationSeconds)}</td>
+                    {(listeners?.mostActiveUsers || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                          {t('admin.charts.noData')}
+                        </td>
                       </tr>
-                    ))}
+                    ) : (
+                      (listeners?.mostActiveUsers || []).map((u: any) => (
+                        <tr key={u.id}>
+                          <td><strong>{u.username}</strong></td>
+                          <td><span className={styles.badge}>{formatRole(u.role)}</span></td>
+                          <td className={styles.monoCell}>{Number(u.streams || 0).toLocaleString()}</td>
+                          <td className={styles.monoCell}>{Number(u.sessions || 0).toLocaleString()}</td>
+                          <td className={styles.monoCell}>{formatDurationCompact(u.durationSeconds, lang)}</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -170,27 +201,35 @@ const AdminAnalyticsPage = () => {
 
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Weekly Cohort Retention</h3>
+                <h3 className={styles.cardTitle}>{t('admin.analytics.weeklyCohortRetention')}</h3>
               </div>
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Cohort Week</th>
-                      <th>Users</th>
-                      <th>7d Retained</th>
-                      <th>28d Retained</th>
+                      <th>{t('admin.analytics.colCohortWeek')}</th>
+                      <th>{t('admin.analytics.colUsers')}</th>
+                      <th>{t('admin.analytics.colRetained7d')}</th>
+                      <th>{t('admin.analytics.colRetained28d')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(listeners?.retentionCohorts || []).map((c: any) => (
-                      <tr key={c.cohortWeek}>
-                        <td className={styles.monoCell}>{formatBucketLabel(c.cohortWeek)}</td>
-                        <td className={styles.monoCell}>{c.cohortSize}</td>
-                        <td className={styles.monoCell}>{c.retained7d} ({c.retained7dPercent}%)</td>
-                        <td className={styles.monoCell}>{c.retained28d} ({c.retained28dPercent}%)</td>
+                    {(listeners?.retentionCohorts || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={4} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                          {t('admin.charts.noData')}
+                        </td>
                       </tr>
-                    ))}
+                    ) : (
+                      (listeners?.retentionCohorts || []).map((c: any) => (
+                        <tr key={c.cohortWeek}>
+                          <td className={styles.monoCell}>{formatBucketLabel(c.cohortWeek, lang)}</td>
+                          <td className={styles.monoCell}>{c.cohortSize}</td>
+                          <td className={styles.monoCell}>{c.retained7d} ({c.retained7dPercent}%)</td>
+                          <td className={styles.monoCell}>{c.retained28d} ({c.retained28dPercent}%)</td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -201,28 +240,33 @@ const AdminAnalyticsPage = () => {
         <div className={styles.twoColGrid}>
           <section className={styles.card}>
             <div className={styles.cardHeader}>
-              <h3 className={styles.cardTitle}>Genre Share (Streams)</h3>
+              <h3 className={styles.cardTitle}>{t('admin.analytics.genreShare')}</h3>
             </div>
             <DonutChart
               slices={(genres?.genres || []).map((g: any) => ({
-                label: g.genre,
+                label: formatGenre(g.genre),
                 value: Number(g.streams || 0),
                 sharePercent: Number(g.sharePercent || 0),
               }))}
+              ariaLabel={t('admin.analytics.genreShare')}
             />
           </section>
           <section className={styles.card}>
             <div className={styles.cardHeader}>
-              <h3 className={styles.cardTitle}>Genre Performance Breakdown</h3>
+              <h3 className={styles.cardTitle}>{t('admin.analytics.genreBreakdown')}</h3>
             </div>
             <HorizontalRankBars
               items={(genres?.genres || []).map((g: any) => ({
                 id: g.genre,
-                title: g.genre,
-                subtitle: `${g.trackCount} tracks · ${g.uniqueListeners} listeners`,
+                title: formatGenre(g.genre),
+                subtitle: t('admin.analytics.genreSubtitle', {
+                  tracks: g.trackCount,
+                  listeners: g.uniqueListeners,
+                }),
                 value: Number(g.streams || 0),
               }))}
-              valueFormatter={(v) => `${v.toLocaleString()} streams`}
+              valueFormatter={(v) => `${v.toLocaleString()} ${t('admin.charts.streamsUnit')}`}
+              emptyText={t('admin.charts.noData')}
             />
           </section>
         </div>

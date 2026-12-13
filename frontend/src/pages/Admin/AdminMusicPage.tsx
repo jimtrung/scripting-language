@@ -194,7 +194,7 @@ const AdminMusicPage = () => {
             <input
               type="search"
               className={styles.input}
-              placeholder="Search title, artist, album..."
+              placeholder="Search title, artist..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -254,7 +254,6 @@ const AdminMusicPage = () => {
                         </Link>
                         <div className={styles.monoCell}>
                           {tr.artistName}
-                          {tr.albumTitle ? ` · ${tr.albumTitle}` : ''}
                         </div>
                       </td>
                       <td>{tr.genre}</td>

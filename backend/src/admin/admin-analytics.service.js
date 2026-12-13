@@ -14,7 +14,6 @@ let schemaReadyPromise = null;
 const VALID_PRESETS = new Set(['today', '7d', '30d', '90d', '12m', 'custom']);
 const VALID_GRANULARITIES = new Set(['day', 'week', 'month']);
 const VALID_TRACK_STATUSES = new Set(['published', 'hidden', 'removed']);
-const VALID_ALBUM_STATUSES = new Set(['published', 'hidden', 'removed']);
 const VALID_PLAYLIST_STATUSES = new Set(['active', 'reported', 'hidden', 'removed']);
 
 export function resolveDateRange({
@@ -41,7 +40,9 @@ export function resolveDateRange({
       );
     }
     start = new Date(startDate);
-    end = new Date(endDate);
+    end = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate).trim())
+      ? new Date(`${String(endDate).trim()}T23:59:59.999Z`)
+      : new Date(endDate);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       throw new BadRequestException('Invalid startDate or endDate format');
     }
@@ -122,6 +123,24 @@ export function computeDelta(current, previous) {
   };
 }
 
+/**
+ * Compute growth percentage for cumulative total KPIs (users, tracks, artists, playlists).
+ * Compares the total at the end of the selected period against the total before the period started.
+ */
+export function computeCumulativeDelta(totalAtEnd, addedInPeriod) {
+  const total = Math.max(0, Number(totalAtEnd || 0));
+  const added = Math.max(0, Number(addedInPeriod || 0));
+  const beforePeriod = Math.max(0, total - added);
+  const delta = computeDelta(total, beforePeriod);
+  return {
+    total,
+    value: added,
+    previous: beforePeriod,
+    change_percent: delta.change_percent,
+    trend: delta.trend,
+  };
+}
+
 @Injectable()
 export class AdminAnalyticsService {
   invalidateCache() {
@@ -193,7 +212,6 @@ export class AdminAnalyticsService {
         backupsStorageRes,
         periodUsersRes,
         periodTracksRes,
-        periodAlbumsRes,
         periodArtistsRes,
         periodPlaylistsRes,
         periodListeningRes,
@@ -202,49 +220,45 @@ export class AdminAnalyticsService {
           `SELECT
              (SELECT COUNT(*)::int FROM users) AS total_users,
              (SELECT COUNT(*)::int FROM tracks WHERE COALESCE(status, 'published') != 'removed') AS total_tracks,
-             (SELECT COUNT(*)::int FROM albums WHERE COALESCE(status, 'published') != 'removed') AS total_albums,
              (SELECT COUNT(*)::int FROM artists) AS total_artists,
              (SELECT COUNT(*)::int FROM playlists WHERE COALESCE(status, 'active') != 'removed') AS total_playlists,
              (SELECT COALESCE(SUM(file_size_bytes), 0)::bigint FROM tracks) AS tracks_storage_bytes,
              (SELECT COALESCE(SUM(play_count), 0)::bigint FROM track_stats) AS lifetime_streams`,
         ),
         query(
-          `SELECT COALESCE(SUM(size_bytes), 0)::bigint AS backups_storage_bytes FROM database_backups`,
+          `SELECT COALESCE(SUM(file_size), 0)::bigint AS backups_storage_bytes
+           FROM database_backups
+           WHERE status IN ('Completed', 'Verified')`,
         ).catch(() => ({ rows: [{ backups_storage_bytes: 0 }] })),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
+             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
            FROM users`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
+          [win.start, win.end],
         ),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM tracks`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
+             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
+           FROM tracks
+           WHERE COALESCE(status, 'published') != 'removed'`,
+          [win.start, win.end],
         ),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM albums`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
-        ),
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
+             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
            FROM artists`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
+          [win.start, win.end],
         ),
         query(
           `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM playlists`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
+             COUNT(*) FILTER (WHERE created_at <= $2)::int AS total_at_end,
+             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur
+           FROM playlists
+           WHERE COALESCE(status, 'active') != 'removed'`,
+          [win.start, win.end],
         ),
         query(
           `SELECT
@@ -270,25 +284,33 @@ export class AdminAnalyticsService {
         range: win,
         kpis: {
           total_users: {
+            ...computeCumulativeDelta(
+              periodUsersRes.rows[0]?.total_at_end ?? t.total_users,
+              periodUsersRes.rows[0]?.cur,
+            ),
             total: Number(t.total_users || 0),
-            ...computeDelta(periodUsersRes.rows[0]?.cur, periodUsersRes.rows[0]?.prev),
           },
           active_users: computeDelta(l.active_users_cur, l.active_users_prev),
           total_tracks: {
+            ...computeCumulativeDelta(
+              periodTracksRes.rows[0]?.total_at_end ?? t.total_tracks,
+              periodTracksRes.rows[0]?.cur,
+            ),
             total: Number(t.total_tracks || 0),
-            ...computeDelta(periodTracksRes.rows[0]?.cur, periodTracksRes.rows[0]?.prev),
-          },
-          total_albums: {
-            total: Number(t.total_albums || 0),
-            ...computeDelta(periodAlbumsRes.rows[0]?.cur, periodAlbumsRes.rows[0]?.prev),
           },
           total_artists: {
+            ...computeCumulativeDelta(
+              periodArtistsRes.rows[0]?.total_at_end ?? t.total_artists,
+              periodArtistsRes.rows[0]?.cur,
+            ),
             total: Number(t.total_artists || 0),
-            ...computeDelta(periodArtistsRes.rows[0]?.cur, periodArtistsRes.rows[0]?.prev),
           },
           total_playlists: {
+            ...computeCumulativeDelta(
+              periodPlaylistsRes.rows[0]?.total_at_end ?? t.total_playlists,
+              periodPlaylistsRes.rows[0]?.cur,
+            ),
             total: Number(t.total_playlists || 0),
-            ...computeDelta(periodPlaylistsRes.rows[0]?.cur, periodPlaylistsRes.rows[0]?.prev),
           },
           listening_sessions: computeDelta(l.sessions_cur, l.sessions_prev),
           total_streams: {
@@ -590,7 +612,6 @@ export class AdminAnalyticsService {
 
     const search = String(params.search || '').trim();
     const artistId = params.artistId && isUuid(params.artistId) ? params.artistId : null;
-    const albumId = params.albumId && isUuid(params.albumId) ? params.albumId : null;
     const genre = String(params.genre || '').trim();
     const status = String(params.status || '').trim().toLowerCase();
     if (status && status !== 'all' && !VALID_TRACK_STATUSES.has(status)) {
@@ -619,15 +640,11 @@ export class AdminAnalyticsService {
     if (search) {
       values.push(`%${search}%`);
       const idx = values.length;
-      whereClauses.push(`(t.title ILIKE $${idx} OR a.name ILIKE $${idx} OR COALESCE(al.title, '') ILIKE $${idx})`);
+      whereClauses.push(`(t.title ILIKE $${idx} OR a.name ILIKE $${idx})`);
     }
     if (artistId) {
       values.push(artistId);
       whereClauses.push(`t.artist_id = $${values.length}`);
-    }
-    if (albumId) {
-      values.push(albumId);
-      whereClauses.push(`t.album_id = $${values.length}`);
     }
     if (genre && genre !== 'all') {
       values.push(genre);
@@ -647,10 +664,7 @@ export class AdminAnalyticsService {
           t.title,
           t.artist_id,
           a.name AS artist_name,
-          t.album_id,
-          al.title AS album_title,
           COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.genre), ''), 'Uncategorized') AS genre,
-          al.release_date,
           t.cover_url,
           t.duration,
           t.is_premium_only,
@@ -668,11 +682,10 @@ export class AdminAnalyticsService {
           (SELECT COUNT(*)::int FROM playlist_tracks pt WHERE pt.track_id = t.id) AS playlist_additions
         FROM tracks t
         LEFT JOIN artists a ON a.id = t.artist_id
-        LEFT JOIN albums al ON al.id = t.album_id
         LEFT JOIN track_stats ts ON ts.track_id = t.id
         LEFT JOIN listening_events le ON le.track_id = t.id
         WHERE ${whereSql}
-        GROUP BY t.id, a.name, a.genre, al.title, al.release_date, ts.play_count
+        GROUP BY t.id, a.name, a.genre, ts.play_count
       ),
       enriched AS (
         SELECT
@@ -726,10 +739,7 @@ export class AdminAnalyticsService {
         title: r.title,
         artist_id: r.artist_id,
         artist_name: r.artist_name || 'Unknown Artist',
-        album_id: r.album_id,
-        album_title: r.album_title || null,
         genre: r.genre,
-        release_date: r.release_date,
         cover_url: r.cover_url,
         duration: Number(r.duration || 0),
         is_premium_only: Boolean(r.is_premium_only),
@@ -773,14 +783,12 @@ export class AdminAnalyticsService {
       `SELECT
          t.*,
          a.name AS artist_name, a.avatar_url AS artist_avatar_url, a.genre AS artist_genre,
-         al.title AS album_title, al.release_date,
          COALESCE(ts.play_count, 0)::bigint AS lifetime_streams,
          ts.last_played_at,
          (SELECT COUNT(*)::int FROM user_likes_tracks WHERE track_id = t.id) AS like_count,
          (SELECT COUNT(*)::int FROM playlist_tracks WHERE track_id = t.id) AS playlist_additions
        FROM tracks t
        LEFT JOIN artists a ON a.id = t.artist_id
-       LEFT JOIN albums al ON al.id = t.album_id
        LEFT JOIN track_stats ts ON ts.track_id = t.id
        WHERE t.id = $1`,
       [trackId],
@@ -879,10 +887,7 @@ export class AdminAnalyticsService {
         artist_id: track.artist_id,
         artist_name: track.artist_name || 'Unknown Artist',
         artist_avatar_url: track.artist_avatar_url,
-        album_id: track.album_id,
-        album_title: track.album_title,
         genre: track.genre || track.artist_genre || 'Uncategorized',
-        release_date: track.release_date,
         cover_url: track.cover_url,
         duration: Number(track.duration || 0),
         is_premium_only: Boolean(track.is_premium_only),
@@ -1179,8 +1184,7 @@ export class AdminAnalyticsService {
     const artistRes = await query(
       `SELECT a.*,
          (SELECT COUNT(*)::int FROM user_follow_artists WHERE artist_id = a.id) AS followers_count,
-         (SELECT COUNT(*)::int FROM tracks WHERE artist_id = a.id) AS total_tracks,
-         (SELECT COUNT(*)::int FROM albums WHERE artist_id = a.id) AS total_albums
+         (SELECT COUNT(*)::int FROM tracks WHERE artist_id = a.id) AS total_tracks
        FROM artists a
        WHERE a.id = $1`,
       [artistId],
@@ -1190,7 +1194,7 @@ export class AdminAnalyticsService {
       throw new NotFoundException(`Artist "${artistId}" not found`);
     }
 
-    const [statsRes, monthlyRes, topTracksRes, topAlbumsRes] = await Promise.all([
+    const [statsRes, monthlyRes, topTracksRes] = await Promise.all([
       query(
         `SELECT
            COALESCE(SUM(ts.play_count), 0)::bigint AS lifetime_streams,
@@ -1231,20 +1235,6 @@ export class AdminAnalyticsService {
          LIMIT 10`,
         [artistId],
       ),
-      query(
-        `SELECT
-           al.id, al.title, al.cover_url, al.release_date,
-           COUNT(t.id)::int AS track_count,
-           COALESCE(SUM(ts.play_count), 0)::bigint AS total_streams
-         FROM albums al
-         LEFT JOIN tracks t ON t.album_id = al.id
-         LEFT JOIN track_stats ts ON ts.track_id = t.id
-         WHERE al.artist_id = $1
-         GROUP BY al.id
-         ORDER BY total_streams DESC, al.release_date DESC NULLS LAST
-         LIMIT 10`,
-        [artistId],
-      ),
     ]);
 
     const s = statsRes.rows[0] || {};
@@ -1259,7 +1249,6 @@ export class AdminAnalyticsService {
         is_verified: Boolean(artist.is_verified),
         followers_count: Number(artist.followers_count || 0),
         total_tracks: Number(artist.total_tracks || 0),
-        total_albums: Number(artist.total_albums || 0),
       },
       summary: {
         lifetime_streams: Number(s.lifetime_streams || 0),
@@ -1281,192 +1270,6 @@ export class AdminAnalyticsService {
         duration: Number(r.duration || 0),
         total_streams: Number(r.total_streams || 0),
         like_count: Number(r.like_count || 0),
-      })),
-      top_albums: topAlbumsRes.rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        cover_url: r.cover_url,
-        release_date: r.release_date,
-        track_count: Number(r.track_count || 0),
-        total_streams: Number(r.total_streams || 0),
-      })),
-    };
-  }
-
-  /**
-   * GET /admin/albums
-   */
-  async getAlbumsAnalytics(params = {}) {
-    await this._ensureSchemaReady();
-    const win = resolveDateRange(params);
-    const { page, limit, offset } = parsePagination(params);
-    const search = String(params.search || '').trim();
-    const status = String(params.status || 'all').toLowerCase();
-    if (status !== 'all' && !VALID_ALBUM_STATUSES.has(status)) {
-      throw new BadRequestException(`Invalid album status "${status}"`);
-    }
-
-    const whereClauses = ['1=1'];
-    const values = [win.start, win.end];
-    if (search) {
-      values.push(`%${search}%`);
-      const idx = values.length;
-      whereClauses.push(`(al.title ILIKE $${idx} OR a.name ILIKE $${idx})`);
-    }
-    if (status !== 'all') {
-      values.push(status);
-      whereClauses.push(`COALESCE(al.status, 'published') = $${values.length}`);
-    }
-    const whereSql = whereClauses.join(' AND ');
-
-    const cte = `
-      WITH album_metrics AS (
-        SELECT
-          al.id, al.title, al.artist_id, a.name AS artist_name,
-          al.cover_url, al.release_date, COALESCE(al.status, 'published') AS status, al.created_at,
-          COUNT(DISTINCT t.id)::int AS track_count,
-          (SELECT COALESCE(SUM(ts2.play_count), 0)::bigint
-           FROM tracks t2 LEFT JOIN track_stats ts2 ON ts2.track_id = t2.id
-           WHERE t2.album_id = al.id) AS lifetime_streams,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS period_streams,
-          COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND le.user_id IS NOT NULL)::int AS unique_listeners,
-          (SELECT t2.title FROM tracks t2 LEFT JOIN track_stats ts2 ON ts2.track_id = t2.id
-           WHERE t2.album_id = al.id ORDER BY COALESCE(ts2.play_count, 0) DESC LIMIT 1) AS top_track_title
-        FROM albums al
-        LEFT JOIN artists a ON a.id = al.artist_id
-        LEFT JOIN tracks t ON t.album_id = al.id
-        LEFT JOIN track_stats ts ON ts.track_id = t.id
-        LEFT JOIN listening_events le ON le.track_id = t.id
-        WHERE ${whereSql}
-        GROUP BY al.id, a.name
-      )
-    `;
-
-    const [countRes, itemsRes] = await Promise.all([
-      query(`${cte} SELECT COUNT(*)::int AS total FROM album_metrics`, values),
-      query(
-        `${cte}
-         SELECT * FROM album_metrics
-         ORDER BY GREATEST(lifetime_streams, period_streams) DESC, created_at DESC
-         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-        [...values, limit, offset],
-      ),
-    ]);
-
-    const total = Number(countRes.rows[0]?.total || 0);
-    return {
-      range: win,
-      pagination: {
-        page,
-        limit,
-        total,
-        total_pages: Math.max(1, Math.ceil(total / limit)),
-      },
-      items: itemsRes.rows.map((r) => {
-        const trackCount = Number(r.track_count || 0);
-        const totalStreams = Math.max(Number(r.lifetime_streams || 0), Number(r.period_streams || 0));
-        return {
-          id: r.id,
-          title: r.title,
-          artist_id: r.artist_id,
-          artist_name: r.artist_name || 'Unknown Artist',
-          cover_url: r.cover_url,
-          release_date: r.release_date,
-          status: r.status,
-          track_count: trackCount,
-          total_streams: totalStreams,
-          period_streams: Number(r.period_streams || 0),
-          unique_listeners: Number(r.unique_listeners || 0),
-          avg_streams_per_track:
-            trackCount > 0 ? Number((totalStreams / trackCount).toFixed(1)) : 0,
-          top_track_title: r.top_track_title || null,
-        };
-      }),
-    };
-  }
-
-  /**
-   * GET /admin/albums/:id/analytics
-   */
-  async getAlbumDetailAnalytics(albumId, params = {}) {
-    if (!isUuid(albumId)) {
-      throw new NotFoundException(`Album "${albumId}" not found`);
-    }
-    const win = resolveDateRange(params);
-    const trunc = win.granularity;
-
-    const albumRes = await query(
-      `SELECT al.*, a.name AS artist_name
-       FROM albums al
-       LEFT JOIN artists a ON a.id = al.artist_id
-       WHERE al.id = $1`,
-      [albumId],
-    );
-    const album = albumRes.rows[0];
-    if (!album) {
-      throw new NotFoundException(`Album "${albumId}" not found`);
-    }
-
-    const [tracksRes, historyRes] = await Promise.all([
-      query(
-        `SELECT
-           t.id, t.title, t.track_number, t.duration,
-           COALESCE(ts.play_count, 0)::bigint AS total_streams,
-           COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= $2 AND le.listened_at <= $3 AND le.user_id IS NOT NULL)::int AS unique_listeners
-         FROM tracks t
-         LEFT JOIN track_stats ts ON ts.track_id = t.id
-         LEFT JOIN listening_events le ON le.track_id = t.id
-         WHERE t.album_id = $1
-         GROUP BY t.id, ts.play_count
-         ORDER BY t.track_number ASC NULLS LAST, t.created_at ASC`,
-        [albumId, win.start, win.end],
-      ),
-      query(
-        `SELECT
-           date_trunc('${trunc}', le.listened_at) AS bucket,
-           COUNT(*) FILTER (WHERE COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS streams,
-           COUNT(DISTINCT le.user_id) FILTER (WHERE le.user_id IS NOT NULL)::int AS unique_listeners
-         FROM listening_events le
-         INNER JOIN tracks t ON t.id = le.track_id
-         WHERE t.album_id = $1 AND le.listened_at >= $2 AND le.listened_at <= $3
-         GROUP BY bucket
-         ORDER BY bucket ASC`,
-        [albumId, win.start, win.end],
-      ),
-    ]);
-
-    const totalStreams = tracksRes.rows.reduce((acc, r) => acc + Number(r.total_streams || 0), 0);
-    const trackCount = tracksRes.rows.length;
-
-    return {
-      range: win,
-      album: {
-        id: album.id,
-        title: album.title,
-        artist_id: album.artist_id,
-        artist_name: album.artist_name || 'Unknown Artist',
-        cover_url: album.cover_url,
-        release_date: album.release_date,
-        status: album.status || 'published',
-      },
-      summary: {
-        track_count: trackCount,
-        total_streams: totalStreams,
-        avg_streams_per_track:
-          trackCount > 0 ? Number((totalStreams / trackCount).toFixed(1)) : 0,
-      },
-      performance_over_time: historyRes.rows.map((r) => ({
-        bucket: r.bucket,
-        streams: Number(r.streams || 0),
-        unique_listeners: Number(r.unique_listeners || 0),
-      })),
-      tracks: tracksRes.rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        track_number: r.track_number,
-        duration: Number(r.duration || 0),
-        total_streams: Number(r.total_streams || 0),
-        unique_listeners: Number(r.unique_listeners || 0),
       })),
     };
   }
@@ -1578,39 +1381,6 @@ export class AdminAnalyticsService {
       ipAddress: ip,
     });
     return { success: true, id, status: 'removed' };
-  }
-
-  async updateAlbumAdmin(id, body = {}, actor, ip) {
-    if (!isUuid(id)) {
-      throw new NotFoundException(`Album "${id}" not found`);
-    }
-    const { title, status } = body;
-    if (status !== undefined && !VALID_ALBUM_STATUSES.has(String(status))) {
-      throw new BadRequestException(`Invalid album status "${status}"`);
-    }
-    const res = await query(
-      `UPDATE albums
-       SET title = COALESCE($2, title),
-           status = COALESCE($3, status),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING id, title, status, updated_at`,
-      [id, title ?? null, status ?? null],
-    );
-    if (!res.rows[0]) {
-      throw new NotFoundException(`Album "${id}" not found`);
-    }
-    this.invalidateCache();
-    await this.recordAuditLog({
-      actorId: actor?.userId,
-      actorRole: actor?.role,
-      action: 'album_updated',
-      targetType: 'album',
-      targetId: id,
-      details: { title, status },
-      ipAddress: ip,
-    });
-    return res.rows[0];
   }
 
   async getAuditLogs(params = {}) {

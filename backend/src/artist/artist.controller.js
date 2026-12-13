@@ -237,46 +237,6 @@ export class ArtistController {
   }
 
   // ----------------------------------------------------
-  // Albums Management (Artist)
-  // ----------------------------------------------------
-  @Post('albums')
-  @Bind(Body(), Req())
-  @HttpCode(HttpStatus.CREATED)
-  async createAlbum(body, req) {
-    const actor = await requireRole(req, ['artist', 'admin']);
-    return this.artistService.createAlbum(actor.userId, body || {});
-  }
-
-  @Patch('albums/:id')
-  @Bind(Param('id'), Body(), Req())
-  async updateAlbum(id, body, req) {
-    await requireRole(req, ['artist', 'admin']);
-    return this.artistService.updateAlbum(id, body || {});
-  }
-
-  @Delete('albums/:id')
-  @Bind(Param('id'), Req())
-  async deleteAlbum(id, req) {
-    await requireRole(req, ['artist', 'admin']);
-    return this.artistService.deleteAlbum(id);
-  }
-
-  @Post('albums/:id/tracks')
-  @Bind(Param('id'), Body(), Req())
-  @HttpCode(HttpStatus.CREATED)
-  async addTrackToAlbum(id, body, req) {
-    await requireRole(req, ['artist', 'admin']);
-    return this.artistService.addTrackToAlbum(id, body || {});
-  }
-
-  @Delete('albums/:id/tracks/:trackId')
-  @Bind(Param('id'), Param('trackId'), Req())
-  async removeTrackFromAlbum(id, trackId, req) {
-    await requireRole(req, ['artist', 'admin']);
-    return this.artistService.removeTrackFromAlbum(id, trackId);
-  }
-
-  // ----------------------------------------------------
   // Artist Directory & Follow
   // ----------------------------------------------------
   @Post()

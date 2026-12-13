@@ -60,7 +60,6 @@ const AdminAuditLogsPage = () => {
             <option value="">All Targets</option>
             <option value="track">Tracks</option>
             <option value="playlist">Playlists</option>
-            <option value="album">Albums</option>
             <option value="artist">Artists</option>
             <option value="user">Users</option>
           </select>

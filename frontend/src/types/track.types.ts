@@ -2,7 +2,6 @@ export interface Track {
   id: string,
   artistId: string,
   artistName?: string,
-  albumId?: string,
   title: string,
   audioUrl: string,
   coverUrl?: string,
@@ -12,7 +11,6 @@ export interface Track {
 }
 
 export interface CreateTrackRequest {
-  albumId?: string,
   title: string,
   audio: File,
   cover?: File,

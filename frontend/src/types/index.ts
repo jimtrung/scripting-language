@@ -18,7 +18,6 @@ export interface Track {
   title: string;
   artistId: string;
   artistName?: string;
-  albumId?: string;
   audioUrl: string;
   coverUrl?: string;
   trackNumber?: number;

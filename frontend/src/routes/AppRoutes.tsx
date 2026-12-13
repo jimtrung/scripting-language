@@ -21,7 +21,6 @@ import AdminMusicPage from '@/pages/Admin/AdminMusicPage';
 import AdminTrackDetailPage from '@/pages/Admin/AdminTrackDetailPage';
 import AdminPlaylistsPage from '@/pages/Admin/AdminPlaylistsPage';
 import AdminPlaylistDetailPage from '@/pages/Admin/AdminPlaylistDetailPage';
-import AdminAlbumsPage from '@/pages/Admin/AdminAlbumsPage';
 import AdminAuditLogsPage from '@/pages/Admin/AdminAuditLogsPage';
 import AdminModerationPage from '@/pages/Admin/AdminModerationPage';
 import AdminArtistApplicationsPage from '@/pages/Admin/AdminArtistApplicationsPage';
@@ -90,7 +89,6 @@ export const AppRoutes: React.FC = () => {
               <Route path="artists" element={<AdminArtistsPage />} />
               <Route path="music" element={<AdminMusicPage />} />
               <Route path="tracks/:id" element={<AdminTrackDetailPage />} />
-              <Route path="albums" element={<AdminAlbumsPage />} />
               <Route path="playlists" element={<AdminPlaylistsPage />} />
               <Route path="playlists/:id" element={<AdminPlaylistDetailPage />} />
               <Route path="premium" element={<AdminPremiumSection />} />

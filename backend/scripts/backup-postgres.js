@@ -26,6 +26,7 @@ const {
   s3DeleteObject,
   computeGfsRetentionPruneList,
 } = require('../src/security/s3-backup-client');
+const { resolvePgBinary } = require('../src/security/backup.service');
 
 try {
   require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
@@ -130,7 +131,7 @@ async function runStreamingPgDump(outputPath) {
         dbName,
       ];
 
-  const pgDump = spawn('pg_dump', args, {
+  const pgDump = spawn(resolvePgBinary('pg_dump'), args, {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,

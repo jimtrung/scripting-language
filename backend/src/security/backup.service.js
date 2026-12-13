@@ -16,6 +16,65 @@ import { logSecurityEvent } from './security-logger';
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * Resolve PostgreSQL CLI binaries (pg_dump, pg_restore, psql).
+ * Supports PG_DUMP_PATH / PG_BIN_DIR env vars and auto-detects standard
+ * Windows PostgreSQL installations when pg_dump is not in PATH.
+ */
+export function resolvePgBinary(binaryName) {
+  const envKey = `${binaryName.toUpperCase()}_PATH`;
+  const explicitPath = (process.env[envKey] || '').trim();
+  if (explicitPath && fs.existsSync(explicitPath)) {
+    return explicitPath;
+  }
+
+  const exeName = process.platform === 'win32' ? `${binaryName}.exe` : binaryName;
+  const pgBinDir = (process.env.PG_BIN_DIR || '').trim();
+  if (pgBinDir) {
+    const candidate = path.join(pgBinDir, exeName);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (process.platform === 'win32') {
+    const roots = [
+      process.env.ProgramFiles || 'C:\\Program Files',
+      process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
+    ];
+    const candidates = [];
+    for (const root of roots) {
+      const pgRoot = path.join(root, 'PostgreSQL');
+      if (!fs.existsSync(pgRoot)) continue;
+      let entries = [];
+      try {
+        entries = fs.readdirSync(pgRoot, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      const versions = entries
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+        .sort((a, b) => (parseFloat(b) || 0) - (parseFloat(a) || 0));
+      for (const ver of versions) {
+        const binPath = path.join(pgRoot, ver, 'bin', exeName);
+        if (fs.existsSync(binPath)) {
+          candidates.push(binPath);
+        }
+        const runtimePath = path.join(pgRoot, ver, 'pgAdmin 4', 'runtime', exeName);
+        if (fs.existsSync(runtimePath)) {
+          candidates.push(runtimePath);
+        }
+      }
+    }
+    if (candidates.length > 0) {
+      return candidates[0];
+    }
+  }
+
+  return binaryName;
+}
+
 export function sha256Hex(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
@@ -206,7 +265,8 @@ export class BackupService {
             dbName,
           ];
 
-      const { stdout } = await execFileAsync('pg_dump', args, {
+      const pgDumpBin = resolvePgBinary('pg_dump');
+      const { stdout } = await execFileAsync(pgDumpBin, args, {
         encoding: 'buffer',
         maxBuffer: 256 * 1024 * 1024, // 256MB
         env: {

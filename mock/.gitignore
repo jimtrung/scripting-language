@@ -20,9 +20,13 @@ coverage.html
 go.work
 go.work.sum
 
-# Generated runtime datasets, exports & logs
+# Generated runtime datasets, exports, sessions & logs
 /data/
+/datasets/
+/exports/
+/sessions/
 /output/
+/logs/
 /mock_logs/
 *.log
 

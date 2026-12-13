@@ -20,6 +20,7 @@ import {
   resolveDateRange,
   parsePagination,
   computeDelta,
+  computeCumulativeDelta,
 } from './admin-analytics.service';
 import {
   PlaybackAnalyticsService,
@@ -118,6 +119,33 @@ describe('Admin Music Analytics & Content Management', () => {
         previous: 0,
         change_percent: 0,
         trend: 'flat',
+      });
+    });
+
+    it('computes accurate cumulative total growth percentages', () => {
+      // 8 before period + 2 added = 10 total => +25%
+      expect(computeCumulativeDelta(10, 2)).toEqual({
+        total: 10,
+        value: 2,
+        previous: 8,
+        change_percent: 25,
+        trend: 'up',
+      });
+      // 10 before period + 0 added = 10 total => 0%
+      expect(computeCumulativeDelta(10, 0)).toEqual({
+        total: 10,
+        value: 0,
+        previous: 10,
+        change_percent: 0,
+        trend: 'flat',
+      });
+      // 0 before period + 5 added = 5 total => +100%
+      expect(computeCumulativeDelta(5, 5)).toEqual({
+        total: 5,
+        value: 5,
+        previous: 0,
+        change_percent: 100,
+        trend: 'up',
       });
     });
   });

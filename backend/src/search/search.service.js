@@ -22,7 +22,6 @@ export class SearchService {
       query,
       tracks,
       artists: matchedArtists,
-      albums: [],
     };
   }
 }

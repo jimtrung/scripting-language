@@ -432,18 +432,16 @@ export class AdminService {
   }
 
   async getCatalog() {
-    const [users, artists, tracks, albums] = await Promise.all([
+    const [users, artists, tracks] = await Promise.all([
       this.getUsers(),
       this.getArtists(),
       query('SELECT count(*)::int AS count FROM tracks'),
-      query('SELECT count(*)::int AS count FROM albums'),
     ]);
 
     return {
       users,
       artists,
       tracks_count: tracks.rows[0].count,
-      albums_count: albums.rows[0].count,
     };
   }
 }

@@ -11,7 +11,6 @@ export interface SearchResponse {
     avatarUrl?: string;
     isVerified?: boolean;
   }>;
-  albums: Array<any>;
 }
 
 export const trackApi = {

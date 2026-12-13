@@ -57,8 +57,7 @@ const AdminTrackDetailPage = () => {
             <span className={styles.pageOverline}>TRACK ANALYTICS</span>
             <h2 className={styles.pageTitle}>{track?.title || 'Track Details'}</h2>
             <p className={styles.pageSub}>
-              {track?.artistName || 'Unknown Artist'}
-              {track?.albumTitle ? ` · ${track.albumTitle}` : ''} · {track?.genre || 'Uncategorized'} ·{' '}
+              {track?.artistName || 'Unknown Artist'} · {track?.genre || 'Uncategorized'} ·{' '}
               Status: {track?.status || 'published'}
             </p>
           </div>

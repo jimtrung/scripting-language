@@ -18,7 +18,8 @@ import chartStyles from './components/AdminCharts.module.css';
 import styles from './AdminLayout.module.css';
 
 const AdminDashboardPage = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
   const [rangeQuery, setRangeQuery] = useState<AnalyticsRangeQuery>({ range: '30d' });
   const [overview, setOverview] = useState<any>(null);
   const [streams, setStreams] = useState<any>(null);
@@ -57,31 +58,31 @@ const AdminDashboardPage = () => {
 
   const kpis = overview?.kpis || {};
   const streamSeries = (streams?.streamsOverTime || []).map((r: any) => ({
-    label: formatBucketLabel(r.bucket),
+    label: formatBucketLabel(r.bucket, lang),
     value: Number(r.streams || 0),
   }));
   const durationSeries = (streams?.streamsOverTime || []).map((r: any) => ({
-    label: formatBucketLabel(r.bucket),
+    label: formatBucketLabel(r.bucket, lang),
     value: Number(r.durationSeconds || 0),
   }));
   const regSeries = (streams?.registrationsOverTime || []).map((r: any) => ({
-    label: formatBucketLabel(r.bucket),
+    label: formatBucketLabel(r.bucket, lang),
     value: Number(r.registrations || 0),
   }));
   const activeSeries = (streams?.streamsOverTime || []).map((r: any) => ({
-    label: formatBucketLabel(r.bucket),
+    label: formatBucketLabel(r.bucket, lang),
     value: Number(r.activeUsers || 0),
   }));
   const uploadSeries = (streams?.uploadsOverTime || []).map((r: any) => ({
-    label: formatBucketLabel(r.bucket),
+    label: formatBucketLabel(r.bucket, lang),
     value: Number(r.uploads || 0),
   }));
   const playlistSeries = (streams?.playlistsOverTime || []).map((r: any) => ({
-    label: formatBucketLabel(r.bucket),
+    label: formatBucketLabel(r.bucket, lang),
     value: Number(r.playlistsCreated || 0),
   }));
   const genreSlices = (genres?.genres || []).map((g: any) => ({
-    label: g.genre,
+    label: !g.genre || g.genre === 'Uncategorized' ? t('admin.analytics.uncategorized') : g.genre,
     value: Number(g.streams || 0),
     sharePercent: Number(g.sharePercent || 0),
   }));
@@ -93,7 +94,7 @@ const AdminDashboardPage = () => {
           <span className={styles.pageOverline}>{t('admin.dashboard.overline')}</span>
           <h2 className={styles.pageTitle}>{t('common.dashboard')}</h2>
           <p className={styles.pageSub}>
-            Real-time platform KPIs, streaming analytics, engagement trends, and content health.
+            {t('admin.dashboard.overviewSubtitle')}
           </p>
         </div>
         <div className={styles.toolbar}>
@@ -110,75 +111,73 @@ const AdminDashboardPage = () => {
         <AdminLoadingSkeleton rows={6} />
       ) : (
         <>
-          {/* 10 Platform KPI Cards */}
+          {/* Platform KPI Cards */}
           <section className={chartStyles.kpiGrid} aria-label="Platform KPIs">
             <KpiCard
-              label="Registered Users"
+              label={t('admin.dashboard.kpiRegisteredUsers')}
               value={kpis.totalUsers?.total ?? 0}
-              sub={`+${kpis.totalUsers?.value ?? 0} in period`}
+              sub={t('admin.dashboard.kpiInPeriod', { count: kpis.totalUsers?.value ?? 0 })}
               changePercent={kpis.totalUsers?.changePercent}
               trend={kpis.totalUsers?.trend}
             />
             <KpiCard
-              label="Active Users"
+              label={t('admin.dashboard.kpiActiveUsers')}
               value={kpis.activeUsers?.value ?? 0}
-              sub="Distinct listeners"
+              sub={t('admin.dashboard.kpiDistinctListeners')}
               changePercent={kpis.activeUsers?.changePercent}
               trend={kpis.activeUsers?.trend}
             />
             <KpiCard
-              label="Total Tracks"
+              label={t('admin.dashboard.kpiTotalTracks')}
               value={kpis.totalTracks?.total ?? 0}
-              sub={`+${kpis.totalTracks?.value ?? 0} uploaded`}
+              sub={t('admin.dashboard.kpiUploaded', { count: kpis.totalTracks?.value ?? 0 })}
               changePercent={kpis.totalTracks?.changePercent}
               trend={kpis.totalTracks?.trend}
             />
             <KpiCard
-              label="Total Albums"
-              value={kpis.totalAlbums?.total ?? 0}
-              sub={`+${kpis.totalAlbums?.value ?? 0} in period`}
-              changePercent={kpis.totalAlbums?.changePercent}
-              trend={kpis.totalAlbums?.trend}
-            />
-            <KpiCard
-              label="Total Artists"
+              label={t('admin.dashboard.kpiTotalArtists')}
               value={kpis.totalArtists?.total ?? 0}
-              sub={`+${kpis.totalArtists?.value ?? 0} in period`}
+              sub={t('admin.dashboard.kpiInPeriod', { count: kpis.totalArtists?.value ?? 0 })}
               changePercent={kpis.totalArtists?.changePercent}
               trend={kpis.totalArtists?.trend}
             />
             <KpiCard
-              label="Total Playlists"
+              label={t('admin.dashboard.kpiTotalPlaylists')}
               value={kpis.totalPlaylists?.total ?? 0}
-              sub={`+${kpis.totalPlaylists?.value ?? 0} created`}
+              sub={t('admin.dashboard.kpiCreated', { count: kpis.totalPlaylists?.value ?? 0 })}
               changePercent={kpis.totalPlaylists?.changePercent}
               trend={kpis.totalPlaylists?.trend}
             />
             <KpiCard
-              label="Listening Sessions"
+              label={t('admin.dashboard.kpiListeningSessions')}
               value={kpis.listeningSessions?.value ?? 0}
-              sub="Selected period"
+              sub={t('admin.dashboard.kpiSelectedPeriod')}
               changePercent={kpis.listeningSessions?.changePercent}
               trend={kpis.listeningSessions?.trend}
             />
             <KpiCard
-              label="Qualified Streams"
+              label={t('admin.dashboard.kpiQualifiedStreams')}
               value={kpis.totalStreams?.value ?? 0}
-              sub={`Lifetime: ${(kpis.totalStreams?.lifetime ?? 0).toLocaleString()}`}
+              sub={t('admin.dashboard.kpiLifetime', {
+                count: (kpis.totalStreams?.lifetime ?? 0).toLocaleString(),
+              })}
               changePercent={kpis.totalStreams?.changePercent}
               trend={kpis.totalStreams?.trend}
             />
             <KpiCard
-              label="Listening Duration"
-              value={formatDurationCompact(kpis.listeningDurationSeconds?.value ?? 0)}
-              sub="Accumulated playback"
+              label={t('admin.dashboard.kpiListeningDuration')}
+              value={formatDurationCompact(kpis.listeningDurationSeconds?.value ?? 0, lang)}
+              sub={t('admin.dashboard.kpiAccumulatedPlayback')}
               changePercent={kpis.listeningDurationSeconds?.changePercent}
               trend={kpis.listeningDurationSeconds?.trend}
             />
             <KpiCard
-              label="Storage Usage"
+              label={t('admin.dashboard.kpiStorageUsage')}
               value={formatBytes(kpis.storageUsageBytes?.value ?? 0)}
-              sub={`Audio: ${formatBytes(kpis.storageUsageBytes?.tracksBytes ?? 0)} · Backups: ${formatBytes(kpis.storageUsageBytes?.backupsBytes ?? 0)}`}
+              sub={t('admin.dashboard.kpiStorageBreakdown', {
+                audio: formatBytes(kpis.storageUsageBytes?.tracksBytes ?? 0),
+                backups: formatBytes(kpis.storageUsageBytes?.backupsBytes ?? 0),
+              })}
             />
           </section>
 
@@ -186,21 +185,21 @@ const AdminDashboardPage = () => {
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Streams Over Time</h3>
-                <Link to="/admin/analytics" className={styles.btn}>Deep Dive</Link>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.streamsOverTime')}</h3>
+                <Link to="/admin/analytics" className={styles.btn}>{t('admin.dashboard.deepDive')}</Link>
               </div>
-              <LineAreaChart data={streamSeries} color="#D8FF4F" ariaLabel="Streams over time" />
+              <LineAreaChart data={streamSeries} color="#D8FF4F" ariaLabel={t('admin.dashboard.streamsOverTime')} />
             </section>
 
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Listening Duration Over Time</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.listeningDurationOverTime')}</h3>
               </div>
               <LineAreaChart
                 data={durationSeries}
                 color="#8AB4FF"
-                valueFormatter={formatDurationCompact}
-                ariaLabel="Listening duration over time"
+                valueFormatter={(v) => formatDurationCompact(v, lang)}
+                ariaLabel={t('admin.dashboard.listeningDurationOverTime')}
               />
             </section>
           </div>
@@ -209,16 +208,16 @@ const AdminDashboardPage = () => {
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>New User Registrations</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.newUserRegistrations')}</h3>
               </div>
-              <LineAreaChart data={regSeries} color="#5FD7A5" ariaLabel="New registrations" />
+              <LineAreaChart data={regSeries} color="#5FD7A5" ariaLabel={t('admin.dashboard.newUserRegistrations')} />
             </section>
 
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Active Users Over Time</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.activeUsersOverTime')}</h3>
               </div>
-              <LineAreaChart data={activeSeries} color="#FF6A4D" ariaLabel="Active users over time" />
+              <LineAreaChart data={activeSeries} color="#FF6A4D" ariaLabel={t('admin.dashboard.activeUsersOverTime')} />
             </section>
           </div>
 
@@ -226,20 +225,20 @@ const AdminDashboardPage = () => {
           <div className={styles.twoColGrid}>
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Track Uploads &amp; Playlist Creations</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.uploadsAndPlaylists')}</h3>
               </div>
-              <p className={styles.pageSub} style={{ marginBottom: 8 }}>Track Uploads</p>
-              <LineAreaChart data={uploadSeries} color="#E7C26B" height={130} ariaLabel="Track upload trends" />
-              <p className={styles.pageSub} style={{ marginTop: 12, marginBottom: 8 }}>Playlists Created</p>
-              <LineAreaChart data={playlistSeries} color="#B9A7FF" height={130} ariaLabel="Playlist creation trends" />
+              <p className={styles.pageSub} style={{ marginBottom: 8 }}>{t('admin.dashboard.trackUploads')}</p>
+              <LineAreaChart data={uploadSeries} color="#E7C26B" height={130} ariaLabel={t('admin.dashboard.trackUploads')} />
+              <p className={styles.pageSub} style={{ marginTop: 12, marginBottom: 8 }}>{t('admin.dashboard.playlistsCreated')}</p>
+              <LineAreaChart data={playlistSeries} color="#B9A7FF" height={130} ariaLabel={t('admin.dashboard.playlistsCreated')} />
             </section>
 
             <section className={styles.card}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Most Popular Genres</h3>
-                <Link to="/admin/analytics" className={styles.btn}>All Genres</Link>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.mostPopularGenres')}</h3>
+                <Link to="/admin/analytics" className={styles.btn}>{t('admin.dashboard.allGenres')}</Link>
               </div>
-              <DonutChart slices={genreSlices} ariaLabel="Popular genres distribution" />
+              <DonutChart slices={genreSlices} ariaLabel={t('admin.dashboard.mostPopularGenres')} />
             </section>
           </div>
 
@@ -247,9 +246,9 @@ const AdminDashboardPage = () => {
           <section className={styles.card}>
             <div className={styles.cardHeader}>
               <div>
-                <h3 className={styles.cardTitle}>Listening Activity by Hour &amp; Day of Week</h3>
+                <h3 className={styles.cardTitle}>{t('admin.dashboard.activityHeatmapTitle')}</h3>
                 <p className={styles.pageSub} style={{ marginTop: 2 }}>
-                  UTC hour distribution across all qualified streams in the selected range.
+                  {t('admin.dashboard.activityHeatmapDesc')}
                 </p>
               </div>
             </div>
@@ -281,7 +280,7 @@ const AdminDashboardPage = () => {
                         return (
                           <tr key={u.id}>
                             <td><strong>{u.username}</strong></td>
-                            <td><span className={styles.badge}>{u.role || 'listener'}</span></td>
+                            <td><span className={styles.badge}>{t(`admin.common.${String(u.role || 'listener').toLowerCase()}`, { defaultValue: u.role || 'listener' })}</span></td>
                             <td>
                               <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
                                 {verified ? t('admin.common.verified') : t('admin.common.pending')}
