@@ -20,7 +20,8 @@ coverage.html
 go.work
 go.work.sum
 
-# Generated runtime datasets, exports, sessions & logs
+# Generated runtime datasets, exports, sessions, logs & local media assets
+/assets/
 /data/
 /datasets/
 /exports/

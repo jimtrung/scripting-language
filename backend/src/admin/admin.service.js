@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import crypto from 'crypto';
 import { query, withTransaction, isUuid } from '../database/pool';
+import { computeDelta } from './admin-analytics.service';
 import {
   resolveArtistAvatar,
   resolveStoredAvatar,
@@ -74,21 +75,11 @@ export class AdminService {
 
       const curRev = Number(revWindowRes.rows[0]?.current_30d || 0);
       const prevRev = Number(revWindowRes.rows[0]?.prev_30d || 0);
-      revenueGrowth =
-        prevRev > 0
-          ? Number((((curRev - prevRev) / prevRev) * 100).toFixed(1))
-          : curRev > 0
-            ? 100
-            : 0;
+      revenueGrowth = computeDelta(curRev, prevRev).change_percent;
 
       const curUsers = Number(userWindowRes.rows[0]?.current_30d || 0);
       const prevUsers = Number(userWindowRes.rows[0]?.prev_30d || 0);
-      userGrowth =
-        prevUsers > 0
-          ? Number((((curUsers - prevUsers) / prevUsers) * 100).toFixed(1))
-          : curUsers > 0
-            ? 100
-            : 0;
+      userGrowth = computeDelta(curUsers, prevUsers).change_percent;
 
       monthlyRevenue = monthlyRes.rows.map((r) => ({
         month: r.month,

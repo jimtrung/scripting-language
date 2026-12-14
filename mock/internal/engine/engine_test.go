@@ -119,9 +119,9 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 					t.Errorf("invalid follow created_at %q: %v", body.CreatedAt, err)
 				} else {
 					now := time.Now().UTC().Add(2 * time.Second)
-					oldest := time.Now().UTC().Add(-7*24*time.Hour - 2*time.Second)
+					oldest := time.Now().UTC().Add(-8*24*time.Hour - 2*time.Second)
 					if parsed.Before(oldest) || parsed.After(now) {
-						t.Errorf("follow created_at %s outside [now-7d, now]", parsed)
+						t.Errorf("follow created_at %s outside [now-8d, now]", parsed)
 					}
 				}
 			}
@@ -159,9 +159,9 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 					t.Errorf("invalid listened_at timestamp %q: %v", body.ListenedAt, err)
 				} else {
 					now := time.Now().UTC().Add(2 * time.Second)
-					oldest := time.Now().UTC().Add(-7*24*time.Hour - 2*time.Second)
+					oldest := time.Now().UTC().Add(-8*24*time.Hour - 2*time.Second)
 					if parsed.Before(oldest) || parsed.After(now) {
-						t.Errorf("listened_at %s outside [now-7d, now]", parsed)
+						t.Errorf("listened_at %s outside [now-8d, now]", parsed)
 					}
 				}
 			}
@@ -408,14 +408,14 @@ func TestRandomTimestampLast7DaysRange(t *testing.T) {
 		ts := randomTimestampLast7Days(rng)
 		after := time.Now().UTC()
 
-		minAllowed := before.Add(-7*24*time.Hour - time.Second)
+		minAllowed := before.Add(-8*24*time.Hour - time.Second)
 		maxAllowed := after.Add(time.Second)
 		if ts.Before(minAllowed) || ts.After(maxAllowed) {
 			t.Fatalf("timestamp %s out of range [%s, %s]", ts, minAllowed, maxAllowed)
 		}
 		seenDays[ts.Format("2006-01-02")] = true
 	}
-	if len(seenDays) < 4 {
-		t.Fatalf("expected timestamps distributed across multiple days in the last 7 days, got %d distinct day(s)", len(seenDays))
+	if len(seenDays) < 5 {
+		t.Fatalf("expected timestamps distributed across multiple days in the last 8 days, got %d distinct day(s)", len(seenDays))
 	}
 }

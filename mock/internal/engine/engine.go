@@ -71,6 +71,7 @@ type Engine struct {
 	playlistNames []string
 	genres        []string
 	avatarFiles   []string
+	coverFiles    []string
 	songFiles     []string
 
 	tokenMu    sync.RWMutex
@@ -110,6 +111,7 @@ func New(
 		}),
 		genres:      []string{"Pop", "V-Pop", "Indie", "Electronic", "Lo-Fi", "R&B", "Hip-Hop", "Acoustic"},
 		avatarFiles: listAssetFiles(filepath.Join(cfg.AssetsDir, "avatars"), ".png", ".jpg", ".jpeg", ".webp"),
+		coverFiles:  listAssetFiles(filepath.Join(cfg.AssetsDir, "covers"), ".png", ".jpg", ".jpeg", ".webp"),
 		songFiles:   listAssetFiles(filepath.Join(cfg.AssetsDir, "songs"), ".mp3", ".wav", ".ogg", ".flac"),
 	}
 	e.Actions = NewActionRegistry()
@@ -821,10 +823,10 @@ func (e *Engine) launchRun(
 
 // --- Simulated Timestamp Helper ---
 
-const simulatedHistoryWindow = 7 * 24 * time.Hour
+const simulatedHistoryWindow = 8 * 24 * time.Hour
 
 // randomTimestampLast7Days returns a random UTC timestamp uniformly distributed
-// between 7 days ago and now.
+// between 8 days ago and now.
 func randomTimestampLast7Days(rng *rand.Rand) time.Time {
 	now := time.Now().UTC()
 	var offsetNs int64
@@ -1081,7 +1083,9 @@ func (e *Engine) uploadSingleTrack(
 	if len(e.songFiles) > 0 {
 		audioPath = e.songFiles[rng.Intn(len(e.songFiles))]
 	}
-	if len(e.avatarFiles) > 0 {
+	if len(e.coverFiles) > 0 {
+		coverPath = e.coverFiles[rng.Intn(len(e.coverFiles))]
+	} else if len(e.avatarFiles) > 0 {
 		coverPath = e.avatarFiles[rng.Intn(len(e.avatarFiles))]
 	}
 	dto, err := e.API.CreateTrack(ctx, token, artist.ID, title, dur, trackNum, rng.Float64() < 0.15, audioPath, coverPath, randomTimestampLast7Days(rng))

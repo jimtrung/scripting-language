@@ -60,6 +60,7 @@ pids/
 *.pid.lock
 
 # Go binaries & mock runtime artifacts
+mock/assets/
 mock/bin/
 mock/data/
 mock/datasets/
