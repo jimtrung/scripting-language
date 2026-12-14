@@ -52,6 +52,11 @@ const HomePage = () => {
 
   const playAlbum = (tracks: Track[], startIndex = 0) => {
     if (tracks.length === 0) return;
+    const first = tracks[startIndex] || tracks[0];
+    if (first && Boolean(first.isPremiumOnly || (first as any).is_premium_only) && !isUserPremium) {
+      dispatch(openPremiumGate(first));
+      return;
+    }
     dispatch(setQueue({ tracks, startIndex }));
   };
 

@@ -2,6 +2,8 @@ import { useDispatch } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { setQueue, setIsPlaying } from '@/store/playerSlice';
+import { openPremiumGate } from '@/store/uiSlice';
+import { useAuth } from '@/hooks/useAuth';
 import { getCoverUrl, DEFAULT_PLAYLIST_COVER } from '@/utils/urlUtil';
 import { fallbackArtwork } from '@/utils/artwork';
 import { Icon } from '@/components/Icons/Icons';
@@ -16,11 +18,23 @@ interface PlaylistCardProps {
 const PlaylistCard = ({ playlist }: PlaylistCardProps) => {
   const dispatch = useDispatch();
   const { t } = useTranslation();
+  const { profile, user } = useAuth();
+  const isUserPremium = Boolean(
+    profile?.isPremium ||
+      (profile as any)?.is_premium ||
+      user?.isPremium ||
+      user?.is_premium,
+  );
 
   const tracks = (playlist as Playlist & { tracksData?: Track[] }).tracksData ?? [];
 
   const handlePlay = () => {
     if (tracks.length > 0) {
+      const first = tracks[0];
+      if (first && Boolean(first.isPremiumOnly || (first as any).is_premium_only) && !isUserPremium) {
+        dispatch(openPremiumGate(first));
+        return;
+      }
       dispatch(setQueue({ tracks, startIndex: 0 }));
       dispatch(setIsPlaying(true));
     }

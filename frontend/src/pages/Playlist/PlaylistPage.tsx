@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { setQueue, setIsPlaying, toggleShuffle } from '../../store/playerSlice';
+import { openPremiumGate } from '../../store/uiSlice';
 import { upsertPlaylist } from '../../store/homeDataSlice';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { getImageVariantUrl } from '../../utils/imageVariants';
@@ -157,6 +158,12 @@ const PlaylistPage = () => {
 
   const handlePlayAll = () => {
     if (tracks.length > 0) {
+      const isUserPremium = Boolean(profile?.isPremium || (profile as any)?.is_premium);
+      const first = tracks[0];
+      if (first && Boolean(first.isPremiumOnly || (first as any).is_premium_only) && !isUserPremium) {
+        dispatch(openPremiumGate(first));
+        return;
+      }
       dispatch(setQueue({ tracks, startIndex: 0 }));
       dispatch(setIsPlaying(true));
     }

@@ -20,6 +20,9 @@ export const mapPlaylistDTOToPlaylist = (
     coverUrl: t.track.coverUrl,
     trackNumber: t.track.trackNumber,
     duration: t.track.duration || 0,
+    isPremiumOnly: Boolean(
+      (t.track as any).isPremiumOnly ?? (t.track as any).is_premium_only,
+    ),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }));
