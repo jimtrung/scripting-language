@@ -1,11 +1,6 @@
 # Automatic Let's Encrypt HTTPS reverse proxy for jimtrung.xyz
 # Place at /etc/caddy/Caddyfile on your VPS (with HTTP_PORT=8080 in .env.production)
 
-# Block direct IP access over HTTP (domain-only access)
-http://180.93.43.29 {
-    abort
-}
-
 www.jimtrung.xyz {
     redir https://jimtrung.xyz{uri} permanent
 }
