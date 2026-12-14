@@ -39,11 +39,40 @@
   --accent-lilac: #b9a7ff;
   --accent-mint: #5fd7a5;
 
-  /* Status */
+  /* Status & semantic interaction colors */
   --status-active: #5fd7a5;
+  --status-success: #5fd7a5;
+  --status-success-bg: rgba(95, 215, 165, 0.14);
+  --status-success-border: rgba(95, 215, 165, 0.38);
   --status-active-glow: rgba(95, 215, 165, 0.3);
+
   --status-warning: #e7c26b;
+  --status-warning-bg: rgba(231, 194, 107, 0.14);
+  --status-warning-border: rgba(231, 194, 107, 0.4);
+
   --status-error: #ff7a6e;
+  --status-destructive: #ff7a6e;
+  --status-error-bg: rgba(255, 122, 110, 0.14);
+  --status-error-border: rgba(255, 122, 110, 0.42);
+
+  --status-info: #7db4ff;
+  --status-info-bg: rgba(125, 180, 255, 0.14);
+  --status-info-border: rgba(125, 180, 255, 0.38);
+
+  --status-purple: #c0aeff;
+  --status-purple-bg: rgba(192, 174, 255, 0.14);
+  --status-purple-border: rgba(192, 174, 255, 0.38);
+
+  /* Consistent multi-series chart palette */
+  --chart-1: #d8ff4f;
+  --chart-2: #7db4ff;
+  --chart-3: #5fd7a5;
+  --chart-4: #e7c26b;
+  --chart-5: #ff7a6e;
+  --chart-6: #c0aeff;
+
+  /* Table & elevated surface layers */
+  --surface-table-header: #16161b;
 
   /* Hairlines */
   --border-subtle: rgba(244, 241, 234, 0.08);
@@ -119,16 +148,27 @@
   --z-context-menu: 600;
   --z-tooltip: 700;
 
-  /* Skill-palette aliases (documentation parity) */
+  /* Semantic design-system aliases */
   --color-background: var(--bg-primary);
   --color-foreground: var(--text-primary);
   --color-card: var(--bg-secondary);
   --color-card-foreground: var(--text-primary);
+  --color-popover: var(--bg-elevated);
   --color-muted: var(--bg-tertiary);
   --color-muted-foreground: var(--text-muted);
   --color-border: var(--border-subtle);
+  --color-input: var(--bg-tertiary);
+  --color-primary: var(--accent-primary);
+  --color-primary-foreground: var(--accent-ink);
+  --color-secondary: var(--accent-2);
   --color-accent: var(--accent-primary);
   --color-on-accent: var(--accent-ink);
+  --color-destructive: var(--status-error);
+  --color-success: var(--status-success);
+  --color-warning: var(--status-warning);
+  --color-info: var(--status-info);
+  --color-sidebar: var(--bg-secondary);
+  --color-sidebar-foreground: var(--text-primary);
   --color-ring: var(--focus-ring);
 }
 
@@ -168,9 +208,36 @@
   --shadow-md: 0 10px 26px rgba(20, 20, 22, 0.14);
   --shadow-lg: 0 24px 50px rgba(20, 20, 22, 0.18);
 
-  --status-active: #1c6b52;
-  --status-warning: #8a5a00;
+  --status-active: #15694e;
+  --status-success: #15694e;
+  --status-success-bg: rgba(21, 105, 78, 0.11);
+  --status-success-border: rgba(21, 105, 78, 0.34);
+
+  --status-warning: #8a5600;
+  --status-warning-bg: rgba(138, 86, 0, 0.11);
+  --status-warning-border: rgba(138, 86, 0, 0.34);
+
   --status-error: #b3261a;
+  --status-destructive: #b3261a;
+  --status-error-bg: rgba(179, 38, 26, 0.1);
+  --status-error-border: rgba(179, 38, 26, 0.34);
+
+  --status-info: #1d57a8;
+  --status-info-bg: rgba(29, 87, 168, 0.1);
+  --status-info-border: rgba(29, 87, 168, 0.34);
+
+  --status-purple: #5b3da8;
+  --status-purple-bg: rgba(91, 61, 168, 0.1);
+  --status-purple-border: rgba(91, 61, 168, 0.34);
+
+  --chart-1: #476100;
+  --chart-2: #1d57a8;
+  --chart-3: #15694e;
+  --chart-4: #9a6000;
+  --chart-5: #b3261a;
+  --chart-6: #5b3da8;
+
+  --surface-table-header: #ebe7dc;
 
   /* Theme-aware hero & artwork scrims (warm paper) */
   --hero-scrim-h: linear-gradient(90deg, rgba(250, 248, 242, 0.96) 0%, rgba(250, 248, 242, 0.84) 48%, rgba(250, 248, 242, 0.32) 100%);

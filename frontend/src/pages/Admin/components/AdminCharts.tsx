@@ -126,18 +126,32 @@ export const DateRangeFilter = ({
   );
 };
 
+export type KpiAccentTone = 'lime' | 'blue' | 'green' | 'amber' | 'coral' | 'purple' | 'neutral';
+
+const KPI_TONE_CLASS: Record<KpiAccentTone, string> = {
+  lime: styles.kpiToneLime,
+  blue: styles.kpiToneBlue,
+  green: styles.kpiToneGreen,
+  amber: styles.kpiToneAmber,
+  coral: styles.kpiToneCoral,
+  purple: styles.kpiTonePurple,
+  neutral: styles.kpiToneNeutral,
+};
+
 export const KpiCard = ({
   label,
   value,
   sub,
   changePercent,
   trend,
+  accent = 'neutral',
 }: {
   label: string;
   value: string | number;
   sub?: string;
   changePercent?: number;
   trend?: 'up' | 'down' | 'flat';
+  accent?: KpiAccentTone;
 }) => {
   const { t } = useTranslation();
   const deltaClass =
@@ -145,9 +159,10 @@ export const KpiCard = ({
   const arrow = trend === 'up' ? '▲' : trend === 'down' ? '▼' : '•';
 
   return (
-    <article className={styles.kpiCard}>
+    <article className={`${styles.kpiCard} ${KPI_TONE_CLASS[accent]}`}>
       <div className={styles.kpiHeader}>
         <span className={styles.kpiLabel}>{label}</span>
+        {accent !== 'neutral' && <span className={styles.kpiDot} aria-hidden="true" />}
       </div>
       <div className={styles.kpiValue}>{typeof value === 'number' ? value.toLocaleString() : value}</div>
       <div className={styles.kpiFoot}>

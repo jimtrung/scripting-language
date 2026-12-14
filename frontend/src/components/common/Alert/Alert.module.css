@@ -15,19 +15,25 @@
 }
 
 .error {
-  background-color: rgba(255, 122, 110, 0.08);
-  border-color: rgba(255, 122, 110, 0.32);
+  background-color: var(--status-error-bg);
+  border-color: var(--status-error-border);
   color: var(--status-error);
 }
 
 .success {
-  background-color: rgba(95, 215, 165, 0.08);
-  border-color: rgba(95, 215, 165, 0.32);
-  color: var(--status-active);
+  background-color: var(--status-success-bg);
+  border-color: var(--status-success-border);
+  color: var(--status-success);
+}
+
+.warning {
+  background-color: var(--status-warning-bg);
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
 }
 
 .info {
-  background-color: var(--bg-tertiary);
-  border-color: var(--border-subtle);
-  color: var(--text-secondary);
+  background-color: var(--status-info-bg);
+  border-color: var(--status-info-border);
+  color: var(--status-info);
 }

@@ -254,7 +254,7 @@ const AdminArtistsPage = () => {
                     </td>
                     <td className={styles.monoCell}>{a.followersNum.toLocaleString()}</td>
                     <td>
-                      <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
+                      <span className={`${styles.badge} ${verified ? styles.badgeSuccess : styles.badgeWarn}`}>
                         {verified ? t('admin.common.verified') : t('admin.common.pending')}
                       </span>
                     </td>

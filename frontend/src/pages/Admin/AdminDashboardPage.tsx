@@ -15,6 +15,11 @@ import {
   formatDurationCompact,
 } from './components/AdminCharts';
 import chartStyles from './components/AdminCharts.module.css';
+import {
+  badgeClassForTone,
+  getRoleBadgeTone,
+  getStatusBadgeTone,
+} from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const AdminDashboardPage = () => {
@@ -119,6 +124,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiInPeriod', { count: kpis.totalUsers?.value ?? 0 })}
               changePercent={kpis.totalUsers?.changePercent}
               trend={kpis.totalUsers?.trend}
+              accent="blue"
             />
             <KpiCard
               label={t('admin.dashboard.kpiActiveUsers')}
@@ -126,6 +132,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiDistinctListeners')}
               changePercent={kpis.activeUsers?.changePercent}
               trend={kpis.activeUsers?.trend}
+              accent="green"
             />
             <KpiCard
               label={t('admin.dashboard.kpiTotalTracks')}
@@ -133,6 +140,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiUploaded', { count: kpis.totalTracks?.value ?? 0 })}
               changePercent={kpis.totalTracks?.changePercent}
               trend={kpis.totalTracks?.trend}
+              accent="lime"
             />
             <KpiCard
               label={t('admin.dashboard.kpiTotalArtists')}
@@ -140,6 +148,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiInPeriod', { count: kpis.totalArtists?.value ?? 0 })}
               changePercent={kpis.totalArtists?.changePercent}
               trend={kpis.totalArtists?.trend}
+              accent="purple"
             />
             <KpiCard
               label={t('admin.dashboard.kpiTotalPlaylists')}
@@ -147,6 +156,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiCreated', { count: kpis.totalPlaylists?.value ?? 0 })}
               changePercent={kpis.totalPlaylists?.changePercent}
               trend={kpis.totalPlaylists?.trend}
+              accent="amber"
             />
             <KpiCard
               label={t('admin.dashboard.kpiListeningSessions')}
@@ -154,6 +164,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiSelectedPeriod')}
               changePercent={kpis.listeningSessions?.changePercent}
               trend={kpis.listeningSessions?.trend}
+              accent="purple"
             />
             <KpiCard
               label={t('admin.dashboard.kpiQualifiedStreams')}
@@ -163,6 +174,7 @@ const AdminDashboardPage = () => {
               })}
               changePercent={kpis.totalStreams?.changePercent}
               trend={kpis.totalStreams?.trend}
+              accent="lime"
             />
             <KpiCard
               label={t('admin.dashboard.kpiListeningDuration')}
@@ -170,6 +182,7 @@ const AdminDashboardPage = () => {
               sub={t('admin.dashboard.kpiAccumulatedPlayback')}
               changePercent={kpis.listeningDurationSeconds?.changePercent}
               trend={kpis.listeningDurationSeconds?.trend}
+              accent="blue"
             />
             <KpiCard
               label={t('admin.dashboard.kpiStorageUsage')}
@@ -178,6 +191,7 @@ const AdminDashboardPage = () => {
                 audio: formatBytes(kpis.storageUsageBytes?.tracksBytes ?? 0),
                 backups: formatBytes(kpis.storageUsageBytes?.backupsBytes ?? 0),
               })}
+              accent="neutral"
             />
           </section>
 
@@ -280,9 +294,13 @@ const AdminDashboardPage = () => {
                         return (
                           <tr key={u.id}>
                             <td><strong>{u.username}</strong></td>
-                            <td><span className={styles.badge}>{t(`admin.common.${String(u.role || 'listener').toLowerCase()}`, { defaultValue: u.role || 'listener' })}</span></td>
                             <td>
-                              <span className={`${styles.badge} ${verified ? styles.badgeAccent : styles.badgeWarn}`}>
+                              <span className={badgeClassForTone(styles, getRoleBadgeTone(u.role))}>
+                                {t(`admin.common.${String(u.role || 'listener').toLowerCase()}`, { defaultValue: u.role || 'listener' })}
+                              </span>
+                            </td>
+                            <td>
+                              <span className={badgeClassForTone(styles, verified ? 'success' : 'warning')}>
                                 {verified ? t('admin.common.verified') : t('admin.common.pending')}
                               </span>
                             </td>
@@ -317,7 +335,11 @@ const AdminDashboardPage = () => {
                         <tr key={p.id}>
                           <td className={styles.monoCell}>{p.referenceCode}</td>
                           <td className={styles.monoCell}>{formatVnd(p.amount)}</td>
-                          <td><span className={styles.badge}>{p.status}</span></td>
+                          <td>
+                            <span className={badgeClassForTone(styles, getStatusBadgeTone(p.status))}>
+                              {p.status}
+                            </span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

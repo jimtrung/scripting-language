@@ -5,6 +5,7 @@ import { setTheme } from '../../store/uiSlice';
 import { setAutoplay } from '../../store/playerSlice';
 import { Icon } from '../../components/Icons/Icons';
 import Button from '../../components/Shared/Button';
+import OAuthProviderIcon from '../../components/Icons/OAuthProviderIcon';
 import Alert from '../../components/common/Alert';
 import { authApi } from '../../api/auth.api';
 import TwoFactorSecurityCard from './TwoFactorSecurityCard';
@@ -224,15 +225,19 @@ const SettingsPage = () => {
               </span>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {oauthAccounts.map((acc) => (
-                <Button
-                  key={acc.id || acc.provider}
-                  variant="secondary"
-                  onClick={() => handleUnlinkOAuth(acc.provider)}
-                >
-                  {t('security.unlinkProvider', { provider: acc.provider, email: acc.email || t('security.linked') })}
-                </Button>
-              ))}
+              {oauthAccounts.map((acc) => {
+                const label = acc.provider === 'google' ? 'Google' : acc.provider === 'github' ? 'GitHub' : acc.provider;
+                return (
+                  <Button
+                    key={acc.id || acc.provider}
+                    variant="secondary"
+                    onClick={() => handleUnlinkOAuth(acc.provider)}
+                  >
+                    <OAuthProviderIcon provider={acc.provider} size={18} />
+                    <span>{t('security.unlinkProvider', { provider: label, email: acc.email || t('security.linked') })}</span>
+                  </Button>
+                );
+              })}
               {oauthProviders
                 .filter((p) => !oauthAccounts.some((a) => a.provider === p.provider))
                 .map((p) => (
@@ -241,7 +246,8 @@ const SettingsPage = () => {
                     variant="secondary"
                     onClick={() => handleLinkOAuth(p.provider as 'google' | 'github')}
                   >
-                    {t('security.linkProvider', { provider: p.provider === 'google' ? 'Google' : 'GitHub' })}
+                    <OAuthProviderIcon provider={p.provider} size={18} />
+                    <span>{t('security.linkProvider', { provider: p.provider === 'google' ? 'Google' : 'GitHub' })}</span>
                   </Button>
                 ))}
             </div>

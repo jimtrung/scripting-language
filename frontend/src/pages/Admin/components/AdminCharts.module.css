@@ -52,13 +52,47 @@
 }
 
 .kpiCard {
+  position: relative;
+  overflow: hidden;
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 14px 16px;
+  padding: 15px 16px 14px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.kpiCard:hover {
+  border-color: var(--border-strong);
+}
+
+.kpiCard::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--kpi-accent, var(--border-strong));
+  opacity: 0.85;
+}
+
+.kpiToneLime { --kpi-accent: var(--chart-1); }
+.kpiToneBlue { --kpi-accent: var(--chart-2); }
+.kpiToneGreen { --kpi-accent: var(--chart-3); }
+.kpiToneAmber { --kpi-accent: var(--chart-4); }
+.kpiToneCoral { --kpi-accent: var(--chart-5); }
+.kpiTonePurple { --kpi-accent: var(--chart-6); }
+.kpiToneNeutral { --kpi-accent: var(--border-strong); }
+
+.kpiDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--kpi-accent, var(--text-muted));
+  flex-shrink: 0;
 }
 
 .kpiHeader {
@@ -95,7 +129,7 @@
 }
 
 .deltaUp {
-  color: #5fd7a5;
+  color: var(--status-success);
   font-family: var(--font-mono);
   font-weight: 600;
 }

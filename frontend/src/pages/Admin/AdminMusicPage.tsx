@@ -7,6 +7,7 @@ import { AdminPagination } from './components/AdminPagination';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
 import { DateRangeFilter, HorizontalRankBars, formatDurationCompact } from './components/AdminCharts';
+import { badgeClassForTone, getStatusBadgeTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const PAGE_SIZE = 15;
@@ -264,7 +265,11 @@ const AdminMusicPage = () => {
                       <td className={styles.monoCell}>{tr.skipRate}%</td>
                       <td className={styles.monoCell}>{tr.likeCount}</td>
                       <td className={styles.monoCell}>{tr.playlistAdditions}</td>
-                      <td><span className={styles.badge}>{tr.status}</span></td>
+                      <td>
+                        <span className={badgeClassForTone(styles, getStatusBadgeTone(tr.status))}>
+                          {tr.status}
+                        </span>
+                      </td>
                       <td>
                         <div className={styles.toolbar}>
                           <button

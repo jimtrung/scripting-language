@@ -3,6 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { adminApi, type ModerationItem } from '../../api/admin.api';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
+import {
+  badgeClassForTone,
+  getStatusBadgeTone,
+  getTargetTypeBadgeTone,
+} from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const AdminModerationPage = () => {
@@ -107,19 +112,15 @@ const AdminModerationPage = () => {
               {filtered.map((item) => (
                 <tr key={item.id}>
                   <td><strong>{item.title}</strong></td>
-                  <td><span className={styles.badge}>{item.type}</span></td>
+                  <td>
+                    <span className={badgeClassForTone(styles, getTargetTypeBadgeTone(item.type))}>
+                      {item.type}
+                    </span>
+                  </td>
                   <td>{item.artist}</td>
                   <td>{item.reason}</td>
                   <td>
-                    <span
-                      className={`${styles.badge} ${
-                        item.status === 'approved'
-                          ? styles.badgeAccent
-                          : item.status === 'rejected'
-                          ? styles.badgeDanger
-                          : styles.badgeWarn
-                      }`}
-                    >
+                    <span className={badgeClassForTone(styles, getStatusBadgeTone(item.status))}>
                       {t(`admin.moderation.${item.status}`, { defaultValue: item.status })}
                     </span>
                   </td>

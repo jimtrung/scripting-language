@@ -8,6 +8,7 @@ import FormField from '../../components/common/FormField/FormField';
 import PasswordField from '../../components/common/FormField/PasswordField';
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
+import OAuthProviderIcon from '../../components/Icons/OAuthProviderIcon';
 import styles from './SigninPage.module.css';
 
 const REMEMBERED_USERNAME_KEY = 'resonance.rememberedUsername';
@@ -347,7 +348,8 @@ const SigninPage = () => {
                     fullWidth
                     onClick={() => handleOAuthStart(p.provider as 'google' | 'github')}
                   >
-                    {p.provider === 'google' ? 'Google' : 'GitHub'}
+                    <OAuthProviderIcon provider={p.provider} size={18} />
+                    <span>{p.provider === 'google' ? 'Google' : 'GitHub'}</span>
                   </Button>
                 ))}
               </div>

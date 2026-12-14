@@ -193,9 +193,14 @@ const AdminPremiumSection = () => {
 
   const statusBadge = (status: string) => {
     const s = (status || '').toLowerCase();
-    if (s === 'active' || s === 'succeeded') return styles.badgeAccent;
-    if (s === 'pending' || s === 'processing' || s === 'cancelled') return styles.badgeWarn;
-    if (s === 'failed' || s === 'expired' || s === 'suspended') return styles.badgeDanger;
+    if (s === 'active' || s === 'succeeded') return styles.badgeSuccess;
+    if (s === 'processing') return styles.badgeInfo;
+    if (s === 'pending' || s === 'cancelled' || s === 'partiallyrefunded' || s === 'pastdue') {
+      return styles.badgeWarn;
+    }
+    if (s === 'failed' || s === 'expired' || s === 'suspended' || s === 'refunded') {
+      return styles.badgeDanger;
+    }
     return '';
   };
 

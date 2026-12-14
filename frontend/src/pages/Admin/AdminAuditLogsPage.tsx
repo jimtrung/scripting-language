@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { adminApi } from '../../api/admin.api';
 import { AdminPagination } from './components/AdminPagination';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
+import {
+  badgeClassForTone,
+  getAuditActionBadgeTone,
+  getRoleBadgeTone,
+  getTargetTypeBadgeTone,
+} from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const PAGE_SIZE = 20;
@@ -97,11 +103,24 @@ const AdminAuditLogsPage = () => {
                       </td>
                       <td>
                         <strong>{log.actorUsername || 'System'}</strong>{' '}
-                        <span className={styles.badge}>{log.actorRole}</span>
+                        <span className={badgeClassForTone(styles, getRoleBadgeTone(log.actorRole))}>
+                          {log.actorRole}
+                        </span>
                       </td>
-                      <td><span className={styles.badge}>{log.action}</span></td>
-                      <td className={styles.monoCell}>
-                        {log.targetType}: {log.targetId || '—'}
+                      <td>
+                        <span className={badgeClassForTone(styles, getAuditActionBadgeTone(log.action))}>
+                          {log.action}
+                        </span>
+                      </td>
+                      <td>
+                        <div className={styles.rowMedia}>
+                          <span className={badgeClassForTone(styles, getTargetTypeBadgeTone(log.targetType))}>
+                            {log.targetType}
+                          </span>
+                          <span className={styles.idCell} title={log.targetId || ''}>
+                            {log.targetId || '—'}
+                          </span>
+                        </div>
                       </td>
                       <td className={styles.monoCell}>{log.ipAddress || '—'}</td>
                     </tr>

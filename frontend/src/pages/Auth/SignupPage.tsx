@@ -9,6 +9,8 @@ import PasswordField from '../../components/common/FormField/PasswordField';
 import PasswordStrength from '../../components/common/FormField/PasswordStrength';
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
+import OAuthProviderIcon from '../../components/Icons/OAuthProviderIcon';
+import { authApi } from '../../api/auth.api';
 import styles from './SignupPage.module.css';
 
 type FormErrors = Partial<Record<'username' | 'email' | 'password' | 'displayName', string>>;
@@ -31,7 +33,29 @@ const SignupPage = () => {
   const [errors, setErrors] = useState<FormErrors>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<Array<{ provider: string; enabled: boolean }>>([]);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    authApi
+      .getOAuthProviders()
+      .then((res) => {
+        setOauthProviders((res?.providers || []).filter((p) => p.enabled));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleOAuthStart = async (provider: 'google' | 'github') => {
+    setGeneralError(null);
+    try {
+      const res = await authApi.startOAuth(provider);
+      if (res?.authorizationUrl) {
+        window.location.href = res.authorizationUrl;
+      }
+    } catch (err: any) {
+      setGeneralError(err?.response?.data?.message || `Unable to start ${provider} sign-up`);
+    }
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
@@ -234,6 +258,37 @@ const SignupPage = () => {
               {t('auth.next')}
               <Icon name="ChevronRight" size={18} />
             </Button>
+
+            {oauthProviders.length > 0 && (
+              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div
+                  style={{
+                    textAlign: 'center',
+                    fontSize: 12,
+                    color: 'var(--text-tertiary)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                  }}
+                >
+                  {t('auth.orContinueWith')}
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  {oauthProviders.map((p) => (
+                    <Button
+                      key={p.provider}
+                      type="button"
+                      variant="secondary"
+                      size="md"
+                      fullWidth
+                      onClick={() => handleOAuthStart(p.provider as 'google' | 'github')}
+                    >
+                      <OAuthProviderIcon provider={p.provider} size={18} />
+                      <span>{p.provider === 'google' ? 'Google' : 'GitHub'}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
 

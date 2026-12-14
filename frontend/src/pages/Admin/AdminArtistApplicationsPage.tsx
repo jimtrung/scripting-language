@@ -205,7 +205,7 @@ const AdminArtistApplicationsPage = () => {
                       <span
                         className={`${styles.badge} ${
                           app.status === 'approved'
-                            ? styles.badgeAccent
+                            ? styles.badgeSuccess
                             : app.status === 'rejected'
                               ? styles.badgeDanger
                               : styles.badgeWarn

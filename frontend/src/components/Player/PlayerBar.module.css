@@ -7,7 +7,9 @@
   gap: var(--space-4);
   height: 100%;
   padding: 0 clamp(var(--space-4), 3vw, var(--space-8));
-  background-color: var(--bg-secondary);
+  background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg-secondary) 100%);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.32);
 }
 
 /* Zone 1 — track identity */
@@ -22,19 +24,21 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   flex-shrink: 0;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   background-color: var(--bg-tertiary);
   color: var(--text-muted);
-  transition: border-color var(--transition-fast);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
 }
 
 .cover:hover {
-  border-color: var(--border-strong);
+  border-color: var(--accent-primary);
+  transform: scale(1.03);
 }
 
 .cover img {
@@ -117,23 +121,25 @@
 
 .controlBtn.active {
   color: var(--accent-primary);
+  background-color: var(--accent-subtle);
 }
 
 .playButton {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-full);
-  background-color: var(--text-primary);
-  color: var(--bg-primary);
-  transition: transform var(--transition-fast), background-color var(--transition-fast);
+  background-color: var(--accent-primary);
+  color: var(--accent-ink);
+  box-shadow: 0 2px 12px var(--accent-glow);
+  transition: transform var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .playButton:hover {
-  background-color: var(--accent-primary);
-  transform: scale(1.04);
+  background-color: var(--accent-hover);
+  transform: scale(1.05);
 }
 
 .playButton:active {

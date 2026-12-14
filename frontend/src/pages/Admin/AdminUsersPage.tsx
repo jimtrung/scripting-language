@@ -5,6 +5,7 @@ import { AdminDialog, ConfirmDialog } from './components/AdminDialog';
 import { AdminPagination } from './components/AdminPagination';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
+import { badgeClassForTone, getRoleBadgeTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const PAGE_SIZE = 10;
@@ -214,19 +215,17 @@ const AdminUsersPage = () => {
                     </td>
                     <td className={styles.monoCell}>{u.email}</td>
                     <td>
-                      <span
-                        className={`${styles.badge} ${u.role === 'admin' ? styles.badgeAccent : ''}`}
-                      >
+                      <span className={badgeClassForTone(styles, getRoleBadgeTone(u.role))}>
                         {t(`admin.common.${u.role || 'listener'}`, { defaultValue: u.role || 'listener' })}
                       </span>
                     </td>
                     <td>
-                      <span className={`${styles.badge} ${isVerified ? styles.badgeAccent : styles.badgeWarn}`}>
+                      <span className={badgeClassForTone(styles, isVerified ? 'success' : 'warning')}>
                         {isVerified ? t('admin.common.verified') : t('admin.common.pending')}
                       </span>
                     </td>
                     <td>
-                      <span className={`${styles.badge} ${isPremium ? styles.badgeAccent : ''}`}>
+                      <span className={badgeClassForTone(styles, isPremium ? 'purple' : 'neutral')}>
                         {isPremium ? 'Premium' : t('subscription.free')}
                       </span>
                     </td>

@@ -6,6 +6,7 @@ import { AdminPagination } from './components/AdminPagination';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
 import { DateRangeFilter, HorizontalRankBars, formatDurationCompact } from './components/AdminCharts';
+import { badgeClassForTone, getStatusBadgeTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const PAGE_SIZE = 15;
@@ -200,7 +201,11 @@ const AdminPlaylistsPage = () => {
                       <td className={styles.monoCell}>{Number(pl.totalStreams || 0).toLocaleString()}</td>
                       <td className={styles.monoCell}>{Number(pl.uniqueListeners || 0).toLocaleString()}</td>
                       <td className={styles.monoCell}>{formatDurationCompact(pl.totalListenDuration)}</td>
-                      <td><span className={styles.badge}>{pl.status}</span></td>
+                      <td>
+                        <span className={badgeClassForTone(styles, getStatusBadgeTone(pl.status))}>
+                          {pl.status}
+                        </span>
+                      </td>
                       <td>
                         <div className={styles.toolbar}>
                           {pl.status !== 'hidden' ? (

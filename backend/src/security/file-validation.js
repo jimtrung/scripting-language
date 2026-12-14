@@ -2,7 +2,7 @@ import path from 'path';
 import { BadRequestException } from '@nestjs/common';
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_AUDIO_BYTES = 20 * 1024 * 1024; // 20 MB
 
 const ALLOWED_IMAGES = {
   '.jpg': 'image/jpeg',

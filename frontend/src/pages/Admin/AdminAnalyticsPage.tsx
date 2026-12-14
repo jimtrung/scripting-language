@@ -13,6 +13,7 @@ import {
   formatDurationCompact,
 } from './components/AdminCharts';
 import chartStyles from './components/AdminCharts.module.css';
+import { badgeClassForTone, getRoleBadgeTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 type AnalyticsTab = 'streams' | 'engagement' | 'genres';
@@ -187,7 +188,11 @@ const AdminAnalyticsPage = () => {
                       (listeners?.mostActiveUsers || []).map((u: any) => (
                         <tr key={u.id}>
                           <td><strong>{u.username}</strong></td>
-                          <td><span className={styles.badge}>{formatRole(u.role)}</span></td>
+                          <td>
+                            <span className={badgeClassForTone(styles, getRoleBadgeTone(u.role))}>
+                              {formatRole(u.role)}
+                            </span>
+                          </td>
                           <td className={styles.monoCell}>{Number(u.streams || 0).toLocaleString()}</td>
                           <td className={styles.monoCell}>{Number(u.sessions || 0).toLocaleString()}</td>
                           <td className={styles.monoCell}>{formatDurationCompact(u.durationSeconds, lang)}</td>

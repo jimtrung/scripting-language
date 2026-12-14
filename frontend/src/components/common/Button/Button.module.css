@@ -44,10 +44,12 @@
 .secondary {
   background-color: var(--bg-tertiary);
   color: var(--text-primary);
+  border: 1px solid var(--border-strong);
 }
 
-.secondary:hover {
+.secondary:hover:not(:disabled) {
   background-color: var(--bg-hover);
+  border-color: var(--text-muted);
 }
 
 .ghost {
@@ -67,8 +69,21 @@
 }
 
 .outline:hover:not(:disabled) {
-  border-color: var(--text-muted);
-  background-color: var(--bg-hover);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  background-color: var(--accent-subtle);
+}
+
+.danger {
+  background-color: var(--status-error-bg);
+  color: var(--status-error);
+  border: 1px solid var(--status-error-border);
+}
+
+.danger:hover:not(:disabled) {
+  background-color: var(--status-error);
+  color: #ffffff;
+  border-color: var(--status-error);
 }
 
 /* Full Width */
