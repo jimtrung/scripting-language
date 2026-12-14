@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -1027,12 +1028,13 @@ func (e *Engine) apiCreateTracks(
 		return
 	}
 	tr.Log(progress.LogInfo, "Uploading %d track(s) via POST /track (multipart audio + cover)...", count)
+	premiumFlags := selectPremiumTrackFlags(rng, count, 0.05, 0.15)
 	for i := 0; i < count; i++ {
 		if err := ctrl.WaitIfPaused(ctx); err != nil {
 			return
 		}
 		artist := mf.Artists[rng.Intn(len(mf.Artists))]
-		e.uploadSingleTrack(ctx, rng, mf, artist, i+1, adminTok, tr, rec, bundle)
+		e.uploadSingleTrack(ctx, rng, mf, artist, i+1, adminTok, premiumFlags[i], tr, rec, bundle)
 	}
 }
 
@@ -1058,12 +1060,39 @@ func (e *Engine) apiCreateTracksForArtist(
 		recordFailure(tr, rec, bundle, "add_tracks", "/track", fmt.Errorf("artist owner or admin authentication required"))
 		return
 	}
+	premiumFlags := selectPremiumTrackFlags(rng, count, 0.05, 0.15)
 	for i := 0; i < count; i++ {
 		if err := ctrl.WaitIfPaused(ctx); err != nil {
 			return
 		}
-		e.uploadSingleTrack(ctx, rng, mf, artist, len(mf.Tracks)+1, tok, tr, rec, bundle)
+		e.uploadSingleTrack(ctx, rng, mf, artist, len(mf.Tracks)+1, tok, premiumFlags[i], tr, rec, bundle)
 	}
+}
+
+// selectPremiumTrackFlags guarantees at least ceil(count * minRatio) tracks (minimum 1 when count > 0)
+// are marked as Premium-only, while randomly marking additional tracks up to targetRatio.
+func selectPremiumTrackFlags(rng *rand.Rand, count int, minRatio, targetRatio float64) []bool {
+	flags := make([]bool, count)
+	if count <= 0 {
+		return flags
+	}
+	minPremium := int(math.Ceil(float64(count) * minRatio))
+	if minPremium < 1 {
+		minPremium = 1
+	}
+	if minPremium > count {
+		minPremium = count
+	}
+	perm := rng.Perm(count)
+	for i := 0; i < minPremium; i++ {
+		flags[perm[i]] = true
+	}
+	for i := minPremium; i < count; i++ {
+		if rng.Float64() < targetRatio {
+			flags[perm[i]] = true
+		}
+	}
+	return flags
 }
 
 func (e *Engine) uploadSingleTrack(
@@ -1073,6 +1102,7 @@ func (e *Engine) uploadSingleTrack(
 	artist dataset.ArtistRef,
 	trackNum int,
 	token string,
+	isPremiumOnly bool,
 	tr *progress.Tracker,
 	rec *session.Record,
 	bundle *exporter.Bundle,
@@ -1088,7 +1118,7 @@ func (e *Engine) uploadSingleTrack(
 	} else if len(e.avatarFiles) > 0 {
 		coverPath = e.avatarFiles[rng.Intn(len(e.avatarFiles))]
 	}
-	dto, err := e.API.CreateTrack(ctx, token, artist.ID, title, dur, trackNum, rng.Float64() < 0.15, audioPath, coverPath, randomTimestampLast7Days(rng))
+	dto, err := e.API.CreateTrack(ctx, token, artist.ID, title, dur, trackNum, isPremiumOnly, audioPath, coverPath, randomTimestampLast7Days(rng))
 	if err != nil {
 		recordFailure(tr, rec, bundle, "create_track", "/track", err)
 		return

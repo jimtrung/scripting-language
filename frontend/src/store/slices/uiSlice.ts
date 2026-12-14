@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { ContextMenuItem } from '@/types';
+import type { ContextMenuItem, Track } from '@/types';
 
 export interface ContextMenuState {
   isOpen: boolean;
@@ -24,6 +24,7 @@ export interface UIState {
   userPlaylists: UserPlaylist[];
   searchQuery: string;
   activeSearchFilter: string;
+  premiumGateTrack: Track | null;
 }
 
 const THEME_STORAGE_KEY = 'resonance_theme';
@@ -80,6 +81,7 @@ const initialState: UIState = {
   userPlaylists: [],
   searchQuery: '',
   activeSearchFilter: 'all',
+  premiumGateTrack: null,
 };
 
 export const uiSlice = createSlice({
@@ -145,6 +147,12 @@ export const uiSlice = createSlice({
     setActiveSearchFilter: (state, action: PayloadAction<string>) => {
       state.activeSearchFilter = action.payload;
     },
+    openPremiumGate: (state, action: PayloadAction<Track>) => {
+      state.premiumGateTrack = action.payload;
+    },
+    closePremiumGate: (state) => {
+      state.premiumGateTrack = null;
+    },
   },
 });
 
@@ -160,6 +168,8 @@ export const {
   createUserPlaylist,
   setSearchQuery,
   setActiveSearchFilter,
+  openPremiumGate,
+  closePremiumGate,
 } = uiSlice.actions;
 
 export default uiSlice.reducer;

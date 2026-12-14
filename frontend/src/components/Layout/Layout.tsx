@@ -10,6 +10,7 @@ import Sidebar from './Sidebar';
 import PlayerBar from '../Player/PlayerBar';
 import ExpandedPlayer from '../Player/ExpandedPlayer';
 import ContextMenu from '../Shared/ContextMenu';
+import PremiumUpgradeModal from '../Premium/PremiumUpgradeModal';
 import styles from './Layout.module.css';
 
 const Layout = () => {
@@ -104,6 +105,9 @@ const Layout = () => {
 
       {/* Context Menu */}
       {contextMenu.isOpen && <ContextMenu />}
+
+      {/* Premium Exclusive Upgrade Gate Modal */}
+      <PremiumUpgradeModal />
 
       {/* Global Audio Element */}
       <audio ref={audioRef} style={{ display: 'none' }} />

@@ -2,7 +2,7 @@ import { useDispatch } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { setCurrentTrack, setQueue, setIsPlaying } from '../../store/playerSlice';
-import { setActiveSearchFilter } from '../../store/uiSlice';
+import { openPremiumGate, setActiveSearchFilter } from '../../store/uiSlice';
 import { Icon } from '../../components/Icons/Icons';
 import PlaylistCard from '../../components/Shared/PlaylistCard';
 import TrackRow from '../../components/Shared/TrackRow';
@@ -29,8 +29,13 @@ const HomePage = () => {
   const quickTiles = playlists.slice(0, 4);
   const madeForYou = playlists.slice(0, 4);
   const onRotation = catalogueTracks.slice(0, 3);
+  const premiumTracks = catalogueTracks
+    .filter((tr) => Boolean(tr.isPremiumOnly || (tr as any).is_premium_only))
+    .slice(0, 8);
   const topTracks = catalogueTracks.slice(0, 5);
   const artistsInRoom = catalogueArtists.slice(0, 5);
+  const isVi = (i18n.language || 'vi').startsWith('vi');
+  const isUserPremium = Boolean(profile?.isPremium || (profile as any)?.is_premium);
 
   const getGreeting = (): string => {
     const hour = new Date().getHours();
@@ -51,6 +56,11 @@ const HomePage = () => {
   };
 
   const playTrack = (track: Track) => {
+    const isTrackPremium = Boolean(track.isPremiumOnly || (track as any).is_premium_only);
+    if (isTrackPremium && !isUserPremium) {
+      dispatch(openPremiumGate(track));
+      return;
+    }
     dispatch(setCurrentTrack(track));
     dispatch(setIsPlaying(true));
   };
@@ -253,7 +263,15 @@ const HomePage = () => {
                     />
                   </span>
                   <span className={styles.rotationInfo}>
-                    <span className={styles.rotationTitle}>{track.title}</span>
+                    <span className={styles.rotationTitleRow}>
+                      <span className={styles.rotationTitle}>{track.title}</span>
+                      {Boolean(track.isPremiumOnly || (track as any).is_premium_only) && (
+                        <span className={styles.premiumPill}>
+                          <Icon name="Lock" size={9} />
+                          <span>PREMIUM</span>
+                        </span>
+                      )}
+                    </span>
                     <span className={styles.rotationArtist}>
                       {track.artistName || t('common.artists')}
                     </span>
@@ -342,6 +360,81 @@ const HomePage = () => {
             </article>
           ))}
         </div>
+      </section>
+
+      {/* Premium Exclusives */}
+      <section className={`${styles.section} ${styles.premiumSection}`} aria-labelledby="premium-tracks-heading">
+        <div className={styles.sectionHeader}>
+          <div className={styles.sectionHeading}>
+            <span className={`${styles.sectionIndex} ${styles.premiumIndex}`} aria-hidden="true">
+              ★
+            </span>
+            <h2 id="premium-tracks-heading" className={styles.sectionTitle}>
+              {isVi ? 'Nhạc Premium độc quyền' : 'Premium Exclusives'}
+            </h2>
+            <span className={styles.premiumPill}>
+              <Icon name="Lock" size={10} />
+              <span>PREMIUM</span>
+            </span>
+          </div>
+          <Link to="/premium" className={styles.showAll}>
+            {isUserPremium
+              ? isVi
+                ? 'Gói Premium của tôi'
+                : 'My Premium'
+              : isVi
+                ? 'Nâng cấp Premium'
+                : 'Upgrade to Premium'}
+            <Icon name="ArrowUpRight" size={14} />
+          </Link>
+        </div>
+
+        {premiumTracks.length > 0 ? (
+          <div className={styles.premiumGrid}>
+            {premiumTracks.map((track) => (
+              <article key={track.id} className={styles.premiumCard}>
+                <button
+                  type="button"
+                  className={styles.premiumCardBtn}
+                  onClick={() => playTrack(track)}
+                  aria-label={`${t('common.play')} ${track.title}`}
+                >
+                  <div className={styles.premiumCoverWrap}>
+                    <CachedImage
+                      src={track.coverUrl ? getCoverUrl(track.coverUrl) : undefined}
+                      fallbackSrc={fallbackArtwork(track.id)}
+                      alt={track.title}
+                      fallbackIcon="Music"
+                      iconSize={28}
+                      width={240}
+                      height={240}
+                      sizes="(max-width: 768px) 50vw, 220px"
+                    />
+                    <span className={styles.premiumCornerBadge}>
+                      <Icon name="Lock" size={10} />
+                      <span>PREMIUM</span>
+                    </span>
+                    <span className={styles.premiumPlayChip} aria-hidden="true">
+                      <Icon name="Play" size={16} />
+                    </span>
+                  </div>
+                  <div className={styles.premiumCardMeta}>
+                    <span className={styles.premiumCardTitle}>{track.title}</span>
+                    <span className={styles.premiumCardArtist}>
+                      {track.artistName || t('common.artists')} · {formatDuration(track.duration || 0)}
+                    </span>
+                  </div>
+                </button>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+            {isVi
+              ? 'Chưa có bài hát Premium độc quyền nào. Các bài hát Premium mới phát hành sẽ xuất hiện tại đây.'
+              : 'No Premium exclusive tracks yet. Newly released Premium tracks will appear here.'}
+          </p>
+        )}
       </section>
 
       {/* 03 — Playlist cards */}

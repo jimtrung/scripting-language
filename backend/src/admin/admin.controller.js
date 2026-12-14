@@ -214,6 +214,65 @@ export class AdminController {
     return result;
   }
 
+  @Post('users/:id/grant-premium')
+  @Bind(Param('id'), Body(), Req())
+  async grantUserPremium(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const billingInterval =
+      body?.billingInterval || body?.billing_interval || 'monthly';
+    const result = await this.adminService.grantUserPremium(id, {
+      billingInterval,
+      actorId: actor.userId,
+    });
+    logSecurityEvent('admin_user_premium_granted', {
+      actorId: actor.userId,
+      targetUserId: id,
+      billingInterval,
+      ip: getClientIp(req),
+    });
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: 'USER_PREMIUM_GRANTED',
+        targetType: 'user',
+        targetId: id,
+        details: { billingInterval },
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
+    return result;
+  }
+
+  @Post('users/:id/revoke-premium')
+  @Bind(Param('id'), Body(), Req())
+  async revokeUserPremium(id, body, req) {
+    const actor = await requireRole(req, ['admin']);
+    const reason = body?.reason || '';
+    const result = await this.adminService.revokeUserPremium(id, {
+      reason,
+      actorId: actor.userId,
+    });
+    logSecurityEvent('admin_user_premium_revoked', {
+      actorId: actor.userId,
+      targetUserId: id,
+      reason,
+      ip: getClientIp(req),
+    });
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: 'USER_PREMIUM_REVOKED',
+        targetType: 'user',
+        targetId: id,
+        details: { reason },
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
+    return result;
+  }
+
   @Patch('users/:id/role')
   @Bind(Param('id'), Body(), Req())
   async patchUserRole(id, body, req) {

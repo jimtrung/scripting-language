@@ -92,10 +92,29 @@
 .titleButton {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
   padding: 0;
   text-align: left;
+}
+
+.premiumBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--status-purple-bg);
+  border: 1px solid var(--status-purple-border);
+  color: var(--status-purple);
+  line-height: 1.4;
 }
 
 .title {

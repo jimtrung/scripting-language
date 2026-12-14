@@ -22,6 +22,7 @@ export interface Track {
   coverUrl?: string;
   trackNumber?: number;
   duration?: number;
+  isPremiumOnly?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

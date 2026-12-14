@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { RootState } from '@/store/store';
 import { setCurrentTrack, setIsPlaying, togglePlay } from '@/store/playerSlice';
-import { openContextMenu, toggleLike } from '@/store/uiSlice';
+import { openContextMenu, openPremiumGate, toggleLike } from '@/store/uiSlice';
+import { useAuth } from '@/hooks/useAuth';
 import { trackApi } from '@/api/track.api';
 import { formatDuration } from '@/utils/format';
 import { Icon } from '@/components/Icons/Icons';
@@ -31,6 +32,13 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
   const isPlaying = useSelector((state: RootState) => state.player.isPlaying);
   const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
   const catalogueArtists = useSelector((state: RootState) => state.homeData?.artists ?? EMPTY_ARTISTS);
+  const { profile, user } = useAuth();
+  const isUserPremium = Boolean(
+    profile?.isPremium ||
+      (profile as any)?.is_premium ||
+      user?.isPremium ||
+      user?.is_premium,
+  );
   const isLiked = likedSongIds.includes(track.id);
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -63,11 +71,16 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
 
   const isCurrent = currentTrack?.id === track.id;
   const isActive = isCurrent && isPlaying;
+  const isPremiumOnly = Boolean(track.isPremiumOnly || (track as any).is_premium_only);
   const actionLabel = isActive
     ? `${t('common.pause')} ${track.title}`
     : `${t('common.play')} ${track.title}`;
 
   const handlePlay = () => {
+    if (isPremiumOnly && !isUserPremium) {
+      dispatch(openPremiumGate(track));
+      return;
+    }
     if (isCurrent) {
       dispatch(togglePlay());
       return;
@@ -134,6 +147,12 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
         <div className={styles.titleBlock}>
           <button type="button" className={styles.titleButton} onClick={handlePlay} aria-label={actionLabel}>
             <span className={styles.title}>{track.title}</span>
+            {isPremiumOnly && (
+              <span className={styles.premiumBadge} title="Premium">
+                <Icon name="Lock" size={10} />
+                <span>PREMIUM</span>
+              </span>
+            )}
           </button>
           <button
             type="button"

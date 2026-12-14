@@ -2,6 +2,8 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { RootState } from '../store/store';
 import { setProgress, setIsPlaying, playNext, setIsLoading, setQueue } from '../store/playerSlice';
+import { openPremiumGate } from '../store/uiSlice';
+import { useAuth } from './useAuth';
 import { getAudioUrl, getCoverUrl } from '../utils/urlUtil';
 import { http } from '../api/http';
 
@@ -17,6 +19,14 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   const { currentTrack, isPlaying, volume, repeat, shuffle, progress, queue, queueIndex, autoplay } =
     useSelector((state: RootState) => state.player);
   const catalogueTracks = useSelector((state: RootState) => state.homeData.tracks);
+  const { profile, user } = useAuth();
+  const isPremium = Boolean(
+    profile?.isPremium ||
+      (profile as any)?.is_premium ||
+      user?.isPremium ||
+      user?.is_premium,
+  );
+  const isPremiumRef = useRef(isPremium);
 
   // Use refs to avoid stale closures in event listeners
   const isPlayingRef = useRef(isPlaying);
@@ -72,6 +82,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   useEffect(() => { autoplayRef.current = autoplay; }, [autoplay]);
   useEffect(() => { currentTrackRef.current = currentTrack; }, [currentTrack]);
   useEffect(() => { catalogueTracksRef.current = catalogueTracks; }, [catalogueTracks]);
+  useEffect(() => { isPremiumRef.current = isPremium; }, [isPremium]);
 
   // Define handlers
   const handleTimeUpdate = useCallback(() => {
@@ -175,7 +186,10 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     // Autoplay: pick a similar or next track from the catalogue when queue ends
     if (isAutoplay) {
       const pool = catalogueTracksRef.current.filter(
-        (tr) => tr.id !== activeTrack?.id && (tr.audioUrl || (tr as any).audio_url),
+        (tr) =>
+          tr.id !== activeTrack?.id &&
+          (tr.audioUrl || (tr as any).audio_url) &&
+          (isPremiumRef.current || !(tr.isPremiumOnly || (tr as any).is_premium_only)),
       );
       if (pool.length > 0) {
         const sameArtist = activeTrack?.artistId
@@ -247,6 +261,21 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     const audio = audioRef.current;
     if (!audio || !currentTrack) return;
 
+    // Enforce Premium-only track gating: block non-Premium accounts and show upgrade modal
+    const isTrackPremium = Boolean(
+      currentTrack.isPremiumOnly || (currentTrack as any).is_premium_only,
+    );
+    if (isTrackPremium && !isPremium) {
+      if (!audio.paused) audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      if (isPlaying) {
+        dispatch(setIsPlaying(false));
+      }
+      dispatch(openPremiumGate(currentTrack));
+      return;
+    }
+
     const rawUrl = currentTrack.audioUrl || (currentTrack as any).audio_url;
     const audioUrl = getAudioUrl(rawUrl);
 
@@ -313,7 +342,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     if ('mediaSession' in navigator) {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
     }
-  }, [currentTrack?.id, currentTrack?.audioUrl, isPlaying, audioRef]);
+  }, [currentTrack?.id, currentTrack?.audioUrl, currentTrack?.isPremiumOnly, isPlaying, isPremium, audioRef, dispatch]);
 
   // Volume Sync
   useEffect(() => {

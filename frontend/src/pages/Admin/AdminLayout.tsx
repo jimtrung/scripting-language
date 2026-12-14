@@ -33,7 +33,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin/artist-applications': 'Artist Applications',
   '/admin/music': 'Tracks & Analytics',
   '/admin/playlists': 'Playlists & Analytics',
-  '/admin/moderation': 'Content Moderation',
   '/admin/premium': 'Premium & Payments',
   '/admin/backups': 'Database Backups',
   '/admin/audit-logs': 'Audit Logs',
@@ -60,7 +59,6 @@ const AdminLayoutShell = () => {
     '/admin/artist-applications': 'admin.routes.artistApplications',
     '/admin/music': 'admin.routes.music',
     '/admin/playlists': 'admin.routes.playlists',
-    '/admin/moderation': 'admin.routes.moderation',
     '/admin/premium': 'admin.routes.premium',
     '/admin/backups': 'admin.routes.backups',
     '/admin/audit-logs': 'admin.routes.auditLogs',
@@ -72,7 +70,6 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/artist-applications', label: t('admin.nav.applications'), icon: 'Mic' },
-            { to: '/admin/moderation', label: t('admin.nav.moderation'), icon: 'AlertTriangle' },
           ],
         },
       ]
@@ -97,7 +94,6 @@ const AdminLayoutShell = () => {
           items: [
             { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
             { to: '/admin/playlists', label: t('admin.nav.playlists'), icon: 'Playlist' },
-            { to: '/admin/moderation', label: t('admin.nav.moderation'), icon: 'AlertTriangle' },
           ],
         },
         {

@@ -6,6 +6,8 @@ export interface Track {
   audioUrl: string,
   coverUrl?: string,
   trackNumber?: number,
+  duration?: number,
+  isPremiumOnly?: boolean,
   createdAt: string,
   updatedAt: string
 }
@@ -30,4 +32,5 @@ export interface TrackDTO {
   coverUrl?: string,
   trackNumber?: number,
   duration?: number,
+  isPremiumOnly?: boolean,
 }

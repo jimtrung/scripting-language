@@ -69,13 +69,18 @@ export class TrackService {
       data.duration !== undefined && data.duration !== null
         ? parseInt(data.duration, 10) || 0
         : 210;
+    const isPremiumOnly =
+      data.is_premium_only === true ||
+      data.is_premium_only === 'true' ||
+      data.isPremiumOnly === true ||
+      data.isPremiumOnly === 'true';
     const createdAt = parseOptionalTimestamp(data.created_at || data.createdAt);
 
     try {
       const result = await query(
         `INSERT INTO tracks
-           (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()), COALESCE($9::timestamptz, now()))
+           (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration, is_premium_only, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()), COALESCE($10::timestamptz, now()))
          RETURNING ${TRACK_FIELDS}`,
         [
           id,
@@ -86,6 +91,7 @@ export class TrackService {
           data.cover_url || DEFAULT_TRACK_COVER,
           trackNumber,
           duration,
+          isPremiumOnly,
           createdAt,
         ],
       );
@@ -199,7 +205,8 @@ export class TrackService {
 
     const result = await query(
       `SELECT t.id, t.title, a.name AS artist_name,
-              t.audio_url, t.cover_url, t.track_number, t.duration
+              t.audio_url, t.cover_url, t.track_number, t.duration,
+              t.is_premium_only
        FROM user_likes_tracks ult
        INNER JOIN tracks t ON t.id = ult.track_id
        LEFT JOIN artists a ON a.id = t.artist_id
@@ -260,7 +267,8 @@ export class TrackService {
 
     const result = await query(
       `SELECT t.id, t.title, a.name AS artist_name,
-              t.audio_url, t.cover_url, t.track_number, t.duration
+              t.audio_url, t.cover_url, t.track_number, t.duration,
+              t.is_premium_only
        FROM tracks t
        LEFT JOIN artists a ON a.id = t.artist_id
        WHERE t.title ILIKE $1 OR a.name ILIKE $1

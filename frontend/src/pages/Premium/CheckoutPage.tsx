@@ -44,7 +44,9 @@ const CheckoutPage = () => {
 
   const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>(initialInterval);
-  const provider: PaymentProviderType = 'vnpay';
+  const initialProvider: PaymentProviderType =
+    searchParams.get('provider') === 'momo' ? 'momo' : 'vnpay';
+  const [provider, setProvider] = useState<PaymentProviderType>(initialProvider);
   const [payment, setPayment] = useState<PaymentRecord | null>(null);
   const [countdown, setCountdown] = useState('');
   const [loading, setLoading] = useState(true);
@@ -274,10 +276,21 @@ const CheckoutPage = () => {
               <div className={styles.optionRow}>
                 <button
                   type="button"
-                  className={`${styles.optionBtn} ${styles.optionBtnActive}`}
+                  className={`${styles.optionBtn} ${provider === 'vnpay' ? styles.optionBtnActive : ''}`}
+                  onClick={() => setProvider('vnpay')}
                 >
                   <span className={styles.optionTitle}>{t('checkout.vnpayTitle')}</span>
                   <span className={styles.optionMeta}>{t('checkout.vnpayDesc')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.optionBtn} ${provider === 'momo' ? styles.optionBtnActive : ''}`}
+                  onClick={() => setProvider('momo')}
+                >
+                  <span className={styles.optionTitle}>{t('checkout.momoTitle')}</span>
+                  <span className={styles.optionMeta}>
+                    {t('checkout.momoDesc', { defaultValue: 'Ví điện tử MoMo / QR' })}
+                  </span>
                 </button>
               </div>
             </div>

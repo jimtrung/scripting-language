@@ -187,6 +187,152 @@ export class AdminService {
     return { success: true, message: 'Artist deleted' };
   }
 
+  async grantUserPremium(userId, { billingInterval = 'monthly', actorId = null } = {}) {
+    if (!isUuid(userId)) {
+      throw new NotFoundException(`User with id "${userId}" not found`);
+    }
+
+    const userRes = await query('SELECT id, username, is_premium FROM users WHERE id = $1', [
+      userId,
+    ]);
+    const targetUser = userRes.rows[0];
+    if (!targetUser) {
+      throw new NotFoundException(`User with id "${userId}" not found`);
+    }
+
+    const normalizedInterval =
+      String(billingInterval || 'monthly').toLowerCase() === 'yearly' ? 'yearly' : 'monthly';
+    const planCode = normalizedInterval === 'yearly' ? 'premium_yearly' : 'premium_monthly';
+
+    const planRes = await query(
+      `SELECT id, code, name, currency, duration_months
+       FROM subscription_plans
+       WHERE code = $1 OR plan_type = 'premium'
+       ORDER BY CASE WHEN code = $1 THEN 0 ELSE 1 END
+       LIMIT 1`,
+      [planCode],
+    );
+    const plan = planRes.rows[0];
+    if (!plan) {
+      throw new BadRequestException('Premium subscription plan is not configured');
+    }
+
+    const now = new Date();
+    const endDate = new Date(now);
+    if (normalizedInterval === 'yearly') {
+      endDate.setUTCFullYear(endDate.getUTCFullYear() + 1);
+    } else {
+      endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+    }
+
+    const subscription = await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE user_subscriptions
+         SET status = 'Expired', auto_renew = FALSE, updated_at = now()
+         WHERE user_id = $1 AND status = 'Active'`,
+        [userId],
+      );
+
+      const subRes = await client.query(
+        `INSERT INTO user_subscriptions (
+           user_id, plan_id, status, billing_interval, amount, currency,
+           auto_renew, start_date, end_date, next_billing_date
+         )
+         VALUES ($1, $2, 'Active', $3, 0, $4, FALSE, $5, $6, NULL)
+         RETURNING *`,
+        [userId, plan.id, normalizedInterval, plan.currency || 'VND', now, endDate],
+      );
+      const createdSub = subRes.rows[0];
+
+      await client.query(
+        `INSERT INTO subscription_history (
+           subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata
+         )
+         VALUES ($1, $2, $3, 'admin_granted', 'Free', 'Active', $4)`,
+        [
+          createdSub.id,
+          userId,
+          plan.id,
+          JSON.stringify({ grantedBy: actorId, billingInterval: normalizedInterval, endDate }),
+        ],
+      );
+
+      await client.query(
+        'UPDATE users SET is_premium = TRUE, updated_at = now() WHERE id = $1',
+        [userId],
+      );
+
+      return createdSub;
+    });
+
+    return {
+      success: true,
+      user_id: userId,
+      username: targetUser.username,
+      is_premium: true,
+      billing_interval: normalizedInterval,
+      subscription,
+    };
+  }
+
+  async revokeUserPremium(userId, { reason = '', actorId = null } = {}) {
+    if (!isUuid(userId)) {
+      throw new NotFoundException(`User with id "${userId}" not found`);
+    }
+
+    const userRes = await query('SELECT id, username, is_premium FROM users WHERE id = $1', [
+      userId,
+    ]);
+    const targetUser = userRes.rows[0];
+    if (!targetUser) {
+      throw new NotFoundException(`User with id "${userId}" not found`);
+    }
+
+    const revokeReason = String(reason || '').trim() || 'Revoked by administrator';
+
+    await withTransaction(async (client) => {
+      const revokedSubs = await client.query(
+        `UPDATE user_subscriptions
+         SET status = 'Suspended',
+             auto_renew = FALSE,
+             suspended_at = now(),
+             suspension_reason = $2,
+             end_date = LEAST(COALESCE(end_date, now()), now()),
+             updated_at = now()
+         WHERE user_id = $1 AND status IN ('Active', 'Cancelled')
+         RETURNING id, plan_id, status`,
+        [userId, revokeReason],
+      );
+
+      for (const sub of revokedSubs.rows) {
+        await client.query(
+          `INSERT INTO subscription_history (
+             subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata
+           )
+           VALUES ($1, $2, $3, 'admin_revoked', 'Active', 'Suspended', $4)`,
+          [
+            sub.id,
+            userId,
+            sub.plan_id,
+            JSON.stringify({ revokedBy: actorId, reason: revokeReason }),
+          ],
+        );
+      }
+
+      await client.query(
+        'UPDATE users SET is_premium = FALSE, updated_at = now() WHERE id = $1',
+        [userId],
+      );
+    });
+
+    return {
+      success: true,
+      user_id: userId,
+      username: targetUser.username,
+      is_premium: false,
+    };
+  }
+
   async deleteTrack(id) {
     if (!isUuid(id)) {
       throw new NotFoundException(`Track with id "${id}" not found`);

@@ -137,6 +137,19 @@ export const adminApi = {
   updateUserRole: (id: string, role: string, isVerified: boolean): Promise<any> =>
     http.put(`/admin/users/${encodeURIComponent(id)}`, { role, isVerified }).then((res) => res.data),
 
+  grantUserPremium: (
+    id: string,
+    billingInterval: 'monthly' | 'yearly' = 'monthly',
+  ): Promise<any> =>
+    http
+      .post(`/admin/users/${encodeURIComponent(id)}/grant-premium`, { billingInterval })
+      .then((res) => res.data),
+
+  revokeUserPremium: (id: string, reason = ''): Promise<any> =>
+    http
+      .post(`/admin/users/${encodeURIComponent(id)}/revoke-premium`, { reason })
+      .then((res) => res.data),
+
   deleteArtist: (id: string): Promise<any> =>
     http.delete(`/admin/artists/${encodeURIComponent(id)}`).then((res) => res.data),
 

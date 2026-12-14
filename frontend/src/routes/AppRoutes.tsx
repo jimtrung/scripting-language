@@ -22,7 +22,6 @@ import AdminTrackDetailPage from '@/pages/Admin/AdminTrackDetailPage';
 import AdminPlaylistsPage from '@/pages/Admin/AdminPlaylistsPage';
 import AdminPlaylistDetailPage from '@/pages/Admin/AdminPlaylistDetailPage';
 import AdminAuditLogsPage from '@/pages/Admin/AdminAuditLogsPage';
-import AdminModerationPage from '@/pages/Admin/AdminModerationPage';
 import AdminArtistApplicationsPage from '@/pages/Admin/AdminArtistApplicationsPage';
 import AdminPremiumSection from '@/pages/Admin/AdminPremiumSection';
 import AdminBackupsPage from '@/pages/Admin/AdminBackupsPage';
@@ -74,7 +73,6 @@ export const AppRoutes: React.FC = () => {
         <Route element={<AdminProtectedRoute allowedRoles={['admin', 'moderator']} />}>
           <Route path="/admin" element={<AdminLayout />}>
             <Route path="artist-applications" element={<AdminArtistApplicationsPage />} />
-            <Route path="moderation" element={<AdminModerationPage />} />
             <Route
               element={
                 <AdminProtectedRoute

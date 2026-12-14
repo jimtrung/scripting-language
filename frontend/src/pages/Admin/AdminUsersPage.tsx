@@ -11,7 +11,8 @@ import styles from './AdminLayout.module.css';
 const PAGE_SIZE = 10;
 
 const AdminUsersPage = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isVi = (i18n.language || 'vi').startsWith('vi');
   const { notify } = useAdminToast();
   const [users, setUsers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
@@ -21,6 +22,9 @@ const AdminUsersPage = () => {
   const [page, setPage] = useState(1);
 
   const [editUser, setEditUser] = useState<any | null>(null);
+  const [grantTarget, setGrantTarget] = useState<any | null>(null);
+  const [grantInterval, setGrantInterval] = useState<'monthly' | 'yearly'>('monthly');
+  const [revokeTarget, setRevokeTarget] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -95,6 +99,55 @@ const AdminUsersPage = () => {
       await load();
     } catch (err: any) {
       notify(err?.response?.data?.message || t('admin.users.updateError'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGrantPremium = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grantTarget) return;
+    setBusy(true);
+    try {
+      await adminApi.grantUserPremium(grantTarget.id, grantInterval);
+      notify(
+        isVi
+          ? `Đã cấp gói Premium (${grantInterval === 'yearly' ? '1 năm' : '1 tháng'}) cho ${grantTarget.username}.`
+          : `Granted Premium (${grantInterval}) to ${grantTarget.username}.`,
+        'success',
+      );
+      setGrantTarget(null);
+      await load();
+    } catch (err: any) {
+      notify(
+        err?.response?.data?.message ||
+          (isVi ? 'Không thể cấp Premium cho người dùng.' : 'Failed to grant Premium.'),
+        'error',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokePremium = async () => {
+    if (!revokeTarget) return;
+    setBusy(true);
+    try {
+      await adminApi.revokeUserPremium(revokeTarget.id);
+      notify(
+        isVi
+          ? `Đã tước quyền Premium của ${revokeTarget.username}.`
+          : `Revoked Premium from ${revokeTarget.username}.`,
+        'success',
+      );
+      setRevokeTarget(null);
+      await load();
+    } catch (err: any) {
+      notify(
+        err?.response?.data?.message ||
+          (isVi ? 'Không thể tước quyền Premium.' : 'Failed to revoke Premium.'),
+        'error',
+      );
     } finally {
       setBusy(false);
     }
@@ -231,6 +284,26 @@ const AdminUsersPage = () => {
                     </td>
                     <td>
                       <div className={styles.actions}>
+                        {!isPremium ? (
+                          <button
+                            type="button"
+                            className={`${styles.btn} ${styles.btnPrimary}`}
+                            onClick={() => {
+                              setGrantInterval('monthly');
+                              setGrantTarget(u);
+                            }}
+                          >
+                            {isVi ? 'Cấp Premium' : 'Grant Premium'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${styles.btn} ${styles.btnDanger}`}
+                            onClick={() => setRevokeTarget(u)}
+                          >
+                            {isVi ? 'Tước Premium' : 'Revoke Premium'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={styles.btn}
@@ -311,6 +384,70 @@ const AdminUsersPage = () => {
           </form>
         )}
       </AdminDialog>
+
+      <AdminDialog
+        open={Boolean(grantTarget)}
+        title={
+          grantTarget
+            ? isVi
+              ? `Cấp Premium cho ${grantTarget.username}`
+              : `Grant Premium to ${grantTarget.username}`
+            : ''
+        }
+        description={
+          isVi
+            ? 'Kích hoạt gói Resonance Premium ngay lập tức cho tài khoản miễn phí này.'
+            : 'Activate Resonance Premium immediately for this Free account.'
+        }
+        onClose={() => setGrantTarget(null)}
+      >
+        {grantTarget && (
+          <form onSubmit={handleGrantPremium}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="admin-grant-interval" className={styles.fieldLabel}>
+                {isVi ? 'Thời hạn gói' : 'Billing Duration'}
+              </label>
+              <select
+                id="admin-grant-interval"
+                className={styles.select}
+                value={grantInterval}
+                onChange={(e) => setGrantInterval(e.target.value as 'monthly' | 'yearly')}
+              >
+                <option value="monthly">{isVi ? 'Premium 1 tháng' : 'Premium Monthly (1 month)'}</option>
+                <option value="yearly">{isVi ? 'Premium 1 năm' : 'Premium Yearly (12 months)'}</option>
+              </select>
+            </div>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.btn} onClick={() => setGrantTarget(null)} disabled={busy}>
+                {t('admin.common.cancel')}
+              </button>
+              <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy}>
+                {busy
+                  ? t('admin.common.saving')
+                  : isVi
+                    ? 'Xác nhận cấp Premium'
+                    : 'Confirm Grant Premium'}
+              </button>
+            </div>
+          </form>
+        )}
+      </AdminDialog>
+
+      <ConfirmDialog
+        open={Boolean(revokeTarget)}
+        title={isVi ? 'Tước quyền Premium' : 'Revoke Premium'}
+        description={
+          revokeTarget
+            ? isVi
+              ? `Bạn có chắc chắn muốn tước gói Premium của ${revokeTarget.username} (${revokeTarget.email})? Tài khoản sẽ chuyển về gói Miễn phí ngay lập tức.`
+              : `Are you sure you want to revoke Premium from ${revokeTarget.username} (${revokeTarget.email})? The account will revert to Free immediately.`
+            : ''
+        }
+        confirmLabel={isVi ? 'Xác nhận tước Premium' : 'Revoke Premium'}
+        busy={busy}
+        onCancel={() => setRevokeTarget(null)}
+        onConfirm={handleRevokePremium}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

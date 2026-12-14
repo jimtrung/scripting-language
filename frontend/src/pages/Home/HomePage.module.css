@@ -972,3 +972,165 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Premium Exclusive Section & Badges ---------- */
+.rotationTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.premiumPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--status-purple-bg);
+  border: 1px solid var(--status-purple-border);
+  color: var(--status-purple);
+  line-height: 1.3;
+}
+
+.premiumSection {
+  padding: var(--space-5);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, var(--status-purple-bg) 0%, var(--bg-secondary) 55%);
+  border: 1px solid var(--status-purple-border);
+}
+
+.premiumIndex {
+  color: var(--status-purple);
+}
+
+.premiumGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: var(--space-4);
+}
+
+.premiumCard {
+  min-width: 0;
+}
+
+.premiumCardBtn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  text-align: left;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.premiumCardBtn:hover {
+  border-color: var(--status-purple-border);
+  background: var(--bg-elevated);
+  transform: translateY(-2px);
+}
+
+.premiumCoverWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-tertiary);
+}
+
+.premiumCoverWrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--transition-normal);
+}
+
+.premiumCardBtn:hover .premiumCoverWrap img {
+  transform: scale(1.04);
+}
+
+.premiumCornerBadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(11, 11, 13, 0.82);
+  border: 1px solid var(--status-purple-border);
+  color: var(--status-purple);
+  backdrop-filter: blur(6px);
+}
+
+.premiumPlayChip {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-primary);
+  color: var(--accent-ink);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.premiumCardBtn:hover .premiumPlayChip,
+.premiumCardBtn:focus-visible .premiumPlayChip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.premiumCardMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 2px 4px;
+}
+
+.premiumCardTitle {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.premiumCardArtist {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .premiumGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

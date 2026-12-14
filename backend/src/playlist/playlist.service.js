@@ -202,6 +202,7 @@ export class PlaylistService {
     const result = await query(
       `SELECT pt.playlist_id, pt.track_id, pt.position, pt.added_at,
               t.title, t.audio_url, t.cover_url, t.track_number, t.duration,
+              t.is_premium_only,
               a.name AS artist_name
        FROM playlist_tracks pt
        LEFT JOIN tracks t ON t.id = pt.track_id
@@ -233,6 +234,7 @@ export class PlaylistService {
         cover_url: pt.cover_url,
         track_number: pt.track_number,
         duration: pt.duration,
+        is_premium_only: Boolean(pt.is_premium_only),
       },
       added_at: pt.added_at,
     }));
