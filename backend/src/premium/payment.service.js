@@ -5,17 +5,30 @@ import {
   NotFoundException,
   ForbiddenException,
 } from '@nestjs/common';
-import { query, withTransaction, isUuid } from '../database/pool';
+import { Op, isUuid, withOrmTransaction } from '../database/orm';
+import {
+  User,
+  Payment,
+  PaymentTransaction,
+  PaymentWebhookEvent,
+  SubscriptionPlan,
+  UserSubscription,
+  SubscriptionHistory,
+} from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
 import { getPaymentProvider } from './payment-provider';
 import { logSecurityEvent } from '../security/security-logger';
 import { sendEmail } from '../auth/mailer';
 
 const PAYMENT_TTL_MS = {
-  vnpay: 15 * 60 * 1000, // 15 minutes
-  momo: 15 * 60 * 1000, // 15 minutes
-  bank_transfer: 30 * 60 * 1000, // 30 minutes
+  vnpay: 15 * 60 * 1000,
+  momo: 15 * 60 * 1000,
+  bank_transfer: 30 * 60 * 1000,
 };
+
+function toPlain(item) {
+  return item && typeof item.get === 'function' ? item.get({ plain: true }) : item;
+}
 
 function generateReferenceCode() {
   const ts = Date.now().toString(36).toUpperCase();
@@ -36,9 +49,6 @@ export function computePeriodEnd(startDate, billingInterval) {
 
 @Injectable()
 export class PaymentService {
-  /**
-   * Create a new idempotent payment record and invoke the selected payment provider.
-   */
   async createPayment({
     userId,
     subscriptionId = null,
@@ -53,22 +63,20 @@ export class PaymentService {
     if (!isUuid(userId)) {
       throw new BadRequestException('Valid userId is required');
     }
-    if (provider !== 'vnpay') {
-      throw new BadRequestException('Only "vnpay" payment provider is currently supported');
+    if (!['vnpay', 'momo', 'bank_transfer'].includes(provider)) {
+      throw new BadRequestException('Unsupported payment provider');
     }
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       throw new BadRequestException('Payment amount must be greater than 0');
     }
 
-    // Idempotency: return existing payment if client retries with same idempotencyKey
     if (idempotencyKey) {
-      const existing = await query(
-        'SELECT * FROM payments WHERE idempotency_key = $1 AND user_id = $2',
-        [idempotencyKey, userId],
-      );
-      if (existing.rows[0]) {
-        return existing.rows[0];
+      const existing = await Payment.findOne({
+        where: { idempotency_key: idempotencyKey, user_id: userId },
+      });
+      if (existing) {
+        return toPlain(existing);
       }
     }
 
@@ -87,48 +95,44 @@ export class PaymentService {
       description,
     });
 
-    const inserted = await withTransaction(async (client) => {
-      const res = await client.query(
-        `INSERT INTO payments (
-           id, user_id, subscription_id, plan_id, billing_interval,
-           provider, status, amount, currency, reference_code, idempotency_key,
-           provider_order_id, checkout_url, qr_code_url, bank_info, description, expires_at
-         )
-         VALUES ($1,$2,$3,$4,$5,$6,'Pending',$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-         RETURNING *`,
-        [
-          paymentId,
-          userId,
-          subscriptionId,
-          planId,
-          billingInterval,
+    const inserted = await withOrmTransaction(async (transaction) => {
+      const payModel = await Payment.create(
+        {
+          id: paymentId,
+          user_id: userId,
+          subscription_id: subscriptionId,
+          plan_id: planId,
+          billing_interval: billingInterval,
           provider,
-          numericAmount,
+          status: 'Pending',
+          amount: numericAmount,
           currency,
-          referenceCode,
-          idempotencyKey || null,
-          providerResult.providerOrderId || referenceCode,
-          providerResult.checkoutUrl || null,
-          providerResult.qrCodeUrl || null,
-          JSON.stringify(providerResult.bankInfo || {}),
+          reference_code: referenceCode,
+          idempotency_key: idempotencyKey || null,
+          provider_order_id: providerResult.providerOrderId || referenceCode,
+          checkout_url: providerResult.checkoutUrl || null,
+          qr_code_url: providerResult.qrCodeUrl || null,
+          bank_info: providerResult.bankInfo || {},
           description,
-          expiresAt,
-        ],
+          expires_at: expiresAt,
+        },
+        { transaction },
       );
 
-      await client.query(
-        `INSERT INTO payment_transactions (payment_id, transaction_type, provider, amount, currency, status, raw_payload)
-         VALUES ($1, 'charge', $2, $3, $4, 'Pending', $5)`,
-        [
-          paymentId,
+      await PaymentTransaction.create(
+        {
+          payment_id: paymentId,
+          transaction_type: 'charge',
           provider,
-          numericAmount,
+          amount: numericAmount,
           currency,
-          JSON.stringify({ referenceCode, expiresAt }),
-        ],
+          status: 'Pending',
+          raw_payload: { referenceCode, expiresAt },
+        },
+        { transaction },
       );
 
-      return res.rows[0];
+      return toPlain(payModel);
     });
 
     logSecurityEvent('payment_created', {
@@ -147,33 +151,34 @@ export class PaymentService {
     if (!isUuid(paymentId)) {
       throw new NotFoundException('Payment not found');
     }
-    const res = await query(
-      `SELECT p.*, sp.name AS plan_name, sp.code AS plan_code
-       FROM payments p
-       LEFT JOIN subscription_plans sp ON sp.id = p.plan_id
-       WHERE p.id = $1`,
-      [paymentId],
-    );
-    const payment = res.rows[0];
-    if (!payment) {
+    const payModel = await Payment.findByPk(paymentId, {
+      include: [
+        { model: SubscriptionPlan, as: 'plan', attributes: ['name', 'code'] },
+      ],
+    });
+    if (!payModel) {
       throw new NotFoundException('Payment not found');
     }
+    const raw = toPlain(payModel);
+    const payment = {
+      ...raw,
+      plan_name: raw.plan?.name || raw.plan_name || null,
+      plan_code: raw.plan?.code || raw.plan_code || null,
+    };
+
     if (actor.role !== 'admin' && payment.user_id !== actor.userId) {
       throw new ForbiddenException('You do not have access to this payment');
     }
 
-    // Auto-mark expired if still Pending past expires_at
     if (
       payment.status === 'Pending' &&
       new Date(payment.expires_at).getTime() <= Date.now()
     ) {
-      const expRes = await query(
-        `UPDATE payments SET status = 'Expired', updated_at = now()
-         WHERE id = $1 AND status = 'Pending'
-         RETURNING *`,
-        [paymentId],
+      const [updatedCount] = await Payment.update(
+        { status: 'Expired', updated_at: new Date() },
+        { where: { id: paymentId, status: 'Pending' } },
       );
-      if (expRes.rows[0]) {
+      if (updatedCount > 0) {
         return { ...payment, status: 'Expired' };
       }
     }
@@ -189,52 +194,39 @@ export class PaymentService {
     const ps = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), 100);
     const dir = String(sort).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
 
-    const where = [];
-    const params = [];
+    const where = {};
+    if (userId) where.user_id = userId;
+    if (status) where.status = status;
+    if (provider) where.provider = provider;
 
-    if (userId) {
-      params.push(userId);
-      where.push(`p.user_id = $${params.length}`);
-    }
-    if (status) {
-      params.push(status);
-      where.push(`p.status = $${params.length}`);
-    }
-    if (provider) {
-      params.push(provider);
-      where.push(`p.provider = $${params.length}`);
-    }
-
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const countRes = await query(
-      `SELECT COUNT(*)::int AS total FROM payments p ${whereSql}`,
-      params,
-    );
-
-    params.push(ps, (p - 1) * ps);
-    const rowsRes = await query(
-      `SELECT p.*, sp.name AS plan_name, sp.code AS plan_code, u.username, u.email
-       FROM payments p
-       LEFT JOIN subscription_plans sp ON sp.id = p.plan_id
-       LEFT JOIN users u ON u.id = p.user_id
-       ${whereSql}
-       ORDER BY p.created_at ${dir}
-       LIMIT $${params.length - 1} OFFSET $${params.length}`,
-      params,
-    );
+    const { count, rows } = await Payment.findAndCountAll({
+      where,
+      include: [
+        { model: SubscriptionPlan, as: 'plan', attributes: ['name', 'code'] },
+        { model: User, as: 'user', attributes: ['username', 'email'] },
+      ],
+      order: [['created_at', dir]],
+      limit: ps,
+      offset: (p - 1) * ps,
+    });
 
     return {
-      items: rowsRes.rows,
-      total: countRes.rows[0]?.total || 0,
+      items: rows.map((r) => {
+        const plain = toPlain(r);
+        return {
+          ...plain,
+          plan_name: plain.plan?.name || plain.plan_name || null,
+          plan_code: plain.plan?.code || plain.plan_code || null,
+          username: plain.user?.username || plain.username || null,
+          email: plain.user?.email || plain.email || null,
+        };
+      }),
+      total: Number(count || 0),
       page: p,
       pageSize: ps,
     };
   }
 
-  /**
-   * Handle VNPay IPN callback with HMAC-SHA512 verification, replay protection,
-   * amount/currency validation (vnp_Amount is VND * 100), and transactional activation.
-   */
   async handleVnpayIpn(params) {
     const provider = getPaymentProvider('vnpay');
     const sigCheck = provider.verifyCallback(params);
@@ -281,10 +273,6 @@ export class PaymentService {
     };
   }
 
-  /**
-   * Handle MoMo IPN callback with HMAC-SHA256 verification, replay protection,
-   * amount/currency check, and transactional subscription activation.
-   */
   async handleMomoCallback(payload) {
     const provider = getPaymentProvider('momo');
     const sigCheck = provider.verifyCallback(payload);
@@ -319,9 +307,6 @@ export class PaymentService {
     });
   }
 
-  /**
-   * Handle signed Bank Transfer / VietQR webhook.
-   */
   async handleBankWebhook(payload, signatureHeader) {
     const provider = getPaymentProvider('bank_transfer');
     const sigCheck = provider.verifyCallback(payload, signatureHeader);
@@ -350,15 +335,12 @@ export class PaymentService {
     });
   }
 
-  /**
-   * Admin-only secure manual bank transfer reconciliation.
-   */
   async reconcileBankTransfer(paymentId, adminActor, { providerTransId = null, note = '', paidAt = null } = {}) {
     if (!isUuid(paymentId)) {
       throw new NotFoundException('Payment not found');
     }
-    const existing = await query('SELECT * FROM payments WHERE id = $1', [paymentId]);
-    const payment = existing.rows[0];
+    const existing = await Payment.findByPk(paymentId);
+    const payment = toPlain(existing);
     if (!payment) {
       throw new NotFoundException('Payment not found');
     }
@@ -396,23 +378,20 @@ export class PaymentService {
     return result;
   }
 
-  /**
-   * Admin-only full or partial refund.
-   */
   async refundPayment(paymentId, adminActor, { amount = null, reason = '' } = {}) {
     if (!isUuid(paymentId)) {
       throw new NotFoundException('Payment not found');
     }
 
-    const outcome = await withTransaction(async (client) => {
-      const res = await client.query(
-        'SELECT * FROM payments WHERE id = $1 FOR UPDATE',
-        [paymentId],
-      );
-      const payment = res.rows[0];
-      if (!payment) {
+    const outcome = await withOrmTransaction(async (transaction) => {
+      const paymentModel = await Payment.findByPk(paymentId, {
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (!paymentModel) {
         throw new NotFoundException('Payment not found');
       }
+      const payment = toPlain(paymentModel);
       if (!['Succeeded', 'PartiallyRefunded'].includes(payment.status)) {
         throw new BadRequestException(
           `Payment in status "${payment.status}" is not eligible for refund`,
@@ -432,54 +411,57 @@ export class PaymentService {
 
       const nextRefunded = alreadyRefunded + refundAmt;
       const nextStatus = nextRefunded >= totalPaid ? 'Refunded' : 'PartiallyRefunded';
+      const now = new Date();
 
-      const updatedPay = await client.query(
-        `UPDATE payments
-         SET refunded_amount = $2, status = $3, updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [paymentId, nextRefunded, nextStatus],
+      const updatedPay = await paymentModel.update(
+        { refunded_amount: nextRefunded, status: nextStatus, updated_at: now },
+        { transaction },
       );
 
-      await client.query(
-        `INSERT INTO payment_transactions (payment_id, transaction_type, provider, amount, currency, status, raw_payload, created_by)
-         VALUES ($1, 'refund', $2, $3, $4, $5, $6, $7)`,
-        [
-          paymentId,
-          payment.provider,
-          refundAmt,
-          payment.currency,
-          nextStatus,
-          JSON.stringify({ reason }),
-          adminActor.userId,
-        ],
+      await PaymentTransaction.create(
+        {
+          payment_id: paymentId,
+          transaction_type: 'refund',
+          provider: payment.provider,
+          amount: refundAmt,
+          currency: payment.currency,
+          status: nextStatus,
+          raw_payload: { reason },
+          created_by: adminActor.userId,
+        },
+        { transaction },
       );
 
-      // On full refund, suspend associated subscription and revoke is_premium
       if (nextStatus === 'Refunded' && payment.subscription_id) {
-        await client.query(
-          `UPDATE user_subscriptions
-           SET status = 'Suspended', suspended_at = now(), suspension_reason = $2, auto_renew = FALSE, updated_at = now()
-           WHERE id = $1`,
-          [payment.subscription_id, reason || 'Payment refunded'],
+        await UserSubscription.update(
+          {
+            status: 'Suspended',
+            suspended_at: now,
+            suspension_reason: reason || 'Payment refunded',
+            auto_renew: false,
+            updated_at: now,
+          },
+          { where: { id: payment.subscription_id }, transaction },
         );
-        await client.query(
-          `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata)
-           VALUES ($1, $2, $3, 'suspended', 'Active', 'Suspended', $4)`,
-          [
-            payment.subscription_id,
-            payment.user_id,
-            payment.plan_id,
-            JSON.stringify({ paymentId, reason: reason || 'Payment refunded' }),
-          ],
+        await SubscriptionHistory.create(
+          {
+            subscription_id: payment.subscription_id,
+            user_id: payment.user_id,
+            plan_id: payment.plan_id,
+            event_type: 'suspended',
+            previous_status: 'Active',
+            new_status: 'Suspended',
+            metadata: { paymentId, reason: reason || 'Payment refunded' },
+          },
+          { transaction },
         );
-        await client.query(
-          'UPDATE users SET is_premium = FALSE, updated_at = now() WHERE id = $1',
-          [payment.user_id],
+        await User.update(
+          { is_premium: false, updated_at: now },
+          { where: { id: payment.user_id }, transaction },
         );
       }
 
-      return updatedPay.rows[0];
+      return toPlain(updatedPay);
     });
 
     logSecurityEvent('admin_payment_refunded', {
@@ -492,9 +474,6 @@ export class PaymentService {
     return outcome;
   }
 
-  /**
-   * Core idempotent callback processor inside a single PostgreSQL transaction.
-   */
   async _processVerifiedCallback({
     provider,
     eventId,
@@ -509,27 +488,26 @@ export class PaymentService {
     createdBy = null,
     paidAt = null,
   }) {
-    const result = await withTransaction(async (client) => {
-      // 1. Replay protection via payment_webhook_events
-      const dupCheck = await client.query(
-        'SELECT id FROM payment_webhook_events WHERE event_id = $1',
-        [eventId],
-      );
-      if (dupCheck.rows[0]) {
+    const result = await withOrmTransaction(async (transaction) => {
+      const dupCheck = await PaymentWebhookEvent.findOne({
+        where: { event_id: eventId },
+        attributes: ['id'],
+        transaction,
+      });
+      if (dupCheck) {
         return { duplicate: true, status: 'already_processed' };
       }
 
-      // 2. Lock payment row for update
-      const payRes = await client.query(
-        'SELECT * FROM payments WHERE reference_code = $1 FOR UPDATE',
-        [referenceCode],
-      );
-      const payment = payRes.rows[0];
-      if (!payment) {
+      const paymentModel = await Payment.findOne({
+        where: { reference_code: referenceCode },
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (!paymentModel) {
         throw new NotFoundException(`Payment reference "${referenceCode}" not found`);
       }
+      const payment = toPlain(paymentModel);
 
-      // 3. Validate amount & currency
       if (
         Math.round(Number(payment.amount)) !== Math.round(Number(amount)) ||
         String(payment.currency).toUpperCase() !== String(currency || 'VND').toUpperCase()
@@ -548,61 +526,68 @@ export class PaymentService {
         throw new BadRequestException('Payment amount or currency mismatch');
       }
 
-      // Record webhook event
-      await client.query(
-        `INSERT INTO payment_webhook_events (provider, event_id, payment_id, signature_valid, payload)
-         VALUES ($1, $2, $3, TRUE, $4)`,
-        [provider, eventId, payment.id, JSON.stringify(rawPayload || {})],
+      await PaymentWebhookEvent.create(
+        {
+          provider,
+          event_id: eventId,
+          payment_id: payment.id,
+          signature_valid: true,
+          payload: rawPayload || {},
+        },
+        { transaction },
       );
 
-      // Do not regress an already Succeeded payment
       if (payment.status === 'Succeeded') {
         return { duplicate: true, status: 'already_succeeded', payment };
       }
 
       const resolvedPaidAt = parseOptionalTimestamp(paidAt);
+      const effectivePaidAt = resolvedPaidAt ? new Date(resolvedPaidAt) : new Date();
+      const now = new Date();
 
-      const updatedPayRes = await client.query(
-        `UPDATE payments
-         SET status = $2,
-             provider_trans_id = COALESCE($3, provider_trans_id),
-             failure_reason = $4,
-             paid_at = CASE WHEN $2 = 'Succeeded' THEN COALESCE($5::timestamptz, now()) ELSE paid_at END,
-             created_at = CASE WHEN $2 = 'Succeeded' AND $5::timestamptz IS NOT NULL THEN LEAST(created_at, $5::timestamptz) ELSE created_at END,
-             updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [payment.id, status, providerTransId || null, failureReason, resolvedPaidAt],
-      );
-      const updatedPayment = updatedPayRes.rows[0];
+      const updateFields = {
+        status,
+        provider_trans_id: providerTransId || payment.provider_trans_id || null,
+        failure_reason: failureReason,
+        updated_at: now,
+      };
+      if (status === 'Succeeded') {
+        updateFields.paid_at = effectivePaidAt;
+        if (resolvedPaidAt && payment.created_at && new Date(resolvedPaidAt) < new Date(payment.created_at)) {
+          updateFields.created_at = new Date(resolvedPaidAt);
+        }
+      }
 
-      await client.query(
-        `INSERT INTO payment_transactions (payment_id, transaction_type, provider, provider_trans_id, amount, currency, status, raw_payload, created_by, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()))`,
-        [
-          payment.id,
-          transactionType,
+      const updatedPayModel = await paymentModel.update(updateFields, { transaction });
+      const updatedPayment = toPlain(updatedPayModel);
+
+      await PaymentTransaction.create(
+        {
+          payment_id: payment.id,
+          transaction_type: transactionType,
           provider,
-          providerTransId || null,
+          provider_trans_id: providerTransId || null,
           amount,
           currency,
           status,
-          JSON.stringify(rawPayload || {}),
-          createdBy,
-          resolvedPaidAt,
-        ],
+          raw_payload: rawPayload || {},
+          created_by: createdBy,
+          created_at: effectivePaidAt,
+        },
+        { transaction },
       );
 
       let activatedSubscription = null;
       if (status === 'Succeeded' && payment.subscription_id) {
-        activatedSubscription = await this._activateSubscription(client, updatedPayment, resolvedPaidAt);
+        activatedSubscription = await this._activateSubscription(
+          transaction,
+          updatedPayment,
+          resolvedPaidAt,
+        );
       } else if (status !== 'Succeeded' && payment.subscription_id) {
-        await client.query(
-          `UPDATE user_subscriptions
-           SET status = CASE WHEN status = 'Pending' THEN 'Expired' ELSE status END,
-               updated_at = now()
-           WHERE id = $1`,
-          [payment.subscription_id],
+        await UserSubscription.update(
+          { status: 'Expired', updated_at: now },
+          { where: { id: payment.subscription_id, status: 'Pending' }, transaction },
         );
       }
 
@@ -623,81 +608,78 @@ export class PaymentService {
     return result;
   }
 
-  async _activateSubscription(client, payment, activatedAt = null) {
-    // Expire any previous Active subscription for this user to uphold one-active invariant
-    await client.query(
-      `UPDATE user_subscriptions
-       SET status = 'Expired', auto_renew = FALSE, updated_at = now()
-       WHERE user_id = $1 AND status = 'Active' AND id <> $2`,
-      [payment.user_id, payment.subscription_id],
+  async _activateSubscription(transaction, payment, activatedAt = null) {
+    const now = activatedAt instanceof Date ? activatedAt : activatedAt ? new Date(activatedAt) : new Date();
+
+    await UserSubscription.update(
+      { status: 'Expired', auto_renew: false, updated_at: new Date() },
+      {
+        where: {
+          user_id: payment.user_id,
+          status: 'Active',
+          id: { [Op.ne]: payment.subscription_id },
+        },
+        transaction,
+      },
     );
 
-    const subRes = await client.query(
-      'SELECT * FROM user_subscriptions WHERE id = $1 FOR UPDATE',
-      [payment.subscription_id],
-    );
-    const sub = subRes.rows[0];
-    if (!sub) return null;
+    const subModel = await UserSubscription.findByPk(payment.subscription_id, {
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+    if (!subModel) return null;
+    const sub = toPlain(subModel);
 
-    const now = activatedAt instanceof Date ? activatedAt : new Date();
     const baseStart =
       sub.status === 'Active' && sub.end_date && new Date(sub.end_date) > now
         ? new Date(sub.end_date)
         : now;
     const endDate = computePeriodEnd(baseStart, payment.billing_interval);
 
-    const updatedSub = await client.query(
-      `UPDATE user_subscriptions
-       SET status = 'Active',
-           plan_id = COALESCE($2, plan_id),
-           billing_interval = $3,
-           amount = $4,
-           auto_renew = TRUE,
-           start_date = COALESCE(start_date, $5),
-           end_date = $6,
-           next_billing_date = $6,
-           created_at = CASE WHEN $7::timestamptz IS NOT NULL THEN LEAST(created_at, $7::timestamptz) ELSE created_at END,
-           cancelled_at = NULL,
-           updated_at = now()
-       WHERE id = $1
-       RETURNING *`,
-      [
-        payment.subscription_id,
-        payment.plan_id,
-        payment.billing_interval,
-        payment.amount,
-        now,
-        endDate,
-        activatedAt,
-      ],
+    const patch = {
+      status: 'Active',
+      plan_id: payment.plan_id || sub.plan_id,
+      billing_interval: payment.billing_interval,
+      amount: payment.amount,
+      auto_renew: true,
+      start_date: sub.start_date || now,
+      end_date: endDate,
+      next_billing_date: endDate,
+      cancelled_at: null,
+      updated_at: new Date(),
+    };
+    if (activatedAt && sub.created_at && new Date(activatedAt) < new Date(sub.created_at)) {
+      patch.created_at = new Date(activatedAt);
+    }
+
+    const updatedSubModel = await subModel.update(patch, { transaction });
+
+    await SubscriptionHistory.create(
+      {
+        subscription_id: payment.subscription_id,
+        user_id: payment.user_id,
+        plan_id: payment.plan_id,
+        event_type: 'activated',
+        previous_status: sub.status,
+        new_status: 'Active',
+        metadata: { paymentId: payment.id, endDate },
+        created_at: now,
+      },
+      { transaction },
     );
 
-    await client.query(
-      `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata, created_at)
-       VALUES ($1, $2, $3, 'activated', $4, 'Active', $5, COALESCE($6::timestamptz, now()))`,
-      [
-        payment.subscription_id,
-        payment.user_id,
-        payment.plan_id,
-        sub.status,
-        JSON.stringify({ paymentId: payment.id, endDate }),
-        activatedAt,
-      ],
+    await User.update(
+      { is_premium: true, updated_at: new Date() },
+      { where: { id: payment.user_id }, transaction },
     );
 
-    await client.query(
-      'UPDATE users SET is_premium = TRUE, updated_at = now() WHERE id = $1',
-      [payment.user_id],
-    );
-
-    return updatedSub.rows[0];
+    return toPlain(updatedSubModel);
   }
 
   async _notifyPaymentOutcome(payment) {
-    const uRes = await query('SELECT email, username FROM users WHERE id = $1', [
-      payment.user_id,
-    ]);
-    const user = uRes.rows[0];
+    const user = await User.findByPk(payment.user_id, {
+      attributes: ['email', 'username'],
+    });
     if (!user?.email) return;
 
     const subject =

@@ -5,7 +5,19 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import crypto from 'crypto';
-import { query, withTransaction, isUuid } from '../database/pool';
+import { Op, isUuid, withOrmTransaction } from '../database/orm';
+import {
+  User,
+  Profile,
+  Artist,
+  ArtistApplication,
+  Track,
+  Payment,
+  SubscriptionPlan,
+  UserSubscription,
+  SubscriptionHistory,
+  UserFollowArtist,
+} from '../database/models';
 import { computeDelta } from './admin-analytics.service';
 import {
   resolveArtistAvatar,
@@ -14,11 +26,24 @@ import {
 } from '../artist/artist-image';
 
 const VALID_ROLES = ['listener', 'artist', 'admin', 'moderator'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const USER_FIELDS = `
-  id, username, email, role, provider, token,
-  is_verified, is_premium, created_at, updated_at
-`;
+const SAFE_USER_ATTRIBUTES = [
+  'id',
+  'username',
+  'email',
+  'role',
+  'provider',
+  'token',
+  'is_verified',
+  'is_premium',
+  'created_at',
+  'updated_at',
+];
+
+function toPlain(item) {
+  return item && typeof item.get === 'function' ? item.get({ plain: true }) : item;
+}
 
 function toUsername(name) {
   return (name || 'artist').toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist';
@@ -27,10 +52,10 @@ function toUsername(name) {
 @Injectable()
 export class AdminService {
   async getStats() {
-    const [users, artists, tracks] = await Promise.all([
-      query('SELECT count(*)::int AS count FROM users'),
-      query('SELECT count(*)::int AS count FROM artists'),
-      query('SELECT count(*)::int AS count FROM tracks'),
+    const [totalUsers, totalArtists, totalTracks] = await Promise.all([
+      User.count(),
+      Artist.count(),
+      Track.count(),
     ]);
 
     let totalRevenue = 0;
@@ -39,60 +64,62 @@ export class AdminService {
     let monthlyRevenue = [];
 
     try {
-      const [revTotalRes, revWindowRes, userWindowRes, monthlyRes] = await Promise.all([
-        query(
-          `SELECT COALESCE(SUM(amount - COALESCE(refunded_amount, 0)), 0)::numeric AS total
-           FROM payments
-           WHERE status IN ('Succeeded', 'PartiallyRefunded')`,
-        ),
-        query(
-          `SELECT
-             COALESCE(SUM(CASE WHEN paid_at >= now() - interval '30 days' THEN amount - COALESCE(refunded_amount, 0) ELSE 0 END), 0)::numeric AS current_30d,
-             COALESCE(SUM(CASE WHEN paid_at >= now() - interval '60 days' AND paid_at < now() - interval '30 days' THEN amount - COALESCE(refunded_amount, 0) ELSE 0 END), 0)::numeric AS prev_30d
-           FROM payments
-           WHERE status IN ('Succeeded', 'PartiallyRefunded')`,
-        ),
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS current_30d,
-             COUNT(*) FILTER (WHERE created_at >= now() - interval '60 days' AND created_at < now() - interval '30 days')::int AS prev_30d
-           FROM users`,
-        ),
-        query(
-          `SELECT
-             to_char(date_trunc('month', paid_at), 'Mon YYYY') AS month,
-             COALESCE(SUM(amount - COALESCE(refunded_amount, 0)), 0)::numeric AS amount,
-             date_trunc('month', paid_at) AS month_start
-           FROM payments
-           WHERE status IN ('Succeeded', 'PartiallyRefunded')
-             AND paid_at >= date_trunc('month', now()) - interval '5 months'
-           GROUP BY date_trunc('month', paid_at)
-           ORDER BY month_start ASC`,
-        ),
+      const now = Date.now();
+      const d30 = new Date(now - 30 * 24 * 60 * 60 * 1000);
+      const d60 = new Date(now - 60 * 24 * 60 * 60 * 1000);
+      const sixMonthsStart = new Date();
+      sixMonthsStart.setUTCDate(1);
+      sixMonthsStart.setUTCHours(0, 0, 0, 0);
+      sixMonthsStart.setUTCMonth(sixMonthsStart.getUTCMonth() - 5);
+
+      const [paidRows, curUsers, prevUsers] = await Promise.all([
+        Payment.findAll({
+          where: { status: { [Op.in]: ['Succeeded', 'PartiallyRefunded'] } },
+          attributes: ['amount', 'refunded_amount', 'paid_at'],
+        }),
+        User.count({ where: { created_at: { [Op.gte]: d30 } } }),
+        User.count({ where: { created_at: { [Op.gte]: d60, [Op.lt]: d30 } } }),
       ]);
 
-      totalRevenue = Number(revTotalRes.rows[0]?.total || 0);
+      let curRev = 0;
+      let prevRev = 0;
+      const monthlyMap = new Map();
 
-      const curRev = Number(revWindowRes.rows[0]?.current_30d || 0);
-      const prevRev = Number(revWindowRes.rows[0]?.prev_30d || 0);
+      for (const p of paidRows) {
+        const net = Number(p.amount || 0) - Number(p.refunded_amount || 0);
+        totalRevenue += net;
+        if (p.paid_at) {
+          const paidDate = new Date(p.paid_at);
+          if (paidDate >= d30) curRev += net;
+          else if (paidDate >= d60 && paidDate < d30) prevRev += net;
+
+          if (paidDate >= sixMonthsStart) {
+            const key = `${paidDate.getUTCFullYear()}-${String(paidDate.getUTCMonth() + 1).padStart(2, '0')}`;
+            if (!monthlyMap.has(key)) {
+              monthlyMap.set(key, {
+                key,
+                month: `${MONTH_NAMES[paidDate.getUTCMonth()]} ${paidDate.getUTCFullYear()}`,
+                amount: 0,
+              });
+            }
+            monthlyMap.get(key).amount += net;
+          }
+        }
+      }
+
       revenueGrowth = computeDelta(curRev, prevRev).change_percent;
-
-      const curUsers = Number(userWindowRes.rows[0]?.current_30d || 0);
-      const prevUsers = Number(userWindowRes.rows[0]?.prev_30d || 0);
       userGrowth = computeDelta(curUsers, prevUsers).change_percent;
-
-      monthlyRevenue = monthlyRes.rows.map((r) => ({
-        month: r.month,
-        amount: Number(r.amount || 0),
-      }));
+      monthlyRevenue = Array.from(monthlyMap.values())
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map(({ month, amount }) => ({ month, amount }));
     } catch {
       // If payments table is absent in minimal test schemas, return zeroes instead of fake data
     }
 
     return {
-      total_users: users.rows[0].count,
-      total_artists: artists.rows[0].count,
-      total_tracks: tracks.rows[0].count,
+      total_users: Number(totalUsers || 0),
+      total_artists: Number(totalArtists || 0),
+      total_tracks: Number(totalTracks || 0),
       total_revenue: totalRevenue,
       revenue_growth: revenueGrowth,
       user_growth: userGrowth,
@@ -101,29 +128,44 @@ export class AdminService {
   }
 
   async getUsers() {
-    const result = await query(
-      `SELECT ${USER_FIELDS} FROM users ORDER BY created_at DESC`,
-    );
-    return result.rows;
+    const rows = await User.findAll({
+      attributes: SAFE_USER_ATTRIBUTES,
+      order: [['created_at', 'DESC']],
+    });
+    return rows.map(toPlain);
   }
 
   async getArtists() {
-    const result = await query(
-      `SELECT a.id, a.name, a.avatar_url, a.is_verified,
-              a.user_id, a.created_at, a.updated_at,
-              count(f.user_id)::int AS followers
-       FROM artists a
-       LEFT JOIN user_follow_artists f ON f.artist_id = a.id
-       GROUP BY a.id
-       ORDER BY a.created_at DESC, a.id ASC`,
-    );
+    const artists = await Artist.findAll({
+      attributes: ['id', 'name', 'avatar_url', 'is_verified', 'user_id', 'created_at', 'updated_at'],
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'ASC'],
+      ],
+    });
+    const plainArtists = artists.map(toPlain);
+    const artistIds = plainArtists.map((a) => a.id);
+    const followRows = artistIds.length
+      ? await UserFollowArtist.findAll({
+          where: { artist_id: { [Op.in]: artistIds } },
+          attributes: ['artist_id'],
+        })
+      : [];
 
-    return result.rows.map((artist) => ({
-      ...artist,
-      username: toUsername(artist.name),
-      followers: artist.followers,
-      followers_count: artist.followers,
-    }));
+    const countByArtist = new Map();
+    for (const f of followRows) {
+      countByArtist.set(f.artist_id, (countByArtist.get(f.artist_id) || 0) + 1);
+    }
+
+    return plainArtists.map((artist) => {
+      const followers = countByArtist.get(artist.id) || 0;
+      return {
+        ...artist,
+        username: toUsername(artist.name),
+        followers,
+        followers_count: followers,
+      };
+    });
   }
 
   async deleteUser(id) {
@@ -131,9 +173,8 @@ export class AdminService {
       throw new NotFoundException(`User with id "${id}" not found`);
     }
 
-    const result = await query('DELETE FROM users WHERE id = $1', [id]);
-
-    if (result.rowCount === 0) {
+    const deletedCount = await User.destroy({ where: { id } });
+    if (deletedCount === 0) {
       throw new NotFoundException(`User with id "${id}" not found`);
     }
 
@@ -156,21 +197,17 @@ export class AdminService {
           ? isVerified
           : undefined;
 
-    const result = await query(
-      `UPDATE users
-       SET role = COALESCE($2, role),
-           is_verified = COALESCE($3::boolean, is_verified),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING ${USER_FIELDS}`,
-      [id, role ?? null, verified ?? null],
-    );
-
-    if (!result.rows[0]) {
+    const user = await User.findByPk(id, { attributes: SAFE_USER_ATTRIBUTES });
+    if (!user) {
       throw new NotFoundException(`User with id "${id}" not found`);
     }
 
-    return result.rows[0];
+    const patch = { updated_at: new Date() };
+    if (role !== undefined) patch.role = role;
+    if (verified !== undefined) patch.is_verified = Boolean(verified);
+
+    const updated = await user.update(patch);
+    return toPlain(updated);
   }
 
   async deleteArtist(id) {
@@ -178,9 +215,8 @@ export class AdminService {
       throw new NotFoundException(`Artist with id "${id}" not found`);
     }
 
-    const result = await query('DELETE FROM artists WHERE id = $1', [id]);
-
-    if (!result.rowCount) {
+    const deletedCount = await Artist.destroy({ where: { id } });
+    if (!deletedCount) {
       throw new NotFoundException(`Artist with id "${id}" not found`);
     }
 
@@ -192,10 +228,9 @@ export class AdminService {
       throw new NotFoundException(`User with id "${userId}" not found`);
     }
 
-    const userRes = await query('SELECT id, username, is_premium FROM users WHERE id = $1', [
-      userId,
-    ]);
-    const targetUser = userRes.rows[0];
+    const targetUser = await User.findByPk(userId, {
+      attributes: ['id', 'username', 'is_premium'],
+    });
     if (!targetUser) {
       throw new NotFoundException(`User with id "${userId}" not found`);
     }
@@ -204,15 +239,11 @@ export class AdminService {
       String(billingInterval || 'monthly').toLowerCase() === 'yearly' ? 'yearly' : 'monthly';
     const planCode = normalizedInterval === 'yearly' ? 'premium_yearly' : 'premium_monthly';
 
-    const planRes = await query(
-      `SELECT id, code, name, currency, duration_months
-       FROM subscription_plans
-       WHERE code = $1 OR plan_type = 'premium'
-       ORDER BY CASE WHEN code = $1 THEN 0 ELSE 1 END
-       LIMIT 1`,
-      [planCode],
-    );
-    const plan = planRes.rows[0];
+    const plans = await SubscriptionPlan.findAll({
+      where: { [Op.or]: [{ code: planCode }, { plan_type: 'premium' }] },
+      attributes: ['id', 'code', 'name', 'currency', 'duration_months'],
+    });
+    const plan = plans.find((p) => p.code === planCode) || plans[0] || null;
     if (!plan) {
       throw new BadRequestException('Premium subscription plan is not configured');
     }
@@ -225,44 +256,47 @@ export class AdminService {
       endDate.setUTCMonth(endDate.getUTCMonth() + 1);
     }
 
-    const subscription = await withTransaction(async (client) => {
-      await client.query(
-        `UPDATE user_subscriptions
-         SET status = 'Expired', auto_renew = FALSE, updated_at = now()
-         WHERE user_id = $1 AND status = 'Active'`,
-        [userId],
+    const subscription = await withOrmTransaction(async (transaction) => {
+      await UserSubscription.update(
+        { status: 'Expired', auto_renew: false, updated_at: now },
+        { where: { user_id: userId, status: 'Active' }, transaction },
       );
 
-      const subRes = await client.query(
-        `INSERT INTO user_subscriptions (
-           user_id, plan_id, status, billing_interval, amount, currency,
-           auto_renew, start_date, end_date, next_billing_date
-         )
-         VALUES ($1, $2, 'Active', $3, 0, $4, FALSE, $5, $6, NULL)
-         RETURNING *`,
-        [userId, plan.id, normalizedInterval, plan.currency || 'VND', now, endDate],
-      );
-      const createdSub = subRes.rows[0];
-
-      await client.query(
-        `INSERT INTO subscription_history (
-           subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata
-         )
-         VALUES ($1, $2, $3, 'admin_granted', 'Free', 'Active', $4)`,
-        [
-          createdSub.id,
-          userId,
-          plan.id,
-          JSON.stringify({ grantedBy: actorId, billingInterval: normalizedInterval, endDate }),
-        ],
+      const createdSub = await UserSubscription.create(
+        {
+          user_id: userId,
+          plan_id: plan.id,
+          status: 'Active',
+          billing_interval: normalizedInterval,
+          amount: 0,
+          currency: plan.currency || 'VND',
+          auto_renew: false,
+          start_date: now,
+          end_date: endDate,
+          next_billing_date: null,
+        },
+        { transaction },
       );
 
-      await client.query(
-        'UPDATE users SET is_premium = TRUE, updated_at = now() WHERE id = $1',
-        [userId],
+      await SubscriptionHistory.create(
+        {
+          subscription_id: createdSub.id,
+          user_id: userId,
+          plan_id: plan.id,
+          event_type: 'admin_granted',
+          previous_status: 'Free',
+          new_status: 'Active',
+          metadata: { grantedBy: actorId, billingInterval: normalizedInterval, endDate },
+        },
+        { transaction },
       );
 
-      return createdSub;
+      await User.update(
+        { is_premium: true, updated_at: now },
+        { where: { id: userId }, transaction },
+      );
+
+      return toPlain(createdSub);
     });
 
     return {
@@ -280,48 +314,53 @@ export class AdminService {
       throw new NotFoundException(`User with id "${userId}" not found`);
     }
 
-    const userRes = await query('SELECT id, username, is_premium FROM users WHERE id = $1', [
-      userId,
-    ]);
-    const targetUser = userRes.rows[0];
+    const targetUser = await User.findByPk(userId, {
+      attributes: ['id', 'username', 'is_premium'],
+    });
     if (!targetUser) {
       throw new NotFoundException(`User with id "${userId}" not found`);
     }
 
     const revokeReason = String(reason || '').trim() || 'Revoked by administrator';
+    const now = new Date();
 
-    await withTransaction(async (client) => {
-      const revokedSubs = await client.query(
-        `UPDATE user_subscriptions
-         SET status = 'Suspended',
-             auto_renew = FALSE,
-             suspended_at = now(),
-             suspension_reason = $2,
-             end_date = LEAST(COALESCE(end_date, now()), now()),
-             updated_at = now()
-         WHERE user_id = $1 AND status IN ('Active', 'Cancelled')
-         RETURNING id, plan_id, status`,
-        [userId, revokeReason],
-      );
+    await withOrmTransaction(async (transaction) => {
+      const activeSubs = await UserSubscription.findAll({
+        where: { user_id: userId, status: { [Op.in]: ['Active', 'Cancelled'] } },
+        transaction,
+      });
 
-      for (const sub of revokedSubs.rows) {
-        await client.query(
-          `INSERT INTO subscription_history (
-             subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata
-           )
-           VALUES ($1, $2, $3, 'admin_revoked', 'Active', 'Suspended', $4)`,
-          [
-            sub.id,
-            userId,
-            sub.plan_id,
-            JSON.stringify({ revokedBy: actorId, reason: revokeReason }),
-          ],
+      for (const sub of activeSubs) {
+        const nextEndDate = sub.end_date && new Date(sub.end_date) < now ? sub.end_date : now;
+        await sub.update(
+          {
+            status: 'Suspended',
+            auto_renew: false,
+            suspended_at: now,
+            suspension_reason: revokeReason,
+            end_date: nextEndDate,
+            updated_at: now,
+          },
+          { transaction },
+        );
+
+        await SubscriptionHistory.create(
+          {
+            subscription_id: sub.id,
+            user_id: userId,
+            plan_id: sub.plan_id,
+            event_type: 'admin_revoked',
+            previous_status: 'Active',
+            new_status: 'Suspended',
+            metadata: { revokedBy: actorId, reason: revokeReason },
+          },
+          { transaction },
         );
       }
 
-      await client.query(
-        'UPDATE users SET is_premium = FALSE, updated_at = now() WHERE id = $1',
-        [userId],
+      await User.update(
+        { is_premium: false, updated_at: now },
+        { where: { id: userId }, transaction },
       );
     });
 
@@ -338,9 +377,8 @@ export class AdminService {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    const result = await query('DELETE FROM tracks WHERE id = $1', [id]);
-
-    if (!result.rowCount) {
+    const deletedCount = await Track.destroy({ where: { id } });
+    if (!deletedCount) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
@@ -360,68 +398,84 @@ export class AdminService {
   }
 
   async _ensureArtistApplicationsTable() {
-    await query(`
-      CREATE TABLE IF NOT EXISTS artist_applications (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        stage_name TEXT NOT NULL,
-        bio TEXT NOT NULL DEFAULT '',
-        genre TEXT NOT NULL DEFAULT '',
-        portfolio_url TEXT,
-        avatar_url TEXT,
-        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-        reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
-        review_notes TEXT,
-        reviewed_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      );
-    `);
+    await ArtistApplication.sync();
   }
 
   async getArtistApplications(statusFilter = 'all') {
     const allowed = ['pending', 'approved', 'rejected'];
     const normalized = String(statusFilter || 'all').toLowerCase();
-    const hasFilter = allowed.includes(normalized);
+    const where = allowed.includes(normalized) ? { status: normalized } : {};
 
-    const sql = `SELECT aa.id, aa.user_id, aa.stage_name, aa.bio, aa.genre,
-              aa.portfolio_url, aa.avatar_url, aa.status,
-              aa.reviewer_id, aa.review_notes, aa.reviewed_at,
-              aa.created_at, aa.updated_at,
-              u.username AS applicant_username,
-              u.email AS applicant_email,
-              u.role AS applicant_role,
-              p.name AS applicant_name,
-              p.avatar_url AS applicant_avatar_url,
-              r.username AS reviewer_username
-       FROM artist_applications aa
-       INNER JOIN users u ON u.id = aa.user_id
-       LEFT JOIN profiles p ON p.user_id = aa.user_id
-       LEFT JOIN users r ON r.id = aa.reviewer_id
-       ${hasFilter ? 'WHERE aa.status = $1' : ''}
-       ORDER BY
-         CASE WHEN aa.status = 'pending' THEN 0 ELSE 1 END ASC,
-         aa.created_at DESC`;
-    const params = hasFilter ? [normalized] : [];
+    const load = () =>
+      ArtistApplication.findAll({
+        where,
+        include: [
+          {
+            model: User,
+            as: 'applicant',
+            required: true,
+            attributes: ['username', 'email', 'role'],
+            include: [{ model: Profile, as: 'profile', attributes: ['name', 'avatar_url'] }],
+          },
+          {
+            model: User,
+            as: 'reviewer',
+            required: false,
+            attributes: ['username'],
+          },
+        ],
+        order: [['created_at', 'DESC']],
+      });
 
-    let result;
+    let rows;
     try {
-      result = await query(sql, params);
+      rows = await load();
     } catch (err) {
-      if (err?.code === '42P01') {
+      const pgCode = err?.original?.code || err?.parent?.code || err?.code;
+      if (pgCode === '42P01') {
         await this._ensureArtistApplicationsTable();
-        result = await query(sql, params);
+        rows = await load();
       } else {
         throw err;
       }
     }
 
-    return result.rows.map((row) => ({
-      ...row,
-      avatar_url: row.avatar_url
-        ? resolveStoredAvatar(row.stage_name, row.avatar_url)
-        : row.applicant_avatar_url || null,
-    }));
+    const mapped = rows.map((m) => {
+      const row = toPlain(m);
+      const applicantAvatar = row.applicant?.profile?.avatar_url || null;
+      return {
+        id: row.id,
+        user_id: row.user_id,
+        stage_name: row.stage_name,
+        bio: row.bio,
+        genre: row.genre,
+        portfolio_url: row.portfolio_url,
+        avatar_url: row.avatar_url
+          ? resolveStoredAvatar(row.stage_name, row.avatar_url)
+          : applicantAvatar,
+        status: row.status,
+        reviewer_id: row.reviewer_id,
+        review_notes: row.review_notes,
+        reviewed_at: row.reviewed_at,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        applicant_username: row.applicant?.username || null,
+        applicant_email: row.applicant?.email || null,
+        applicant_role: row.applicant?.role || null,
+        applicant_name: row.applicant?.profile?.name || null,
+        applicant_avatar_url: applicantAvatar,
+        reviewer_username: row.reviewer?.username || null,
+      };
+    });
+
+    mapped.sort((a, b) => {
+      const pa = a.status === 'pending' ? 0 : 1;
+      const pb = b.status === 'pending' ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+
+    return mapped;
   }
 
   async reviewArtistApplication(applicationId, reviewerId, { action, review_notes, reviewNotes } = {}) {
@@ -443,22 +497,26 @@ export class AdminService {
 
     const notes = String(review_notes ?? reviewNotes ?? '').trim().slice(0, 1000) || null;
 
-    return withTransaction(async (client) => {
-      const appRes = await client.query(
-        `SELECT aa.*, u.role AS current_role, u.username AS applicant_username,
-                p.avatar_url AS profile_avatar_url
-         FROM artist_applications aa
-         INNER JOIN users u ON u.id = aa.user_id
-         LEFT JOIN profiles p ON p.user_id = aa.user_id
-         WHERE aa.id = $1
-         FOR UPDATE OF aa`,
-        [applicationId],
-      );
+    return withOrmTransaction(async (transaction) => {
+      const appModel = await ArtistApplication.findByPk(applicationId, {
+        include: [
+          {
+            model: User,
+            as: 'applicant',
+            required: true,
+            attributes: ['id', 'role', 'username'],
+            include: [{ model: Profile, as: 'profile', attributes: ['avatar_url'] }],
+          },
+        ],
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
 
-      const application = appRes.rows[0];
-      if (!application) {
+      if (!appModel) {
         throw new NotFoundException('Artist application not found');
       }
+      const application = toPlain(appModel);
+      const profileAvatarUrl = application.applicant?.profile?.avatar_url || null;
 
       if (application.status !== 'pending') {
         throw new ConflictException(
@@ -466,59 +524,46 @@ export class AdminService {
         );
       }
 
-      const updatedAppRes = await client.query(
-        `UPDATE artist_applications
-         SET status = $2,
-             reviewer_id = $3,
-             review_notes = $4,
-             reviewed_at = now(),
-             updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [applicationId, nextStatus, isUuid(reviewerId) ? reviewerId : null, notes],
+      const now = new Date();
+      const updatedAppModel = await appModel.update(
+        {
+          status: nextStatus,
+          reviewer_id: isUuid(reviewerId) ? reviewerId : null,
+          review_notes: notes,
+          reviewed_at: now,
+          updated_at: now,
+        },
+        { transaction },
       );
 
       let artistRecord = null;
 
       if (nextStatus === 'approved') {
-        // Promote listener to artist (preserve admin/moderator privileges if higher)
-        await client.query(
-          `UPDATE users
-           SET role = CASE WHEN role = 'listener' THEN 'artist'::role_type ELSE role END,
-               updated_at = now()
-           WHERE id = $1`,
-          [application.user_id],
+        await User.update(
+          { role: 'artist', updated_at: now },
+          { where: { id: application.user_id, role: 'listener' }, transaction },
         );
 
-        const existingArtistRes = await client.query(
-          'SELECT id, name, avatar_url, bio, genre, is_verified, user_id FROM artists WHERE user_id = $1 LIMIT 1',
-          [application.user_id],
-        );
+        const existingArtist = await Artist.findOne({
+          where: { user_id: application.user_id },
+          transaction,
+        });
 
-        if (existingArtistRes.rows[0]) {
-          const existing = existingArtistRes.rows[0];
-          const updatedArtist = await client.query(
-            `UPDATE artists
-             SET name = $2,
-                 bio = COALESCE($3, bio),
-                 genre = COALESCE($4, genre),
-                 avatar_url = COALESCE($5, avatar_url),
-                 is_verified = TRUE,
-                 updated_at = now()
-             WHERE id = $1
-             RETURNING id, name, avatar_url, bio, genre, is_verified, user_id, created_at, updated_at`,
-            [
-              existing.id,
-              application.stage_name,
-              application.bio || null,
-              application.genre || null,
-              application.avatar_url || application.profile_avatar_url || null,
-            ],
-          );
-          artistRecord = updatedArtist.rows[0];
+        if (existingArtist) {
+          const patch = {
+            name: application.stage_name,
+            is_verified: true,
+            updated_at: now,
+          };
+          if (application.bio) patch.bio = application.bio;
+          if (application.genre) patch.genre = application.genre;
+          const nextAvatar = application.avatar_url || profileAvatarUrl || null;
+          if (nextAvatar) patch.avatar_url = nextAvatar;
+          const updatedArtist = await existingArtist.update(patch, { transaction });
+          artistRecord = toPlain(updatedArtist);
         } else {
           const artistId = crypto.randomUUID();
-          let avatarUrl = application.avatar_url || application.profile_avatar_url || null;
+          let avatarUrl = application.avatar_url || profileAvatarUrl || null;
           if (!avatarUrl) {
             const sourceAvatar = await resolveArtistAvatar(application.stage_name);
             avatarUrl = sourceAvatar;
@@ -529,36 +574,42 @@ export class AdminService {
             }
           }
 
-          const insertedArtist = await client.query(
-            `INSERT INTO artists (id, user_id, name, avatar_url, bio, genre, is_verified)
-             VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-             RETURNING id, name, avatar_url, bio, genre, is_verified, user_id, created_at, updated_at`,
-            [
-              artistId,
-              application.user_id,
-              application.stage_name,
-              avatarUrl,
-              application.bio || null,
-              application.genre || null,
-            ],
+          const insertedArtist = await Artist.create(
+            {
+              id: artistId,
+              user_id: application.user_id,
+              name: application.stage_name,
+              avatar_url: avatarUrl,
+              bio: application.bio || null,
+              genre: application.genre || null,
+              is_verified: true,
+            },
+            { transaction },
           );
-          artistRecord = insertedArtist.rows[0];
+          artistRecord = toPlain(insertedArtist);
         }
 
         if (artistRecord?.avatar_url) {
-          await client.query(
-            `INSERT INTO profiles (user_id, name, avatar_url)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (user_id) DO UPDATE
-             SET avatar_url = EXCLUDED.avatar_url,
-                 updated_at = now()`,
-            [application.user_id, application.stage_name, artistRecord.avatar_url],
-          );
+          const [profile, created] = await Profile.findOrCreate({
+            where: { user_id: application.user_id },
+            defaults: {
+              user_id: application.user_id,
+              name: application.stage_name,
+              avatar_url: artistRecord.avatar_url,
+            },
+            transaction,
+          });
+          if (!created) {
+            await profile.update(
+              { avatar_url: artistRecord.avatar_url, updated_at: now },
+              { transaction },
+            );
+          }
         }
       }
 
       return {
-        application: updatedAppRes.rows[0],
+        application: toPlain(updatedAppModel),
         artist: artistRecord,
         message:
           nextStatus === 'approved'
@@ -569,16 +620,16 @@ export class AdminService {
   }
 
   async getCatalog() {
-    const [users, artists, tracks] = await Promise.all([
+    const [users, artists, tracksCount] = await Promise.all([
       this.getUsers(),
       this.getArtists(),
-      query('SELECT count(*)::int AS count FROM tracks'),
+      Track.count(),
     ]);
 
     return {
       users,
       artists,
-      tracks_count: tracks.rows[0].count,
+      tracks_count: Number(tracksCount || 0),
     };
   }
 }

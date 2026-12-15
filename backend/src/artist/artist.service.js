@@ -7,7 +7,20 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import crypto from 'crypto';
-import { query, isUuid } from '../database/pool';
+import { Op, isUuid } from '../database/orm';
+import {
+  User,
+  Profile,
+  Artist,
+  ArtistApplication,
+  Track,
+  TrackStat,
+  Playlist,
+  PlaylistTrack,
+  UserLikesTrack,
+  UserFollowArtist,
+  ListeningEvent,
+} from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
 import {
   resolveArtistAvatar,
@@ -16,12 +29,14 @@ import {
 } from './artist-image';
 import { isSafeMediaUrl } from '../security/file-validation';
 
-const ARTIST_FIELDS = `
-  id, name, avatar_url, bio, genre, is_verified, user_id, created_at, updated_at
-`;
-
 const DEFAULT_TRACK_COVER =
   'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4';
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function toPlain(item) {
+  return item && typeof item.get === 'function' ? item.get({ plain: true }) : item;
+}
 
 function toUsername(name) {
   return (name || 'artist').toLowerCase().replace(/[^a-z0-9]/g, '') || 'artist';
@@ -29,12 +44,14 @@ function toUsername(name) {
 
 function toArtistDTO(row) {
   const name = row.name || 'Artist';
+  const profileAvatar = row.user?.profile?.avatar_url;
+  const resolvedAvatar = profileAvatar || row.avatar_url;
 
   return {
     id: row.id,
     name,
     username: toUsername(name),
-    avatar_url: resolveStoredAvatar(name, row.avatar_url),
+    avatar_url: resolveStoredAvatar(name, resolvedAvatar),
     bio: row.bio || '',
     genre: row.genre || '',
     is_verified: Boolean(row.is_verified),
@@ -60,41 +77,7 @@ function isValidHttpUrl(value) {
 export class ArtistService {
   async onModuleInit() {
     try {
-      await query(`
-        ALTER TABLE artists
-          ADD COLUMN IF NOT EXISTS bio TEXT,
-          ADD COLUMN IF NOT EXISTS genre TEXT;
-      `);
-      await query(`
-        CREATE TABLE IF NOT EXISTS artist_applications (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          stage_name TEXT NOT NULL,
-          bio TEXT NOT NULL DEFAULT '',
-          genre TEXT NOT NULL DEFAULT '',
-          portfolio_url TEXT,
-          avatar_url TEXT,
-          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-          reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
-          review_notes TEXT,
-          reviewed_at TIMESTAMPTZ,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-        );
-      `);
-      await query(`
-        CREATE INDEX IF NOT EXISTS idx_artist_applications_user_id
-          ON artist_applications (user_id, created_at DESC);
-      `);
-      await query(`
-        CREATE INDEX IF NOT EXISTS idx_artist_applications_status
-          ON artist_applications (status, created_at DESC);
-      `);
-      await query(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_artist_applications_one_pending_per_user
-          ON artist_applications (user_id)
-          WHERE status = 'pending';
-      `);
+      await ArtistApplication.sync();
     } catch (err) {
       console.warn('[ArtistService] Could not ensure artist_applications schema:', err.message);
     }
@@ -108,11 +91,9 @@ export class ArtistService {
       throw new UnauthorizedException('Authentication is required');
     }
 
-    const userRes = await query(
-      'SELECT id, username, role FROM users WHERE id = $1',
-      [userId],
-    );
-    const user = userRes.rows[0];
+    const user = await User.findByPk(userId, {
+      attributes: ['id', 'username', 'role'],
+    });
     if (!user) {
       throw new UnauthorizedException('User account not found');
     }
@@ -127,13 +108,11 @@ export class ArtistService {
       );
     }
 
-    const existingPending = await query(
-      `SELECT id FROM artist_applications
-       WHERE user_id = $1 AND status = 'pending'
-       LIMIT 1`,
-      [userId],
-    );
-    if (existingPending.rowCount > 0) {
+    const existingPending = await ArtistApplication.findOne({
+      where: { user_id: userId, status: 'pending' },
+      attributes: ['id'],
+    });
+    if (existingPending) {
       throw new ConflictException(
         'You already have a pending artist application under review',
       );
@@ -162,15 +141,17 @@ export class ArtistService {
       throw new BadRequestException('Invalid avatar URL');
     }
 
-    const inserted = await query(
-      `INSERT INTO artist_applications
-         (user_id, stage_name, bio, genre, portfolio_url, avatar_url, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
-       RETURNING *`,
-      [userId, stageName, bio, genre, portfolioUrl, avatarUrl],
-    );
+    const inserted = await ArtistApplication.create({
+      user_id: userId,
+      stage_name: stageName,
+      bio,
+      genre,
+      portfolio_url: portfolioUrl,
+      avatar_url: avatarUrl,
+      status: 'pending',
+    });
 
-    return inserted.rows[0];
+    return toPlain(inserted);
   }
 
   async getMyApplication(userId) {
@@ -178,36 +159,32 @@ export class ArtistService {
       throw new UnauthorizedException('Authentication is required');
     }
 
-    const [appsRes, userRes, artistRes] = await Promise.all([
-      query(
-        `SELECT aa.*, r.username AS reviewer_username
-         FROM artist_applications aa
-         LEFT JOIN users r ON r.id = aa.reviewer_id
-         WHERE aa.user_id = $1
-         ORDER BY aa.created_at DESC`,
-        [userId],
-      ),
-      query('SELECT id, username, role FROM users WHERE id = $1', [userId]),
-      query(
-        `SELECT a.id, a.name,
-                COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
-                a.bio, a.genre, a.is_verified, a.user_id, a.created_at, a.updated_at
-         FROM artists a
-         LEFT JOIN profiles p ON p.user_id = a.user_id
-         WHERE a.user_id = $1
-         LIMIT 1`,
-        [userId],
-      ),
+    const [appsModels, userModel, artistModel] = await Promise.all([
+      ArtistApplication.findAll({
+        where: { user_id: userId },
+        include: [{ model: User, as: 'reviewer', attributes: ['username'] }],
+        order: [['created_at', 'DESC']],
+      }),
+      User.findByPk(userId, { attributes: ['id', 'username', 'role'] }),
+      Artist.findOne({
+        where: { user_id: userId },
+        include: [{ model: User, as: 'user', include: [{ model: Profile, as: 'profile' }] }],
+      }),
     ]);
 
-    const user = userRes.rows[0];
-    const applications = appsRes.rows;
+    const applications = appsModels.map((a) => {
+      const plain = toPlain(a);
+      return {
+        ...plain,
+        reviewer_username: plain.reviewer?.username || null,
+      };
+    });
     const latest = applications[0] || null;
-    const artist = artistRes.rows[0] ? toArtistDTO(artistRes.rows[0]) : null;
+    const artist = artistModel ? toArtistDTO(toPlain(artistModel)) : null;
 
     return {
-      role: user?.role || 'listener',
-      is_artist: user?.role === 'artist' || Boolean(artist),
+      role: userModel?.role || 'listener',
+      is_artist: userModel?.role === 'artist' || Boolean(artist),
       artist,
       latest_application: latest,
       applications,
@@ -222,36 +199,26 @@ export class ArtistService {
       throw new UnauthorizedException('Authentication is required');
     }
 
-    const existing = await query(
-      `SELECT a.id, a.name,
-              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
-              a.bio, a.genre, a.is_verified, a.user_id, a.created_at, a.updated_at
-       FROM artists a
-       LEFT JOIN profiles p ON p.user_id = a.user_id
-       WHERE a.user_id = $1
-       LIMIT 1`,
-      [userId],
-    );
-    if (existing.rows[0]) {
-      return toArtistDTO(existing.rows[0]);
+    const existing = await Artist.findOne({
+      where: { user_id: userId },
+      include: [{ model: User, as: 'user', include: [{ model: Profile, as: 'profile' }] }],
+    });
+    if (existing) {
+      return toArtistDTO(toPlain(existing));
     }
 
-    // Backfill artist record for pre-seeded artist users (e.g., artist_jane)
-    const userRes = await query(
-      `SELECT u.id, u.username, u.role, p.name, p.avatar_url
-       FROM users u
-       LEFT JOIN profiles p ON p.user_id = u.id
-       WHERE u.id = $1`,
-      [userId],
-    );
-    const user = userRes.rows[0];
-    if (!user) {
+    const userModel = await User.findByPk(userId, {
+      attributes: ['id', 'username', 'role'],
+      include: [{ model: Profile, as: 'profile', attributes: ['name', 'avatar_url'] }],
+    });
+    if (!userModel) {
       throw new NotFoundException('User not found');
     }
 
-    const displayName = user.name || user.username || 'Artist';
+    const user = toPlain(userModel);
+    const displayName = user.profile?.name || user.username || 'Artist';
     const artistId = crypto.randomUUID();
-    let avatarUrl = user.avatar_url || null;
+    let avatarUrl = user.profile?.avatar_url || null;
     if (!avatarUrl) {
       const sourceAvatar = await resolveArtistAvatar(displayName);
       avatarUrl = sourceAvatar;
@@ -262,35 +229,32 @@ export class ArtistService {
       }
     }
 
-    const created = await query(
-      `INSERT INTO artists (id, user_id, name, avatar_url, is_verified)
-       VALUES ($1, $2, $3, $4, TRUE)
-       RETURNING ${ARTIST_FIELDS}`,
-      [artistId, userId, displayName, avatarUrl],
-    );
+    const created = await Artist.create({
+      id: artistId,
+      user_id: userId,
+      name: displayName,
+      avatar_url: avatarUrl,
+      is_verified: true,
+    });
 
-    return toArtistDTO(created.rows[0]);
+    return toArtistDTO(toPlain(created));
   }
 
   async getArtistProfileByUser(userId) {
     const artist = await this.getOrCreateArtistForUser(userId);
-    const followersRes = await query(
-      'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
-      [artist.id],
-    );
+    const followersCount = await UserFollowArtist.count({
+      where: { artist_id: artist.id },
+    });
     return {
       ...artist,
-      followers_count: followersRes.rows[0]?.count || 0,
+      followers_count: Number(followersCount || 0),
       role: 'artist',
     };
   }
 
   async updateArtistProfileByUser(userId, data = {}) {
     const artist = await this.getOrCreateArtistForUser(userId);
-    const name =
-      data.name !== undefined
-        ? String(data.name).trim()
-        : undefined;
+    const name = data.name !== undefined ? String(data.name).trim() : undefined;
     if (name !== undefined && (name.length < 2 || name.length > 80)) {
       throw new BadRequestException(
         'Artist name must be between 2 and 80 characters',
@@ -310,36 +274,30 @@ export class ArtistService {
       throw new BadRequestException('Invalid avatar URL');
     }
 
-    const updated = await query(
-      `UPDATE artists
-       SET name = COALESCE($2, name),
-           bio = COALESCE($3, bio),
-           genre = COALESCE($4, genre),
-           avatar_url = COALESCE($5, avatar_url),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING ${ARTIST_FIELDS}`,
-      [
-        artist.id,
-        name ?? null,
-        bio ?? null,
-        genre ?? null,
-        avatarUrl ?? null,
-      ],
-    );
+    const artistModel = await Artist.findByPk(artist.id);
+    const patch = { updated_at: new Date() };
+    if (name !== undefined) patch.name = name;
+    if (bio !== undefined) patch.bio = bio;
+    if (genre !== undefined) patch.genre = genre;
+    if (avatarUrl !== undefined) patch.avatar_url = avatarUrl;
+
+    const updated = await artistModel.update(patch);
 
     if (avatarUrl !== undefined) {
-      await query(
-        `INSERT INTO profiles (user_id, name, avatar_url)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (user_id) DO UPDATE
-         SET avatar_url = EXCLUDED.avatar_url,
-             updated_at = now()`,
-        [userId, name ?? artist.name, avatarUrl],
-      );
+      const [profile, created] = await Profile.findOrCreate({
+        where: { user_id: userId },
+        defaults: {
+          user_id: userId,
+          name: name ?? artist.name,
+          avatar_url: avatarUrl,
+        },
+      });
+      if (!created) {
+        await profile.update({ avatar_url: avatarUrl, updated_at: new Date() });
+      }
     }
 
-    return toArtistDTO(updated.rows[0]);
+    return toArtistDTO(toPlain(updated));
   }
 
   // ----------------------------------------------------
@@ -348,104 +306,127 @@ export class ArtistService {
   async getArtistStats(userId) {
     const artist = await this.getOrCreateArtistForUser(userId);
 
+    const sixMonthsAgo = new Date();
+    sixMonthsAgo.setUTCDate(1);
+    sixMonthsAgo.setUTCHours(0, 0, 0, 0);
+    sixMonthsAgo.setUTCMonth(sixMonthsAgo.getUTCMonth() - 5);
+
     const [
-      followersRes,
-      tracksCountRes,
-      playlistsCountRes,
-      playsAndLikesRes,
-      topTracksRes,
-      recentFollowersRes,
-      monthlyPlaysRes,
+      followersCount,
+      tracksModels,
+      playlistsCount,
+      recentFollowersModels,
     ] = await Promise.all([
-      query(
-        'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
-        [artist.id],
-      ),
-      query(
-        'SELECT count(*)::int AS count FROM tracks WHERE artist_id = $1',
-        [artist.id],
-      ),
-      query(
-        'SELECT count(*)::int AS count FROM playlists WHERE owner_id = $1',
-        [userId],
-      ),
-      query(
-        `SELECT
-           COALESCE(SUM(ts.play_count), 0)::bigint AS total_plays,
-           (SELECT count(*)::int
-            FROM user_likes_tracks ult
-            INNER JOIN tracks t2 ON t2.id = ult.track_id
-            WHERE t2.artist_id = $1) AS total_likes
-         FROM tracks t
-         LEFT JOIN track_stats ts ON ts.track_id = t.id
-         WHERE t.artist_id = $1`,
-        [artist.id],
-      ),
-      query(
-        `SELECT t.id, t.title, t.cover_url, t.audio_url, t.duration,
-                t.track_number, t.is_premium_only, t.created_at,
-                COALESCE(ts.play_count, 0)::int AS play_count,
-                COUNT(ult.user_id)::int AS likes_count
-         FROM tracks t
-         LEFT JOIN track_stats ts ON ts.track_id = t.id
-         LEFT JOIN user_likes_tracks ult ON ult.track_id = t.id
-         WHERE t.artist_id = $1
-         GROUP BY t.id, ts.play_count
-         ORDER BY COALESCE(ts.play_count, 0) DESC, COUNT(ult.user_id) DESC, t.created_at DESC
-         LIMIT 10`,
-        [artist.id],
-      ),
-      query(
-        `SELECT u.id, u.username,
-                COALESCE(p.name, u.username) AS name,
-                p.avatar_url,
-                f.created_at AS followed_at
-         FROM user_follow_artists f
-         INNER JOIN users u ON u.id = f.user_id
-         LEFT JOIN profiles p ON p.user_id = u.id
-         WHERE f.artist_id = $1
-         ORDER BY f.created_at DESC
-         LIMIT 10`,
-        [artist.id],
-      ),
-      query(
-        `SELECT to_char(date_trunc('month', le.listened_at), 'Mon') AS month,
-                date_trunc('month', le.listened_at) AS month_start,
-                COUNT(*)::int AS plays
-         FROM listening_events le
-         INNER JOIN tracks t ON t.id = le.track_id
-         WHERE t.artist_id = $1
-           AND le.listened_at >= date_trunc('month', now()) - interval '5 months'
-         GROUP BY date_trunc('month', le.listened_at)
-         ORDER BY month_start ASC`,
-        [artist.id],
-      ),
+      UserFollowArtist.count({ where: { artist_id: artist.id } }),
+      Track.findAll({
+        where: { artist_id: artist.id },
+        include: [{ model: TrackStat, as: 'stats', required: false }],
+        order: [['created_at', 'DESC']],
+      }),
+      Playlist.count({ where: { owner_id: userId } }),
+      UserFollowArtist.findAll({
+        where: { artist_id: artist.id },
+        include: [
+          {
+            model: User,
+            as: 'user',
+            attributes: ['id', 'username'],
+            include: [{ model: Profile, as: 'profile', attributes: ['name', 'avatar_url'] }],
+          },
+        ],
+        order: [['created_at', 'DESC']],
+        limit: 10,
+      }),
     ]);
+
+    const tracksPlain = tracksModels.map(toPlain);
+    const trackIds = tracksPlain.map((t) => t.id);
+
+    const [likesRows, listeningRows] = trackIds.length
+      ? await Promise.all([
+          UserLikesTrack.findAll({
+            where: { track_id: { [Op.in]: trackIds } },
+            attributes: ['track_id'],
+          }),
+          ListeningEvent.findAll({
+            where: {
+              track_id: { [Op.in]: trackIds },
+              listened_at: { [Op.gte]: sixMonthsAgo },
+            },
+            attributes: ['listened_at'],
+          }),
+        ])
+      : [[], []];
+
+    const likesByTrack = new Map();
+    for (const like of likesRows) {
+      const tid = like.track_id;
+      likesByTrack.set(tid, (likesByTrack.get(tid) || 0) + 1);
+    }
+
+    let totalPlays = 0;
+    const enrichedTracks = tracksPlain.map((t) => {
+      const playCount = Number(t.stats?.play_count || 0);
+      totalPlays += playCount;
+      return {
+        id: t.id,
+        title: t.title,
+        cover_url: t.cover_url,
+        audio_url: t.audio_url,
+        duration: t.duration,
+        track_number: t.track_number,
+        is_premium_only: Boolean(t.is_premium_only),
+        play_count: playCount,
+        likes_count: likesByTrack.get(t.id) || 0,
+        created_at: t.created_at,
+      };
+    });
+
+    enrichedTracks.sort((a, b) => {
+      if (b.play_count !== a.play_count) return b.play_count - a.play_count;
+      if (b.likes_count !== a.likes_count) return b.likes_count - a.likes_count;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+
+    const monthlyMap = new Map();
+    for (const ev of listeningRows) {
+      const dt = new Date(ev.listened_at);
+      const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+      if (!monthlyMap.has(key)) {
+        monthlyMap.set(key, {
+          key,
+          month: MONTH_NAMES[dt.getUTCMonth()],
+          plays: 0,
+        });
+      }
+      monthlyMap.get(key).plays += 1;
+    }
+
+    const monthlyPlays = Array.from(monthlyMap.values())
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map(({ month, plays }) => ({ month, plays }));
+
+    const recentFollowers = recentFollowersModels.map((f) => {
+      const plain = toPlain(f);
+      return {
+        id: plain.user?.id || plain.user_id,
+        username: plain.user?.username || null,
+        name: plain.user?.profile?.name || plain.user?.username || null,
+        avatar_url: plain.user?.profile?.avatar_url || null,
+        followed_at: plain.created_at,
+      };
+    });
 
     return {
       artist,
-      followers_count: followersRes.rows[0]?.count || 0,
-      tracks_count: tracksCountRes.rows[0]?.count || 0,
-      playlists_count: playlistsCountRes.rows[0]?.count || 0,
-      total_plays: Number(playsAndLikesRes.rows[0]?.total_plays || 0),
-      total_likes: Number(playsAndLikesRes.rows[0]?.total_likes || 0),
-      top_tracks: topTracksRes.rows.map((row) => ({
-        id: row.id,
-        title: row.title,
-        cover_url: row.cover_url,
-        audio_url: row.audio_url,
-        duration: row.duration,
-        track_number: row.track_number,
-        is_premium_only: Boolean(row.is_premium_only),
-        play_count: Number(row.play_count || 0),
-        likes_count: Number(row.likes_count || 0),
-        created_at: row.created_at,
-      })),
-      recent_followers: recentFollowersRes.rows,
-      monthly_plays: monthlyPlaysRes.rows.map((row) => ({
-        month: row.month,
-        plays: Number(row.plays || 0),
-      })),
+      followers_count: Number(followersCount || 0),
+      tracks_count: tracksPlain.length,
+      playlists_count: Number(playlistsCount || 0),
+      total_plays: totalPlays,
+      total_likes: likesRows.length,
+      top_tracks: enrichedTracks.slice(0, 10),
+      recent_followers: recentFollowers,
+      monthly_plays: monthlyPlays,
     };
   }
 
@@ -454,21 +435,30 @@ export class ArtistService {
   // ----------------------------------------------------
   async getArtistTracks(userId) {
     const artist = await this.getOrCreateArtistForUser(userId);
-    const result = await query(
-      `SELECT t.id, t.album_id, t.artist_id, t.title, t.audio_url, t.cover_url,
-              t.track_number, t.duration, t.is_premium_only, t.created_at, t.updated_at,
-              COALESCE(ts.play_count, 0)::int AS play_count,
-              COUNT(ult.user_id)::int AS likes_count
-       FROM tracks t
-       LEFT JOIN track_stats ts ON ts.track_id = t.id
-       LEFT JOIN user_likes_tracks ult ON ult.track_id = t.id
-       WHERE t.artist_id = $1
-       GROUP BY t.id, ts.play_count
-       ORDER BY t.created_at DESC, t.id ASC`,
-      [artist.id],
-    );
+    const tracksModels = await Track.findAll({
+      where: { artist_id: artist.id },
+      include: [{ model: TrackStat, as: 'stats', required: false }],
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'ASC'],
+      ],
+    });
 
-    return result.rows.map((row) => ({
+    const tracksPlain = tracksModels.map(toPlain);
+    const trackIds = tracksPlain.map((t) => t.id);
+    const likesRows = trackIds.length
+      ? await UserLikesTrack.findAll({
+          where: { track_id: { [Op.in]: trackIds } },
+          attributes: ['track_id'],
+        })
+      : [];
+
+    const likesByTrack = new Map();
+    for (const like of likesRows) {
+      likesByTrack.set(like.track_id, (likesByTrack.get(like.track_id) || 0) + 1);
+    }
+
+    return tracksPlain.map((row) => ({
       id: row.id,
       album_id: row.album_id,
       artist_id: row.artist_id,
@@ -479,8 +469,8 @@ export class ArtistService {
       track_number: row.track_number,
       duration: row.duration,
       is_premium_only: Boolean(row.is_premium_only),
-      play_count: Number(row.play_count || 0),
-      likes_count: Number(row.likes_count || 0),
+      play_count: Number(row.stats?.play_count || 0),
+      likes_count: likesByTrack.get(row.id) || 0,
       created_at: row.created_at,
       updated_at: row.updated_at,
     }));
@@ -519,34 +509,25 @@ export class ArtistService {
       throw new BadRequestException('Invalid cover_url');
     }
 
-    const result = await query(
-      `INSERT INTO tracks
-         (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration, is_premium_only)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING id, album_id, artist_id, title, audio_url, cover_url,
-                 track_number, duration, is_premium_only, created_at, updated_at`,
-      [
-        id,
-        albumId,
-        artist.id,
-        title,
-        audioUrl,
-        coverUrl,
-        trackNumber,
-        duration,
-        isPremiumOnly,
-      ],
-    );
+    const created = await Track.create({
+      id,
+      album_id: albumId,
+      artist_id: artist.id,
+      title,
+      audio_url: audioUrl,
+      cover_url: coverUrl,
+      track_number: trackNumber,
+      duration,
+      is_premium_only: isPremiumOnly,
+    });
 
-    await query(
-      `INSERT INTO track_stats (track_id, play_count)
-       VALUES ($1, 0)
-       ON CONFLICT (track_id) DO NOTHING`,
-      [id],
-    ).catch(() => {});
+    await TrackStat.findOrCreate({
+      where: { track_id: id },
+      defaults: { track_id: id, play_count: 0 },
+    }).catch(() => {});
 
     return {
-      ...result.rows[0],
+      ...toPlain(created),
       artist_name: artist.name,
       play_count: 0,
       likes_count: 0,
@@ -558,47 +539,34 @@ export class ArtistService {
       throw new NotFoundException('Track not found');
     }
 
-    const existing = await query(
-      `SELECT t.id, a.user_id AS owner_user_id
-       FROM tracks t
-       LEFT JOIN artists a ON a.id = t.artist_id
-       WHERE t.id = $1`,
-      [trackId],
-    );
-    if (!existing.rows[0]) {
+    const existing = await Track.findByPk(trackId, {
+      include: [{ model: Artist, as: 'artist', attributes: ['user_id'] }],
+    });
+    if (!existing) {
       throw new NotFoundException('Track not found');
     }
-    if (role !== 'admin' && existing.rows[0].owner_user_id !== userId) {
+    if (role !== 'admin' && existing.artist?.user_id !== userId) {
       throw new ForbiddenException('You do not have permission to edit this track');
     }
 
-    const isPremiumOnly =
-      data.is_premium_only !== undefined
-        ? Boolean(data.is_premium_only)
-        : data.isPremiumOnly !== undefined
-          ? Boolean(data.isPremiumOnly)
-          : null;
+    const patch = { updated_at: new Date() };
+    if (data.title !== undefined && String(data.title).trim()) {
+      patch.title = String(data.title).trim();
+    }
+    if (data.track_number !== undefined) {
+      patch.track_number = parseInt(data.track_number, 10) || 1;
+    }
+    if (data.duration !== undefined) {
+      patch.duration = parseInt(data.duration, 10) || 0;
+    }
+    if (data.is_premium_only !== undefined) {
+      patch.is_premium_only = Boolean(data.is_premium_only);
+    } else if (data.isPremiumOnly !== undefined) {
+      patch.is_premium_only = Boolean(data.isPremiumOnly);
+    }
 
-    const result = await query(
-      `UPDATE tracks
-       SET title = COALESCE($2, title),
-           track_number = COALESCE($3, track_number),
-           duration = COALESCE($4, duration),
-           is_premium_only = COALESCE($5::boolean, is_premium_only),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING id, album_id, artist_id, title, audio_url, cover_url,
-                 track_number, duration, is_premium_only, created_at, updated_at`,
-      [
-        trackId,
-        data.title !== undefined ? String(data.title).trim() || null : null,
-        data.track_number !== undefined ? parseInt(data.track_number, 10) || 1 : null,
-        data.duration !== undefined ? parseInt(data.duration, 10) || 0 : null,
-        isPremiumOnly,
-      ],
-    );
-
-    return result.rows[0];
+    const updated = await existing.update(patch);
+    return toPlain(updated);
   }
 
   async deleteTrack(userId, role, trackId) {
@@ -606,25 +574,22 @@ export class ArtistService {
       throw new NotFoundException('Track not found');
     }
 
-    const existing = await query(
-      `SELECT t.id, t.cover_url, a.user_id AS owner_user_id
-       FROM tracks t
-       LEFT JOIN artists a ON a.id = t.artist_id
-       WHERE t.id = $1`,
-      [trackId],
-    );
-    if (!existing.rows[0]) {
+    const existing = await Track.findByPk(trackId, {
+      include: [{ model: Artist, as: 'artist', attributes: ['user_id'] }],
+    });
+    if (!existing) {
       throw new NotFoundException('Track not found');
     }
-    if (role !== 'admin' && existing.rows[0].owner_user_id !== userId) {
+    if (role !== 'admin' && existing.artist?.user_id !== userId) {
       throw new ForbiddenException('You do not have permission to delete this track');
     }
 
-    await query('DELETE FROM tracks WHERE id = $1', [trackId]);
+    const coverUrl = existing.cover_url || null;
+    await existing.destroy();
     return {
       message: 'Track deleted successfully',
       id: trackId,
-      cover_url: existing.rows[0].cover_url || null,
+      cover_url: coverUrl,
     };
   }
 
@@ -636,20 +601,39 @@ export class ArtistService {
       throw new UnauthorizedException('Authentication is required');
     }
 
-    const playlistsRes = await query(
-      `SELECT p.id, p.owner_id, u.username AS owner_name, p.name, p.is_public,
-              p.created_at, p.updated_at,
-              COUNT(pt.track_id)::int AS track_count
-       FROM playlists p
-       LEFT JOIN users u ON u.id = p.owner_id
-       LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-       WHERE p.owner_id = $1
-       GROUP BY p.id, u.username
-       ORDER BY p.created_at DESC, p.id ASC`,
-      [userId],
-    );
+    const playlists = await Playlist.findAll({
+      where: { owner_id: userId },
+      include: [{ model: User, as: 'owner', attributes: ['username'] }],
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'ASC'],
+      ],
+    });
 
-    return playlistsRes.rows;
+    const plainPlaylists = playlists.map(toPlain);
+    const playlistIds = plainPlaylists.map((p) => p.id);
+    const ptRows = playlistIds.length
+      ? await PlaylistTrack.findAll({
+          where: { playlist_id: { [Op.in]: playlistIds } },
+          attributes: ['playlist_id'],
+        })
+      : [];
+
+    const countByPlaylist = new Map();
+    for (const pt of ptRows) {
+      countByPlaylist.set(pt.playlist_id, (countByPlaylist.get(pt.playlist_id) || 0) + 1);
+    }
+
+    return plainPlaylists.map((p) => ({
+      id: p.id,
+      owner_id: p.owner_id,
+      owner_name: p.owner?.username || null,
+      name: p.name,
+      is_public: p.is_public,
+      created_at: p.created_at,
+      updated_at: p.updated_at,
+      track_count: countByPlaylist.get(p.id) || 0,
+    }));
   }
 
   async createArtistPlaylist(userId, data = {}) {
@@ -663,14 +647,13 @@ export class ArtistService {
     }
 
     const isPublic = data.is_public ?? data.isPublic ?? true;
-    const inserted = await query(
-      `INSERT INTO playlists (owner_id, name, is_public)
-       VALUES ($1, $2, $3)
-       RETURNING id, owner_id, name, is_public, created_at, updated_at`,
-      [userId, name, Boolean(isPublic)],
-    );
+    const created = await Playlist.create({
+      owner_id: userId,
+      name,
+      is_public: Boolean(isPublic),
+    });
 
-    const playlist = inserted.rows[0];
+    const playlist = toPlain(created);
     const trackIds = Array.isArray(data.track_ids)
       ? data.track_ids
       : Array.isArray(data.trackIds)
@@ -681,14 +664,12 @@ export class ArtistService {
     for (let i = 0; i < trackIds.length; i += 1) {
       const tid = trackIds[i];
       if (!isUuid(tid)) continue;
-      const trackExists = await query('SELECT 1 FROM tracks WHERE id = $1', [tid]);
-      if (!trackExists.rowCount) continue;
-      await query(
-        `INSERT INTO playlist_tracks (playlist_id, track_id, position)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (playlist_id, track_id) DO NOTHING`,
-        [playlist.id, tid, i + 1],
-      );
+      const trackExists = await Track.findByPk(tid, { attributes: ['id'] });
+      if (!trackExists) continue;
+      await PlaylistTrack.findOrCreate({
+        where: { playlist_id: playlist.id, track_id: tid },
+        defaults: { playlist_id: playlist.id, track_id: tid, position: i + 1 },
+      });
       addedCount += 1;
     }
 
@@ -703,18 +684,17 @@ export class ArtistService {
       throw new NotFoundException('Playlist not found');
     }
 
-    const existing = await query(
-      'SELECT id, owner_id FROM playlists WHERE id = $1',
-      [playlistId],
-    );
-    if (!existing.rows[0]) {
+    const existing = await Playlist.findByPk(playlistId, {
+      attributes: ['id', 'owner_id'],
+    });
+    if (!existing) {
       throw new NotFoundException('Playlist not found');
     }
-    if (existing.rows[0].owner_id !== userId) {
+    if (existing.owner_id !== userId) {
       throw new ForbiddenException('Only the owner of this playlist can delete it');
     }
 
-    await query('DELETE FROM playlists WHERE id = $1', [playlistId]);
+    await existing.destroy();
     return { message: 'Playlist deleted successfully', id: playlistId };
   }
 
@@ -726,6 +706,7 @@ export class ArtistService {
     const artistName = name || 'Artist';
     const ownerId = isUuid(userId) ? userId : null;
     const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
+    const now = resolvedCreatedAt ? new Date(resolvedCreatedAt) : new Date();
     const sourceAvatar = await resolveArtistAvatar(artistName);
 
     let avatarUrl = sourceAvatar;
@@ -735,36 +716,50 @@ export class ArtistService {
       console.warn('[artist] Avatar upload fallback:', err.message);
     }
 
-    const result = await query(
-      `INSERT INTO artists (id, name, avatar_url, is_verified, user_id, created_at, updated_at)
-       VALUES ($1, $2, $3, FALSE, $4, COALESCE($5::timestamptz, now()), COALESCE($5::timestamptz, now()))
-       RETURNING ${ARTIST_FIELDS}`,
-      [artistId, artistName, avatarUrl, ownerId, resolvedCreatedAt],
-    );
+    const created = await Artist.create({
+      id: artistId,
+      name: artistName,
+      avatar_url: avatarUrl,
+      is_verified: false,
+      user_id: ownerId,
+      created_at: now,
+      updated_at: now,
+    });
 
-    return toArtistDTO(result.rows[0]);
+    return toArtistDTO(toPlain(created));
   }
 
   async findAll(page = 1, pageSize = 20) {
     const p = Math.max(parseInt(page, 10) || 1, 1);
     const ps = Math.min(Math.max(parseInt(pageSize, 10) || 20, 1), 100);
 
-    const result = await query(
-      `SELECT a.id, a.name,
-              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
-              a.bio, a.genre, a.is_verified,
-              a.user_id, a.created_at, a.updated_at,
-              COUNT(f.user_id)::int AS followers_count
-       FROM artists a
-       LEFT JOIN profiles p ON p.user_id = a.user_id
-       LEFT JOIN user_follow_artists f ON f.artist_id = a.id
-       GROUP BY a.id, p.avatar_url
-       ORDER BY a.created_at ASC, a.id ASC
-       LIMIT $1 OFFSET $2`,
-      [ps, (p - 1) * ps],
-    );
+    const artists = await Artist.findAll({
+      include: [{ model: User, as: 'user', include: [{ model: Profile, as: 'profile' }] }],
+      order: [
+        ['created_at', 'ASC'],
+        ['id', 'ASC'],
+      ],
+      limit: ps,
+      offset: (p - 1) * ps,
+    });
 
-    return result.rows.map(toArtistDTO);
+    const plainArtists = artists.map(toPlain);
+    const artistIds = plainArtists.map((a) => a.id);
+    const followRows = artistIds.length
+      ? await UserFollowArtist.findAll({
+          where: { artist_id: { [Op.in]: artistIds } },
+          attributes: ['artist_id'],
+        })
+      : [];
+
+    const countByArtist = new Map();
+    for (const f of followRows) {
+      countByArtist.set(f.artist_id, (countByArtist.get(f.artist_id) || 0) + 1);
+    }
+
+    return plainArtists.map((a) =>
+      toArtistDTO({ ...a, followers_count: countByArtist.get(a.id) || 0 }),
+    );
   }
 
   async findById(id) {
@@ -772,25 +767,18 @@ export class ArtistService {
       throw new NotFoundException('Artist not found');
     }
 
-    const result = await query(
-      `SELECT a.id, a.name,
-              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
-              a.bio, a.genre, a.is_verified,
-              a.user_id, a.created_at, a.updated_at,
-              COUNT(f.user_id)::int AS followers_count
-       FROM artists a
-       LEFT JOIN profiles p ON p.user_id = a.user_id
-       LEFT JOIN user_follow_artists f ON f.artist_id = a.id
-       WHERE a.id = $1
-       GROUP BY a.id, p.avatar_url`,
-      [id],
-    );
-
-    if (!result.rows[0]) {
+    const artist = await Artist.findByPk(id, {
+      include: [{ model: User, as: 'user', include: [{ model: Profile, as: 'profile' }] }],
+    });
+    if (!artist) {
       throw new NotFoundException('Artist not found');
     }
 
-    return toArtistDTO(result.rows[0]);
+    const followersCount = await UserFollowArtist.count({
+      where: { artist_id: artist.id },
+    });
+
+    return toArtistDTO({ ...toPlain(artist), followers_count: followersCount });
   }
 
   async getPublicArtistTracks(artistId) {
@@ -798,30 +786,39 @@ export class ArtistService {
       return [];
     }
 
-    const artistRes = await query(
-      'SELECT id FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
-      [artistId],
-    );
-    const resolvedArtistId = artistRes.rows[0]?.id;
-    if (!resolvedArtistId) {
+    const artist = await Artist.findOne({
+      where: { [Op.or]: [{ id: artistId }, { user_id: artistId }] },
+      attributes: ['id', 'name'],
+    });
+    if (!artist) {
       return [];
     }
 
-    const res = await query(
-      `SELECT t.id, t.album_id, t.artist_id, a.name AS artist_name,
-              t.title, t.audio_url, t.cover_url, t.track_number,
-              t.duration, t.is_premium_only, t.created_at, t.updated_at,
-              COALESCE(ts.play_count, 0)::int AS play_count,
-              COALESCE(ts.likes_count, 0)::int AS likes_count
-       FROM tracks t
-       INNER JOIN artists a ON a.id = t.artist_id
-       LEFT JOIN track_stats ts ON ts.track_id = t.id
-       WHERE t.artist_id = $1
-       ORDER BY t.created_at DESC`,
-      [resolvedArtistId],
-    );
+    const tracks = await Track.findAll({
+      where: { artist_id: artist.id },
+      include: [{ model: TrackStat, as: 'stats', required: false }],
+      order: [['created_at', 'DESC']],
+    });
 
-    return res.rows;
+    return tracks.map((t) => {
+      const plain = toPlain(t);
+      return {
+        id: plain.id,
+        album_id: plain.album_id,
+        artist_id: plain.artist_id,
+        artist_name: artist.name,
+        title: plain.title,
+        audio_url: plain.audio_url,
+        cover_url: plain.cover_url,
+        track_number: plain.track_number,
+        duration: plain.duration,
+        is_premium_only: Boolean(plain.is_premium_only),
+        created_at: plain.created_at,
+        updated_at: plain.updated_at,
+        play_count: Number(plain.stats?.play_count || 0),
+        likes_count: Number(plain.stats?.likes_count || 0),
+      };
+    });
   }
 
   async getPublicArtistPlaylists(artistId, requesterId = null) {
@@ -829,68 +826,82 @@ export class ArtistService {
       return [];
     }
 
-    const artistRes = await query(
-      'SELECT id, user_id, name FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
-      [artistId],
-    );
-    const artist = artistRes.rows[0];
+    const artist = await Artist.findOne({
+      where: { [Op.or]: [{ id: artistId }, { user_id: artistId }] },
+      attributes: ['id', 'user_id', 'name'],
+    });
     if (!artist || !artist.user_id) {
       return [];
     }
 
     const includePrivate = Boolean(requesterId && requesterId === artist.user_id);
-    const playlistsRes = await query(
-      `SELECT p.id, p.name, p.is_public, p.owner_id,
-              COALESCE(pr.name, u.username, $2) AS owner_name,
-              p.created_at, p.updated_at
-       FROM playlists p
-       LEFT JOIN users u ON u.id = p.owner_id
-       LEFT JOIN profiles pr ON pr.user_id = p.owner_id
-       WHERE p.owner_id = $1
-         ${includePrivate ? '' : 'AND p.is_public = TRUE'}
-       ORDER BY p.created_at DESC`,
-      [artist.user_id, artist.name || 'Artist'],
-    );
+    const where = { owner_id: artist.user_id };
+    if (!includePrivate) {
+      where.is_public = true;
+    }
 
-    if (playlistsRes.rows.length === 0) {
+    const playlists = await Playlist.findAll({
+      where,
+      include: [
+        {
+          model: User,
+          as: 'owner',
+          attributes: ['username'],
+          include: [{ model: Profile, as: 'profile', attributes: ['name'] }],
+        },
+      ],
+      order: [['created_at', 'DESC']],
+    });
+
+    if (playlists.length === 0) {
       return [];
     }
 
-    const playlistIds = playlistsRes.rows.map((p) => p.id);
-    const tracksRes = await query(
-      `SELECT pt.playlist_id, pt.position,
-              t.id, t.title, t.audio_url, t.cover_url, t.track_number,
-              t.duration, t.is_premium_only, a.name AS artist_name
-       FROM playlist_tracks pt
-       INNER JOIN tracks t ON t.id = pt.track_id
-       LEFT JOIN artists a ON a.id = t.artist_id
-       WHERE pt.playlist_id = ANY($1::uuid[])
-       ORDER BY pt.position ASC`,
-      [playlistIds],
-    );
+    const plainPlaylists = playlists.map(toPlain);
+    const playlistIds = plainPlaylists.map((p) => p.id);
+    const ptRows = await PlaylistTrack.findAll({
+      where: { playlist_id: { [Op.in]: playlistIds } },
+      include: [
+        {
+          model: Track,
+          as: 'track',
+          required: true,
+          include: [{ model: Artist, as: 'artist', attributes: ['name'] }],
+        },
+      ],
+      order: [['position', 'ASC']],
+    });
 
     const tracksByPlaylist = new Map();
-    for (const row of tracksRes.rows) {
-      if (!tracksByPlaylist.has(row.playlist_id)) {
-        tracksByPlaylist.set(row.playlist_id, []);
+    for (const item of ptRows) {
+      const pt = toPlain(item);
+      const t = pt.track;
+      if (!tracksByPlaylist.has(pt.playlist_id)) {
+        tracksByPlaylist.set(pt.playlist_id, []);
       }
-      tracksByPlaylist.get(row.playlist_id).push({
-        position: row.position,
+      tracksByPlaylist.get(pt.playlist_id).push({
+        position: pt.position,
         track: {
-          id: row.id,
-          title: row.title,
-          artist_name: row.artist_name || artist.name || 'Artist',
-          audio_url: row.audio_url,
-          cover_url: row.cover_url,
-          track_number: row.track_number,
-          duration: row.duration,
-          is_premium_only: row.is_premium_only,
+          id: t.id,
+          title: t.title,
+          artist_name: t.artist?.name || artist.name || 'Artist',
+          audio_url: t.audio_url,
+          cover_url: t.cover_url,
+          track_number: t.track_number,
+          duration: t.duration,
+          is_premium_only: Boolean(t.is_premium_only),
         },
       });
     }
 
-    return playlistsRes.rows.map((pl) => ({
-      ...pl,
+    return plainPlaylists.map((pl) => ({
+      id: pl.id,
+      name: pl.name,
+      is_public: pl.is_public,
+      owner_id: pl.owner_id,
+      owner_name: pl.owner?.profile?.name || pl.owner?.username || artist.name || 'Artist',
+      created_at: pl.created_at,
+      updated_at: pl.updated_at,
       tracks: tracksByPlaylist.get(pl.id) || [],
     }));
   }
@@ -903,51 +914,45 @@ export class ArtistService {
       throw new NotFoundException('Artist not found');
     }
 
-    const artist = await query(
-      'SELECT id, user_id FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
-      [artistId],
-    );
-    if (!artist.rowCount) {
+    const artist = await Artist.findOne({
+      where: { [Op.or]: [{ id: artistId }, { user_id: artistId }] },
+      attributes: ['id', 'user_id'],
+    });
+    if (!artist) {
       throw new NotFoundException('Artist not found');
     }
 
-    const resolvedArtistId = artist.rows[0].id;
-
-    if (artist.rows[0].user_id && artist.rows[0].user_id === userId) {
+    const resolvedArtistId = artist.id;
+    if (artist.user_id && artist.user_id === userId) {
       throw new BadRequestException('You cannot follow your own artist profile');
     }
 
     const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
 
     try {
-      await query(
-        `INSERT INTO user_follow_artists (user_id, artist_id, created_at)
-         VALUES ($1, $2, COALESCE($3::timestamptz, now()))`,
-        [userId, resolvedArtistId, resolvedCreatedAt],
-      );
+      await UserFollowArtist.create({
+        user_id: userId,
+        artist_id: resolvedArtistId,
+        created_at: resolvedCreatedAt ? new Date(resolvedCreatedAt) : new Date(),
+      });
     } catch (err) {
-      if (err && err.code === '23505') {
+      const pgCode = err?.original?.code || err?.parent?.code || err?.code;
+      if (pgCode === '23505' || err?.name === 'SequelizeUniqueConstraintError') {
         throw new ConflictException('Already following this artist');
       }
       throw err;
     }
 
-    const [followersRes, followingRes] = await Promise.all([
-      query(
-        'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
-        [resolvedArtistId],
-      ),
-      query(
-        'SELECT count(*)::int AS count FROM user_follow_artists WHERE user_id = $1',
-        [userId],
-      ),
+    const [followersCount, followingCount] = await Promise.all([
+      UserFollowArtist.count({ where: { artist_id: resolvedArtistId } }),
+      UserFollowArtist.count({ where: { user_id: userId } }),
     ]);
 
     return {
       message: 'Successfully followed artist',
       artist_id: resolvedArtistId,
-      followers_count: followersRes.rows[0]?.count || 0,
-      following_count: followingRes.rows[0]?.count || 0,
+      followers_count: Number(followersCount || 0),
+      following_count: Number(followingCount || 0),
     };
   }
 
@@ -959,37 +964,30 @@ export class ArtistService {
       throw new NotFoundException('Artist not found');
     }
 
-    const artist = await query(
-      'SELECT id FROM artists WHERE id = $1 OR user_id = $1 LIMIT 1',
-      [artistId],
-    );
-    const resolvedArtistId = artist.rows[0]?.id || artistId;
+    const artist = await Artist.findOne({
+      where: { [Op.or]: [{ id: artistId }, { user_id: artistId }] },
+      attributes: ['id'],
+    });
+    const resolvedArtistId = artist?.id || artistId;
 
-    const result = await query(
-      'DELETE FROM user_follow_artists WHERE user_id = $1 AND artist_id = $2',
-      [userId, resolvedArtistId],
-    );
+    const deletedCount = await UserFollowArtist.destroy({
+      where: { user_id: userId, artist_id: resolvedArtistId },
+    });
 
-    if (!result.rowCount) {
+    if (!deletedCount) {
       throw new NotFoundException('Not following this artist');
     }
 
-    const [followersRes, followingRes] = await Promise.all([
-      query(
-        'SELECT count(*)::int AS count FROM user_follow_artists WHERE artist_id = $1',
-        [resolvedArtistId],
-      ),
-      query(
-        'SELECT count(*)::int AS count FROM user_follow_artists WHERE user_id = $1',
-        [userId],
-      ),
+    const [followersCount, followingCount] = await Promise.all([
+      UserFollowArtist.count({ where: { artist_id: resolvedArtistId } }),
+      UserFollowArtist.count({ where: { user_id: userId } }),
     ]);
 
     return {
       message: 'Successfully unfollowed artist',
       artist_id: resolvedArtistId,
-      followers_count: followersRes.rows[0]?.count || 0,
-      following_count: followingRes.rows[0]?.count || 0,
+      followers_count: Number(followersCount || 0),
+      following_count: Number(followingCount || 0),
     };
   }
 
@@ -998,14 +996,19 @@ export class ArtistService {
       return { is_following: false };
     }
 
-    const result = await query(
-      `SELECT 1 FROM user_follow_artists f
-       INNER JOIN artists a ON a.id = f.artist_id
-       WHERE f.user_id = $1 AND (a.id = $2 OR a.user_id = $2)
-       LIMIT 1`,
-      [userId, artistId],
-    );
+    const artist = await Artist.findOne({
+      where: { [Op.or]: [{ id: artistId }, { user_id: artistId }] },
+      attributes: ['id'],
+    });
+    if (!artist) {
+      return { is_following: false };
+    }
 
-    return { is_following: result.rowCount > 0 };
+    const found = await UserFollowArtist.findOne({
+      where: { user_id: userId, artist_id: artist.id },
+      attributes: ['user_id'],
+    });
+
+    return { is_following: Boolean(found) };
   }
 }

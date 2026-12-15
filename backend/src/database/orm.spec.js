@@ -12,6 +12,7 @@ describe('Sequelize ORM Layer', () => {
       'User',
       'Profile',
       'Artist',
+      'ArtistApplication',
       'Album',
       'Track',
       'Playlist',
@@ -21,6 +22,7 @@ describe('Sequelize ORM Layer', () => {
       'RefreshToken',
       'PasswordReset',
       'SubscriptionPlan',
+      'SubscriptionFeature',
       'UserSubscription',
       'Payment',
       'UserTwoFactor',
@@ -28,6 +30,12 @@ describe('Sequelize ORM Layer', () => {
       'UserOAuthAccount',
       'UserSession',
       'DatabaseBackup',
+      'ListeningEvent',
+      'TrackStat',
+      'AdminAuditLog',
+      'SubscriptionHistory',
+      'PaymentTransaction',
+      'PaymentWebhookEvent',
     ];
 
     for (const name of expectedModels) {
@@ -36,6 +44,13 @@ describe('Sequelize ORM Layer', () => {
     }
 
     expect(models.User.getTableName()).toBe('users');
+    expect(models.Track.rawAttributes.is_premium_only).toBeDefined();
+    expect(models.TrackStat.getTableName()).toBe('track_stats');
+    expect(models.ListeningEvent.getTableName()).toBe('listening_events');
+    expect(models.AdminAuditLog.getTableName()).toBe('admin_audit_logs');
+    expect(models.SubscriptionHistory.getTableName()).toBe('subscription_history');
+    expect(models.PaymentTransaction.getTableName()).toBe('payment_transactions');
+    expect(models.PaymentWebhookEvent.getTableName()).toBe('payment_webhook_events');
     expect(models.UserSession.getTableName()).toBe('user_sessions');
     expect(models.DatabaseBackup.getTableName()).toBe('database_backups');
   });
@@ -88,5 +103,16 @@ describe('Sequelize ORM Layer', () => {
       transaction: fakeTx,
     });
     expect(output).toBe(true);
+  });
+
+  it('rejects stacked multi-statement SQL and invalid query text in pool.query()', async () => {
+    await expect(query('')).rejects.toThrow(/must be a non-empty string/i);
+    await expect(query(null)).rejects.toThrow(/must be a non-empty string/i);
+    await expect(
+      query('SELECT 1; DROP TABLE users'),
+    ).rejects.toThrow(/Multi-statement SQL/i);
+    await expect(
+      query('SELECT * FROM users WHERE id = $1; DELETE FROM tracks', ['1']),
+    ).rejects.toThrow(/Multi-statement SQL/i);
   });
 });

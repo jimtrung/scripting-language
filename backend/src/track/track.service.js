@@ -4,22 +4,18 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import crypto from 'crypto';
-import { query, isUuid } from '../database/pool';
+import { Op, isUuid } from '../database/orm';
+import { Track, Artist, UserLikesTrack } from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
 
 const DEFAULT_TRACK_COVER =
   'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4';
 
-const TRACK_FIELDS = `
-  id, album_id, artist_id, title, audio_url, cover_url,
-  track_number, duration, is_premium_only, created_at, updated_at
-`;
-
 function toTrackDTO(row) {
   return {
     id: row.id,
     title: row.title,
-    artist_name: row.artist_name || 'Unknown Artist',
+    artist_name: row.artist?.name || row.artist_name || 'Unknown Artist',
     audio_url: row.audio_url,
     cover_url: row.cover_url,
     track_number: row.track_number,
@@ -75,30 +71,27 @@ export class TrackService {
       data.isPremiumOnly === true ||
       data.isPremiumOnly === 'true';
     const createdAt = parseOptionalTimestamp(data.created_at || data.createdAt);
+    const now = createdAt ? new Date(createdAt) : new Date();
 
     try {
-      const result = await query(
-        `INSERT INTO tracks
-           (id, album_id, artist_id, title, audio_url, cover_url, track_number, duration, is_premium_only, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()), COALESCE($10::timestamptz, now()))
-         RETURNING ${TRACK_FIELDS}`,
-        [
-          id,
-          albumId,
-          data.artist_id,
-          data.title || 'Untitled Track',
-          data.audio_url || `/audio/${id}.mp3`,
-          data.cover_url || DEFAULT_TRACK_COVER,
-          trackNumber,
-          duration,
-          isPremiumOnly,
-          createdAt,
-        ],
-      );
+      const created = await Track.create({
+        id,
+        album_id: albumId,
+        artist_id: data.artist_id,
+        title: data.title || 'Untitled Track',
+        audio_url: data.audio_url || `/audio/${id}.mp3`,
+        cover_url: data.cover_url || DEFAULT_TRACK_COVER,
+        track_number: trackNumber,
+        duration,
+        is_premium_only: isPremiumOnly,
+        created_at: now,
+        updated_at: now,
+      });
 
-      return toTrack(result.rows[0]);
+      return toTrack(created.get({ plain: true }));
     } catch (err) {
-      if (err && err.code === '23503') {
+      const pgCode = err?.original?.code || err?.parent?.code || err?.code;
+      if (pgCode === '23503' || err?.name === 'SequelizeForeignKeyConstraintError') {
         throw new BadRequestException(
           'artist_id or album_id does not reference an existing record',
         );
@@ -112,16 +105,15 @@ export class TrackService {
    * @returns {object[]}
    */
   async findAll() {
-    const result = await query(
-      `SELECT t.id, t.title, a.name AS artist_name,
-              t.audio_url, t.cover_url, t.track_number, t.duration,
-              t.is_premium_only
-       FROM tracks t
-       LEFT JOIN artists a ON a.id = t.artist_id
-       ORDER BY t.created_at DESC, t.id ASC`,
-    );
+    const rows = await Track.findAll({
+      include: [{ model: Artist, as: 'artist', attributes: ['name'] }],
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'ASC'],
+      ],
+    });
 
-    return result.rows.map(toTrackDTO);
+    return rows.map((row) => toTrackDTO(row.get({ plain: true })));
   }
 
   /**
@@ -134,16 +126,12 @@ export class TrackService {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    const result = await query(
-      `SELECT ${TRACK_FIELDS} FROM tracks WHERE id = $1`,
-      [id],
-    );
-
-    if (!result.rows[0]) {
+    const row = await Track.findByPk(id);
+    if (!row) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    return toTrack(result.rows[0]);
+    return toTrack(row.get({ plain: true }));
   }
 
   /**
@@ -157,29 +145,22 @@ export class TrackService {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    const result = await query(
-      `UPDATE tracks
-       SET title = COALESCE($2, title),
-           track_number = COALESCE($3, track_number),
-           duration = COALESCE($4, duration),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING ${TRACK_FIELDS}`,
-      [
-        id,
-        data.title !== undefined ? data.title : null,
-        data.track_number !== undefined
-          ? parseInt(data.track_number, 10) || 0
-          : null,
-        data.duration !== undefined ? parseInt(data.duration, 10) || 0 : null,
-      ],
-    );
-
-    if (!result.rows[0]) {
+    const row = await Track.findByPk(id);
+    if (!row) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    return toTrack(result.rows[0]);
+    const patch = { updated_at: new Date() };
+    if (data.title !== undefined) patch.title = data.title;
+    if (data.track_number !== undefined) {
+      patch.track_number = parseInt(data.track_number, 10) || 0;
+    }
+    if (data.duration !== undefined) {
+      patch.duration = parseInt(data.duration, 10) || 0;
+    }
+
+    const updated = await row.update(patch);
+    return toTrack(updated.get({ plain: true }));
   }
 
   /**
@@ -191,9 +172,8 @@ export class TrackService {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
 
-    const result = await query('DELETE FROM tracks WHERE id = $1', [id]);
-
-    if (!result.rowCount) {
+    const deletedCount = await Track.destroy({ where: { id } });
+    if (!deletedCount) {
       throw new NotFoundException(`Track with id "${id}" not found`);
     }
   }
@@ -203,19 +183,23 @@ export class TrackService {
       return [];
     }
 
-    const result = await query(
-      `SELECT t.id, t.title, a.name AS artist_name,
-              t.audio_url, t.cover_url, t.track_number, t.duration,
-              t.is_premium_only
-       FROM user_likes_tracks ult
-       INNER JOIN tracks t ON t.id = ult.track_id
-       LEFT JOIN artists a ON a.id = t.artist_id
-       WHERE ult.user_id = $1
-       ORDER BY ult.created_at DESC, t.id ASC`,
-      [userId],
-    );
+    const likes = await UserLikesTrack.findAll({
+      where: { user_id: userId },
+      include: [
+        {
+          model: Track,
+          as: 'track',
+          required: true,
+          include: [{ model: Artist, as: 'artist', attributes: ['name'] }],
+        },
+      ],
+      order: [
+        ['created_at', 'DESC'],
+        ['track_id', 'ASC'],
+      ],
+    });
 
-    return result.rows.map(toTrackDTO);
+    return likes.map((like) => toTrackDTO(like.track.get({ plain: true })));
   }
 
   async addFavorite(userId, trackId, createdAt = null) {
@@ -228,12 +212,14 @@ export class TrackService {
 
     const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
 
-    await query(
-      `INSERT INTO user_likes_tracks (user_id, track_id, created_at)
-       VALUES ($1, $2, COALESCE($3::timestamptz, now()))
-       ON CONFLICT DO NOTHING`,
-      [userId, trackId, resolvedCreatedAt],
-    );
+    await UserLikesTrack.findOrCreate({
+      where: { user_id: userId, track_id: trackId },
+      defaults: {
+        user_id: userId,
+        track_id: trackId,
+        created_at: resolvedCreatedAt ? new Date(resolvedCreatedAt) : new Date(),
+      },
+    });
 
     return {
       success: true,
@@ -250,10 +236,9 @@ export class TrackService {
       throw new NotFoundException(`Track with id "${trackId}" not found`);
     }
 
-    await query(
-      'DELETE FROM user_likes_tracks WHERE user_id = $1 AND track_id = $2',
-      [userId, trackId],
-    );
+    await UserLikesTrack.destroy({
+      where: { user_id: userId, track_id: trackId },
+    });
 
     return {
       success: true,
@@ -264,18 +249,22 @@ export class TrackService {
 
   async search(queryText) {
     if (!queryText) return [];
+    const pattern = `%${queryText}%`;
 
-    const result = await query(
-      `SELECT t.id, t.title, a.name AS artist_name,
-              t.audio_url, t.cover_url, t.track_number, t.duration,
-              t.is_premium_only
-       FROM tracks t
-       LEFT JOIN artists a ON a.id = t.artist_id
-       WHERE t.title ILIKE $1 OR a.name ILIKE $1
-       ORDER BY t.created_at DESC, t.id ASC`,
-      [`%${queryText}%`],
-    );
+    const rows = await Track.findAll({
+      include: [{ model: Artist, as: 'artist', attributes: ['name'], required: false }],
+      where: {
+        [Op.or]: [
+          { title: { [Op.iLike]: pattern } },
+          { '$artist.name$': { [Op.iLike]: pattern } },
+        ],
+      },
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'ASC'],
+      ],
+    });
 
-    return result.rows.map(toTrackDTO);
+    return rows.map((row) => toTrackDTO(row.get({ plain: true })));
   }
 }

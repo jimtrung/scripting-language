@@ -1,5 +1,6 @@
 import { Injectable, ForbiddenException } from '@nestjs/common';
-import { query, isUuid } from '../database/pool';
+import { Op, isUuid } from '../database/orm';
+import { User, UserSubscription, SubscriptionPlan } from '../database/models';
 
 export const FEATURES = {
   AD_FREE: 'AD_FREE',
@@ -30,36 +31,35 @@ const FREE_ENTITLEMENTS = {
 
 @Injectable()
 export class EntitlementService {
-  /**
-   * Resolve authoritative server-side Premium entitlements for a user.
-   * Single Premium tier: Monthly and Yearly subscribers receive identical features.
-   * Users without an active/cancelled-in-period Premium subscription receive Free access.
-   */
   async getUserEntitlements(userId) {
     if (!isUuid(userId)) {
       return { ...FREE_ENTITLEMENTS };
     }
 
-    const res = await query(
-      `SELECT us.id AS subscription_id, us.status, us.billing_interval, us.end_date,
-              p.id AS plan_id, p.code AS plan_code, p.name AS plan_name
-       FROM user_subscriptions us
-       INNER JOIN subscription_plans p ON p.id = us.plan_id
-       WHERE us.user_id = $1
-         AND us.status IN ('Active', 'Cancelled')
-         AND us.end_date > now()
-         AND p.plan_type <> 'free'
-       ORDER BY us.end_date DESC
-       LIMIT 1`,
-      [userId],
-    );
+    const activeSub = await UserSubscription.findOne({
+      where: {
+        user_id: userId,
+        status: { [Op.in]: ['Active', 'Cancelled'] },
+        end_date: { [Op.gt]: new Date() },
+      },
+      include: [
+        {
+          model: SubscriptionPlan,
+          as: 'plan',
+          required: true,
+          where: { plan_type: { [Op.ne]: 'free' } },
+          attributes: ['id', 'code', 'name', 'plan_type'],
+        },
+      ],
+      order: [['end_date', 'DESC']],
+    });
 
-    const activeSub = res.rows[0] || null;
     if (!activeSub) {
       await this._syncUserPremiumFlag(userId, false);
       return { ...FREE_ENTITLEMENTS };
     }
 
+    const sub = typeof activeSub.get === 'function' ? activeSub.get({ plain: true }) : activeSub;
     await this._syncUserPremiumFlag(userId, true);
 
     return {
@@ -67,12 +67,12 @@ export class EntitlementService {
       planCode: 'premium',
       planName: 'Premium',
       billingInterval:
-        activeSub.billing_interval === 'annual'
+        sub.billing_interval === 'annual'
           ? 'yearly'
-          : activeSub.billing_interval || 'monthly',
-      subscriptionId: activeSub.subscription_id,
-      status: activeSub.status,
-      expiresAt: activeSub.end_date,
+          : sub.billing_interval || 'monthly',
+      subscriptionId: sub.id || sub.subscription_id,
+      status: sub.status,
+      expiresAt: sub.end_date,
       features: [...ALL_PREMIUM_FEATURES],
       maxAudioQuality: 'lossless',
       skipLimitPerHour: null,
@@ -80,18 +80,11 @@ export class EntitlementService {
     };
   }
 
-  /**
-   * Check whether a user currently holds an active Premium subscription.
-   */
   async hasActivePremiumSubscription(userId) {
     const ent = await this.getUserEntitlements(userId);
     return ent.isPremium;
   }
 
-  /**
-   * Check whether a user has a specific Premium feature entitlement.
-   * All active Premium subscribers receive identical features regardless of billing interval.
-   */
   async hasFeature(userId, featureCode) {
     const ent = await this.getUserEntitlements(userId);
     if (!ent.isPremium) return false;
@@ -113,10 +106,9 @@ export class EntitlementService {
 
   async _syncUserPremiumFlag(userId, isPremium) {
     try {
-      await query(
-        `UPDATE users SET is_premium = $2, updated_at = now()
-         WHERE id = $1 AND is_premium IS DISTINCT FROM $2`,
-        [userId, Boolean(isPremium)],
+      await User.update(
+        { is_premium: Boolean(isPremium), updated_at: new Date() },
+        { where: { id: userId, is_premium: { [Op.ne]: Boolean(isPremium) } } },
       );
     } catch {
       // Non-fatal sync

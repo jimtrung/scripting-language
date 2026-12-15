@@ -5,10 +5,21 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { query, withTransaction, isUuid } from '../database/pool';
+import { Op, isUuid, withOrmTransaction } from '../database/orm';
+import {
+  User,
+  SubscriptionPlan,
+  SubscriptionFeature,
+  UserSubscription,
+  SubscriptionHistory,
+} from '../database/models';
 import { EntitlementService, ALL_PREMIUM_FEATURES } from './entitlement.service';
 import { PaymentService } from './payment.service';
 import { logSecurityEvent } from '../security/security-logger';
+
+function toPlain(item) {
+  return item && typeof item.get === 'function' ? item.get({ plain: true }) : item;
+}
 
 export function normalizeInterval(raw) {
   const val = String(raw || 'monthly').trim().toLowerCase();
@@ -21,6 +32,25 @@ function planCodeForInterval(interval) {
   return interval === 'yearly' ? 'premium_yearly' : 'premium_monthly';
 }
 
+function resolvePlanPrice(p) {
+  const explicit = Number(p.price || 0);
+  if (explicit > 0) return explicit;
+  const isYearly = p.billing_interval === 'yearly' || p.billing_interval === 'annual';
+  return Number(isYearly ? p.annual_price : p.monthly_price) || 0;
+}
+
+function resolveDurationMonths(p) {
+  if (p.duration_months) return Number(p.duration_months);
+  return p.billing_interval === 'yearly' || p.billing_interval === 'annual' ? 12 : 1;
+}
+
+const STATUS_PRIORITY = {
+  Active: 1,
+  Cancelled: 2,
+  PastDue: 3,
+  Pending: 4,
+};
+
 @Injectable()
 @Dependencies(EntitlementService, PaymentService)
 export class SubscriptionService {
@@ -29,99 +59,93 @@ export class SubscriptionService {
     this.paymentService = paymentService;
   }
 
-  /**
-   * Return the two Premium billing configurations (Monthly & Yearly) from DB.
-   * Both share identical Premium features.
-   */
   async getPlans(includeInactive = false) {
-    const whereSql = includeInactive
-      ? `WHERE p.code IN ('premium_monthly', 'premium_yearly')`
-      : `WHERE p.code IN ('premium_monthly', 'premium_yearly') AND p.is_active = TRUE`;
+    const where = {
+      code: { [Op.in]: ['premium_monthly', 'premium_yearly'] },
+    };
+    if (!includeInactive) {
+      where.is_active = true;
+    }
 
-    const res = await query(
-      `SELECT p.id, p.code, p.name, p.description, p.plan_type,
-              COALESCE(NULLIF(p.price, 0), CASE WHEN p.billing_interval IN ('yearly','annual') THEN p.annual_price ELSE p.monthly_price END) AS price,
-              p.currency, p.billing_interval,
-              COALESCE(p.duration_months, CASE WHEN p.billing_interval IN ('yearly','annual') THEN 12 ELSE 1 END) AS duration_months,
-              p.is_active, p.display_order, p.created_at, p.updated_at
-       FROM subscription_plans p
-       ${whereSql}
-       ORDER BY p.display_order ASC, p.created_at ASC`,
-    );
+    const [planModels, featModels] = await Promise.all([
+      SubscriptionPlan.findAll({
+        where,
+        order: [
+          ['display_order', 'ASC'],
+          ['created_at', 'ASC'],
+        ],
+      }),
+      SubscriptionFeature.findAll({
+        attributes: ['code', 'name', 'description'],
+        order: [['code', 'ASC']],
+      }),
+    ]);
 
-    const featRes = await query(
-      `SELECT code, name, description FROM subscription_features ORDER BY code ASC`,
-    );
     const features =
-      featRes.rows.length > 0
-        ? featRes.rows
+      featModels.length > 0
+        ? featModels.map(toPlain)
         : ALL_PREMIUM_FEATURES.map((code) => ({
             code,
             name: code.replace(/_/g, ' '),
             description: '',
           }));
 
-    return res.rows.map((p) => ({
-      ...p,
-      billing_interval: p.billing_interval === 'annual' ? 'yearly' : p.billing_interval,
-      price: Number(p.price),
-      duration_months: Number(p.duration_months),
-      features,
-    }));
+    return planModels.map((model) => {
+      const p = toPlain(model);
+      return {
+        ...p,
+        billing_interval: p.billing_interval === 'annual' ? 'yearly' : p.billing_interval,
+        price: resolvePlanPrice(p),
+        duration_months: resolveDurationMonths(p),
+        features,
+      };
+    });
   }
 
   async _getActivePlanByInterval(interval) {
     const code = planCodeForInterval(interval);
-    const res = await query(
-      `SELECT p.id, p.code, p.name, p.description, p.plan_type,
-              COALESCE(NULLIF(p.price, 0), CASE WHEN p.billing_interval IN ('yearly','annual') THEN p.annual_price ELSE p.monthly_price END) AS price,
-              p.currency, p.billing_interval,
-              COALESCE(p.duration_months, CASE WHEN p.billing_interval IN ('yearly','annual') THEN 12 ELSE 1 END) AS duration_months,
-              p.is_active
-       FROM subscription_plans p
-       WHERE p.code = $1 AND p.is_active = TRUE`,
-      [code],
-    );
-    const plan = res.rows[0];
-    if (!plan) {
+    const planModel = await SubscriptionPlan.findOne({
+      where: { code, is_active: true },
+    });
+    if (!planModel) {
       throw new NotFoundException(`Premium ${interval} billing option is currently unavailable`);
     }
+    const plan = toPlain(planModel);
     return {
       ...plan,
       billing_interval: interval,
-      price: Number(plan.price),
-      duration_months: Number(plan.duration_months),
+      price: resolvePlanPrice(plan),
+      duration_months: resolveDurationMonths(plan),
     };
   }
 
   async getMySubscription(userId) {
     const entitlements = await this.entitlementService.getUserEntitlements(userId);
-    const subRes = await query(
-      `SELECT us.*,
-              p.code AS plan_code, p.name AS plan_name,
-              pp.code AS pending_plan_code, pp.billing_interval AS pending_billing_interval
-       FROM user_subscriptions us
-       INNER JOIN subscription_plans p ON p.id = us.plan_id
-       LEFT JOIN subscription_plans pp ON pp.id = us.pending_plan_id
-       WHERE us.user_id = $1
-       ORDER BY
-         CASE us.status
-           WHEN 'Active' THEN 1
-           WHEN 'Cancelled' THEN 2
-           WHEN 'PastDue' THEN 3
-           WHEN 'Pending' THEN 4
-           ELSE 5
-         END,
-         us.created_at DESC
-       LIMIT 1`,
-      [userId],
-    );
+    const subModels = await UserSubscription.findAll({
+      where: { user_id: userId },
+      include: [
+        { model: SubscriptionPlan, as: 'plan', required: true, attributes: ['code', 'name'] },
+        { model: SubscriptionPlan, as: 'pendingPlan', required: false, attributes: ['code', 'billing_interval'] },
+      ],
+      order: [['created_at', 'DESC']],
+    });
 
-    const row = subRes.rows[0] || null;
+    const sorted = subModels.map(toPlain).sort((a, b) => {
+      const pa = STATUS_PRIORITY[a.status] || 5;
+      const pb = STATUS_PRIORITY[b.status] || 5;
+      if (pa !== pb) return pa - pb;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+
+    const row = sorted[0] || null;
     const subscription = row
       ? {
           ...row,
+          plan_code: row.plan?.code || row.plan_code,
           plan_name: 'Premium',
+          pending_plan_code: row.pendingPlan?.code || row.pending_plan_code || null,
+          pending_billing_interval:
+            row.pendingPlan?.billing_interval || row.pending_billing_interval || null,
           billing_interval: row.billing_interval === 'annual' ? 'yearly' : row.billing_interval,
           amount_paid: Number(row.amount || 0),
         }
@@ -131,26 +155,24 @@ export class SubscriptionService {
   }
 
   async getHistory(userId) {
-    const res = await query(
-      `SELECT sh.*, p.code AS plan_code, p.name AS plan_name
-       FROM subscription_history sh
-       LEFT JOIN subscription_plans p ON p.id = sh.plan_id
-       WHERE sh.user_id = $1
-       ORDER BY sh.created_at DESC
-       LIMIT 50`,
-      [userId],
-    );
-    return res.rows.map((r) => ({
-      ...r,
-      action: r.event_type,
-      new_plan_name: r.plan_name || 'Premium',
-    }));
+    const rows = await SubscriptionHistory.findAll({
+      where: { user_id: userId },
+      include: [{ model: SubscriptionPlan, as: 'plan', attributes: ['code', 'name'] }],
+      order: [['created_at', 'DESC']],
+      limit: 50,
+    });
+    return rows.map((m) => {
+      const r = toPlain(m);
+      return {
+        ...r,
+        plan_code: r.plan?.code || r.plan_code || null,
+        plan_name: r.plan?.name || r.plan_name || null,
+        action: r.event_type,
+        new_plan_name: r.plan?.name || r.plan_name || 'Premium',
+      };
+    });
   }
 
-  /**
-   * Start Premium checkout for Monthly or Yearly billing.
-   * Never activates Premium here; activation happens only on verified payment callback.
-   */
   async checkout(
     userId,
     { billingInterval = 'monthly', provider = 'vnpay', idempotencyKey = null } = {},
@@ -158,26 +180,30 @@ export class SubscriptionService {
     const interval = normalizeInterval(billingInterval);
     const plan = await this._getActivePlanByInterval(interval);
 
-    // Prevent duplicate active subscriptions
-    const activeRes = await query(
-      `SELECT id FROM user_subscriptions
-       WHERE user_id = $1 AND status = 'Active' AND end_date > now()
-       LIMIT 1`,
-      [userId],
-    );
-    if (activeRes.rows[0]) {
+    const active = await UserSubscription.findOne({
+      where: {
+        user_id: userId,
+        status: 'Active',
+        end_date: { [Op.gt]: new Date() },
+      },
+      attributes: ['id'],
+    });
+    if (active) {
       throw new ConflictException(
         'You already have an active Premium subscription. Use renew or change billing interval instead.',
       );
     }
 
-    const subRes = await query(
-      `INSERT INTO user_subscriptions (user_id, plan_id, status, billing_interval, amount, currency, auto_renew)
-       VALUES ($1, $2, 'Pending', $3, $4, $5, FALSE)
-       RETURNING *`,
-      [userId, plan.id, interval, plan.price, plan.currency],
-    );
-    const pendingSub = subRes.rows[0];
+    const pendingSubModel = await UserSubscription.create({
+      user_id: userId,
+      plan_id: plan.id,
+      status: 'Pending',
+      billing_interval: interval,
+      amount: plan.price,
+      currency: plan.currency,
+      auto_renew: false,
+    });
+    const pendingSub = toPlain(pendingSubModel);
 
     const payment = await this.paymentService.createPayment({
       userId,
@@ -202,11 +228,6 @@ export class SubscriptionService {
     };
   }
 
-  /**
-   * Switch between Monthly and Yearly billing intervals:
-   * - Monthly -> Yearly: creates upgrade checkout payment linked to the active subscription.
-   * - Yearly -> Monthly: schedules downgrade at end of current paid period without extra charge.
-   */
   async switchBillingInterval(
     userId,
     { billingInterval, provider = 'vnpay', idempotencyKey = null } = {},
@@ -214,16 +235,18 @@ export class SubscriptionService {
     const targetInterval = normalizeInterval(billingInterval);
     const targetPlan = await this._getActivePlanByInterval(targetInterval);
 
-    const activeRes = await query(
-      `SELECT * FROM user_subscriptions
-       WHERE user_id = $1 AND status = 'Active' AND end_date > now()
-       ORDER BY end_date DESC LIMIT 1`,
-      [userId],
-    );
-    const active = activeRes.rows[0];
-    if (!active) {
+    const activeModel = await UserSubscription.findOne({
+      where: {
+        user_id: userId,
+        status: 'Active',
+        end_date: { [Op.gt]: new Date() },
+      },
+      order: [['end_date', 'DESC']],
+    });
+    if (!activeModel) {
       throw new BadRequestException('No active Premium subscription to switch');
     }
+    const active = toPlain(activeModel);
 
     const currentInterval =
       active.billing_interval === 'annual' ? 'yearly' : active.billing_interval;
@@ -233,41 +256,35 @@ export class SubscriptionService {
       );
     }
 
-    // Yearly -> Monthly: apply at end of current paid period
     if (currentInterval === 'yearly' && targetInterval === 'monthly') {
-      const updated = await query(
-        `UPDATE user_subscriptions
-         SET pending_plan_id = $2, updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [active.id, targetPlan.id],
-      );
+      const updatedModel = await activeModel.update({
+        pending_plan_id: targetPlan.id,
+        updated_at: new Date(),
+      });
 
-      await query(
-        `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata)
-         VALUES ($1, $2, $3, 'billing_switch_scheduled', 'Active', 'Active', $4)`,
-        [
-          active.id,
-          userId,
-          targetPlan.id,
-          JSON.stringify({
-            fromInterval: 'yearly',
-            toInterval: 'monthly',
-            effectiveDate: active.end_date,
-          }),
-        ],
-      );
+      await SubscriptionHistory.create({
+        subscription_id: active.id,
+        user_id: userId,
+        plan_id: targetPlan.id,
+        event_type: 'billing_switch_scheduled',
+        previous_status: 'Active',
+        new_status: 'Active',
+        metadata: {
+          fromInterval: 'yearly',
+          toInterval: 'monthly',
+          effectiveDate: active.end_date,
+        },
+      });
 
       return {
         scheduled: true,
-        subscription: updated.rows[0],
+        subscription: toPlain(updatedModel),
         effectiveDate: active.end_date,
         message:
           'Billing switch to Monthly scheduled for the end of your current yearly billing period.',
       };
     }
 
-    // Monthly -> Yearly: create checkout payment to extend/upgrade on verified payment
     const payment = await this.paymentService.createPayment({
       userId,
       subscriptionId: active.id,
@@ -292,94 +309,109 @@ export class SubscriptionService {
     };
   }
 
-  /**
-   * Cancel active subscription while preserving Premium access until end_date.
-   */
   async cancel(userId, reason = '') {
-    return withTransaction(async (client) => {
-      const res = await client.query(
-        `SELECT * FROM user_subscriptions
-         WHERE user_id = $1 AND status = 'Active' AND end_date > now()
-         FOR UPDATE`,
-        [userId],
-      );
-      const sub = res.rows[0];
-      if (!sub) {
+    return withOrmTransaction(async (transaction) => {
+      const subModel = await UserSubscription.findOne({
+        where: {
+          user_id: userId,
+          status: 'Active',
+          end_date: { [Op.gt]: new Date() },
+        },
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (!subModel) {
         throw new BadRequestException('No active Premium subscription to cancel');
       }
 
-      const updated = await client.query(
-        `UPDATE user_subscriptions
-         SET status = 'Cancelled', auto_renew = FALSE, cancelled_at = now(), updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [sub.id],
+      const now = new Date();
+      const updated = await subModel.update(
+        {
+          status: 'Cancelled',
+          auto_renew: false,
+          cancelled_at: now,
+          updated_at: now,
+        },
+        { transaction },
       );
 
-      await client.query(
-        `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status, metadata)
-         VALUES ($1, $2, $3, 'cancelled', 'Active', 'Cancelled', $4)`,
-        [sub.id, userId, sub.plan_id, JSON.stringify({ reason })],
+      await SubscriptionHistory.create(
+        {
+          subscription_id: subModel.id,
+          user_id: userId,
+          plan_id: subModel.plan_id,
+          event_type: 'cancelled',
+          previous_status: 'Active',
+          new_status: 'Cancelled',
+          metadata: { reason },
+        },
+        { transaction },
       );
 
       return {
-        subscription: updated.rows[0],
+        subscription: toPlain(updated),
         message: 'Subscription cancelled. Premium access remains active until the end of your paid period.',
       };
     });
   }
 
-  /**
-   * Reactivate a Cancelled subscription before its end_date.
-   */
   async reactivate(userId) {
-    return withTransaction(async (client) => {
-      const res = await client.query(
-        `SELECT * FROM user_subscriptions
-         WHERE user_id = $1 AND status = 'Cancelled' AND end_date > now()
-         ORDER BY end_date DESC LIMIT 1
-         FOR UPDATE`,
-        [userId],
-      );
-      const sub = res.rows[0];
-      if (!sub) {
+    return withOrmTransaction(async (transaction) => {
+      const subModel = await UserSubscription.findOne({
+        where: {
+          user_id: userId,
+          status: 'Cancelled',
+          end_date: { [Op.gt]: new Date() },
+        },
+        order: [['end_date', 'DESC']],
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (!subModel) {
         throw new BadRequestException('No cancelled subscription eligible for reactivation');
       }
 
-      const updated = await client.query(
-        `UPDATE user_subscriptions
-         SET status = 'Active', auto_renew = TRUE, cancelled_at = NULL, updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [sub.id],
+      const updated = await subModel.update(
+        {
+          status: 'Active',
+          auto_renew: true,
+          cancelled_at: null,
+          updated_at: new Date(),
+        },
+        { transaction },
       );
 
-      await client.query(
-        `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, previous_status, new_status)
-         VALUES ($1, $2, $3, 'reactivated', 'Cancelled', 'Active')`,
-        [sub.id, userId, sub.plan_id],
+      await SubscriptionHistory.create(
+        {
+          subscription_id: subModel.id,
+          user_id: userId,
+          plan_id: subModel.plan_id,
+          event_type: 'reactivated',
+          previous_status: 'Cancelled',
+          new_status: 'Active',
+        },
+        { transaction },
       );
 
-      return { subscription: updated.rows[0] };
+      return { subscription: toPlain(updated) };
     });
   }
 
-  /**
-   * Renew an existing subscription (extends end_date on verified payment).
-   */
   async renew(
     userId,
     { billingInterval = null, provider = 'vnpay', idempotencyKey = null } = {},
   ) {
-    const subRes = await query(
-      `SELECT * FROM user_subscriptions
-       WHERE user_id = $1 AND status IN ('Active', 'Cancelled', 'Expired')
-       ORDER BY end_date DESC NULLS LAST, created_at DESC
-       LIMIT 1`,
-      [userId],
-    );
-    const sub = subRes.rows[0];
-    if (!sub) {
+    const subModel = await UserSubscription.findOne({
+      where: {
+        user_id: userId,
+        status: { [Op.in]: ['Active', 'Cancelled', 'Expired'] },
+      },
+      order: [
+        ['end_date', 'DESC'],
+        ['created_at', 'DESC'],
+      ],
+    });
+    if (!subModel) {
       return this.checkout(userId, {
         billingInterval: billingInterval || 'monthly',
         provider,
@@ -387,6 +419,7 @@ export class SubscriptionService {
       });
     }
 
+    const sub = toPlain(subModel);
     const interval = normalizeInterval(billingInterval || sub.billing_interval || 'monthly');
     const plan = await this._getActivePlanByInterval(interval);
 
@@ -424,86 +457,123 @@ export class SubscriptionService {
       throw new BadRequestException('Price must be a positive VND amount');
     }
 
-    const res = await query(
-      `UPDATE subscription_plans
-       SET name = COALESCE($2, name),
-           description = COALESCE($3, description),
-           price = COALESCE($4, price),
-           monthly_price = CASE WHEN billing_interval = 'monthly' AND $4 IS NOT NULL THEN $4 ELSE monthly_price END,
-           annual_price = CASE WHEN billing_interval IN ('yearly','annual') AND $4 IS NOT NULL THEN $4 ELSE annual_price END,
-           is_active = COALESCE($5, is_active),
-           updated_at = now()
-       WHERE id = $1 AND code IN ('premium_monthly', 'premium_yearly')
-       RETURNING *`,
-      [
-        planId,
-        data.name ?? null,
-        data.description ?? null,
-        numericPrice ?? null,
-        data.is_active !== undefined ? Boolean(data.is_active) : null,
-      ],
-    );
-    if (!res.rows[0]) throw new NotFoundException('Premium billing plan not found');
+    const planModel = await SubscriptionPlan.findOne({
+      where: {
+        id: planId,
+        code: { [Op.in]: ['premium_monthly', 'premium_yearly'] },
+      },
+    });
+    if (!planModel) throw new NotFoundException('Premium billing plan not found');
+
+    const patch = { updated_at: new Date() };
+    if (data.name !== undefined && data.name !== null) patch.name = data.name;
+    if (data.description !== undefined && data.description !== null) patch.description = data.description;
+    if (numericPrice !== undefined) {
+      patch.price = numericPrice;
+      if (planModel.billing_interval === 'monthly') {
+        patch.monthly_price = numericPrice;
+      } else if (['yearly', 'annual'].includes(planModel.billing_interval)) {
+        patch.annual_price = numericPrice;
+      }
+    }
+    if (data.is_active !== undefined) patch.is_active = Boolean(data.is_active);
+
+    const updated = await planModel.update(patch);
+    const plain = toPlain(updated);
 
     logSecurityEvent('admin_plan_updated', {
       actorId: actor.userId,
       planId,
-      code: res.rows[0].code,
-      price: Number(res.rows[0].price),
-      isActive: res.rows[0].is_active,
+      code: plain.code,
+      price: Number(plain.price),
+      isActive: plain.is_active,
     });
-    return res.rows[0];
+    return plain;
   }
 
   async listAllSubscriptions({ search = '', status = '', page = 1, pageSize = 25 } = {}) {
     const p = Math.max(parseInt(page, 10) || 1, 1);
     const ps = Math.min(Math.max(parseInt(pageSize, 10) || 25, 1), 100);
-    const where = [];
-    const params = [];
+    const where = {};
+    if (status) where.status = status;
 
-    if (status) {
-      params.push(status);
-      where.push(`us.status = $${params.length}`);
-    }
-    if (search) {
-      params.push(`%${search.trim().toLowerCase()}%`);
-      where.push(`(LOWER(u.username) LIKE $${params.length} OR LOWER(u.email) LIKE $${params.length})`);
-    }
-    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    params.push(ps, (p - 1) * ps);
+    const userWhere = search
+      ? {
+          [Op.or]: [
+            { username: { [Op.iLike]: `%${search.trim()}%` } },
+            { email: { [Op.iLike]: `%${search.trim()}%` } },
+          ],
+        }
+      : undefined;
 
-    const rowsRes = await query(
-      `SELECT us.*, u.username, u.email, p.code AS plan_code, p.name AS plan_name
-       FROM user_subscriptions us
-       INNER JOIN users u ON u.id = us.user_id
-       INNER JOIN subscription_plans p ON p.id = us.plan_id
-       ${whereSql}
-       ORDER BY us.created_at DESC
-       LIMIT $${params.length - 1} OFFSET $${params.length}`,
-      params,
-    );
+    const rows = await UserSubscription.findAll({
+      where,
+      include: [
+        {
+          model: User,
+          as: 'user',
+          required: true,
+          attributes: ['username', 'email'],
+          ...(userWhere ? { where: userWhere } : {}),
+        },
+        {
+          model: SubscriptionPlan,
+          as: 'plan',
+          required: true,
+          attributes: ['code', 'name'],
+        },
+      ],
+      order: [['created_at', 'DESC']],
+      limit: ps,
+      offset: (p - 1) * ps,
+    });
 
-    return rowsRes.rows;
+    return rows.map((m) => {
+      const r = toPlain(m);
+      return {
+        ...r,
+        username: r.user?.username || r.username,
+        email: r.user?.email || r.email,
+        plan_code: r.plan?.code || r.plan_code,
+        plan_name: r.plan?.name || r.plan_name,
+      };
+    });
   }
 
   async suspendSubscription(subscriptionId, reason, actor) {
     if (!isUuid(subscriptionId)) throw new NotFoundException('Subscription not found');
-    const updated = await withTransaction(async (client) => {
-      const res = await client.query(
-        `UPDATE user_subscriptions
-         SET status = 'Suspended', suspended_at = now(), suspension_reason = $2, auto_renew = FALSE, updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [subscriptionId, reason || 'Suspended by administrator'],
+    const updated = await withOrmTransaction(async (transaction) => {
+      const subModel = await UserSubscription.findByPk(subscriptionId, { transaction });
+      if (!subModel) throw new NotFoundException('Subscription not found');
+
+      const now = new Date();
+      const saved = await subModel.update(
+        {
+          status: 'Suspended',
+          suspended_at: now,
+          suspension_reason: reason || 'Suspended by administrator',
+          auto_renew: false,
+          updated_at: now,
+        },
+        { transaction },
       );
-      if (!res.rows[0]) throw new NotFoundException('Subscription not found');
-      const sub = res.rows[0];
-      await client.query(
-        `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, new_status, metadata)
-         VALUES ($1, $2, $3, 'suspended', 'Suspended', $4)`,
-        [sub.id, sub.user_id, sub.plan_id, JSON.stringify({ actorId: actor.userId, reason })],
+      const sub = toPlain(saved);
+
+      await SubscriptionHistory.create(
+        {
+          subscription_id: sub.id,
+          user_id: sub.user_id,
+          plan_id: sub.plan_id,
+          event_type: 'suspended',
+          new_status: 'Suspended',
+          metadata: { actorId: actor.userId, reason },
+        },
+        { transaction },
       );
-      await client.query('UPDATE users SET is_premium = FALSE, updated_at = now() WHERE id = $1', [sub.user_id]);
+      await User.update(
+        { is_premium: false, updated_at: now },
+        { where: { id: sub.user_id }, transaction },
+      );
       return sub;
     });
     logSecurityEvent('admin_subscription_suspended', { actorId: actor.userId, subscriptionId });
@@ -512,23 +582,38 @@ export class SubscriptionService {
 
   async reactivateSubscriptionAdmin(subscriptionId, actor) {
     if (!isUuid(subscriptionId)) throw new NotFoundException('Subscription not found');
-    const updated = await withTransaction(async (client) => {
-      const res = await client.query(
-        `UPDATE user_subscriptions
-         SET status = 'Active', suspended_at = NULL, suspension_reason = NULL, updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [subscriptionId],
+    const updated = await withOrmTransaction(async (transaction) => {
+      const subModel = await UserSubscription.findByPk(subscriptionId, { transaction });
+      if (!subModel) throw new NotFoundException('Subscription not found');
+
+      const now = new Date();
+      const saved = await subModel.update(
+        {
+          status: 'Active',
+          suspended_at: null,
+          suspension_reason: null,
+          updated_at: now,
+        },
+        { transaction },
       );
-      if (!res.rows[0]) throw new NotFoundException('Subscription not found');
-      const sub = res.rows[0];
-      await client.query(
-        `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, new_status, metadata)
-         VALUES ($1, $2, $3, 'admin_reactivated', 'Active', $4)`,
-        [sub.id, sub.user_id, sub.plan_id, JSON.stringify({ actorId: actor.userId })],
+      const sub = toPlain(saved);
+
+      await SubscriptionHistory.create(
+        {
+          subscription_id: sub.id,
+          user_id: sub.user_id,
+          plan_id: sub.plan_id,
+          event_type: 'admin_reactivated',
+          new_status: 'Active',
+          metadata: { actorId: actor.userId },
+        },
+        { transaction },
       );
-      if (sub.end_date && new Date(sub.end_date) > new Date()) {
-        await client.query('UPDATE users SET is_premium = TRUE, updated_at = now() WHERE id = $1', [sub.user_id]);
+      if (sub.end_date && new Date(sub.end_date) > now) {
+        await User.update(
+          { is_premium: true, updated_at: now },
+          { where: { id: sub.user_id }, transaction },
+        );
       }
       return sub;
     });

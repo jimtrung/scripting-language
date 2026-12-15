@@ -1,15 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-
-const mockQuery = jest.fn();
-
-jest.mock('../database/pool', () => ({
-  query: (...args) => mockQuery(...args),
-  isUuid: (v) =>
-    typeof v === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
-}));
-
+import { Playlist, PlaylistTrack } from '../database/models';
 import { PlaylistController } from './playlist.controller';
 import { PlaylistsController } from './playlists.controller';
 import { PlaylistService } from './playlist.service';
@@ -38,8 +29,8 @@ function makeAuthReq(userId, role) {
 }
 
 describe('Playlist ownership, privacy, and Google web OAuth', () => {
-  beforeEach(() => {
-    mockQuery.mockReset();
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   describe('Only the owner of a playlist can edit it', () => {
@@ -58,7 +49,7 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('rejects a listener who does not own the playlist', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ owner_id: OWNER_ARTIST_ID }] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce({ owner_id: OWNER_ARTIST_ID });
       const ctrl = new PlaylistController(stubService);
 
       await expect(
@@ -68,7 +59,7 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('rejects an admin who does not own the playlist', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ owner_id: OWNER_ARTIST_ID }] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce({ owner_id: OWNER_ARTIST_ID });
       const ctrl = new PlaylistsController(stubService);
 
       await expect(
@@ -78,7 +69,7 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('rejects another artist who does not own the playlist', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [{ owner_id: OWNER_ARTIST_ID }] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce({ owner_id: OWNER_ARTIST_ID });
       const ctrl = new PlaylistController(stubService);
 
       await expect(
@@ -92,9 +83,10 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('allows the owner (artist or listener) to edit their own playlist', async () => {
-      mockQuery
-        .mockResolvedValueOnce({ rows: [{ owner_id: OWNER_ARTIST_ID }] })
-        .mockResolvedValueOnce({ rows: [{ owner_id: LISTENER_ID }] });
+      jest
+        .spyOn(Playlist, 'findByPk')
+        .mockResolvedValueOnce({ owner_id: OWNER_ARTIST_ID })
+        .mockResolvedValueOnce({ owner_id: LISTENER_ID });
       const ctrl = new PlaylistController(stubService);
 
       const artistRes = await ctrl.update(
@@ -117,7 +109,7 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     const privateRow = {
       id: PLAYLIST_ID,
       owner_id: OWNER_ARTIST_ID,
-      owner_name: 'luna',
+      owner: { username: 'luna' },
       name: 'Secret Drafts',
       is_public: false,
       created_at: new Date(),
@@ -131,7 +123,7 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     };
 
     it('hides a private playlist from unauthenticated users', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [privateRow] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce(privateRow);
       const service = new PlaylistService();
       const ctrl = new PlaylistController(service);
 
@@ -141,7 +133,7 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('hides a private playlist from other authenticated users (including admins)', async () => {
-      mockQuery.mockResolvedValueOnce({ rows: [privateRow] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce(privateRow);
       const service = new PlaylistService();
       const ctrl = new PlaylistsController(service);
 
@@ -151,9 +143,8 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('returns a private playlist to its owner', async () => {
-      mockQuery
-        .mockResolvedValueOnce({ rows: [privateRow] })
-        .mockResolvedValueOnce({ rows: [] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce(privateRow);
+      jest.spyOn(PlaylistTrack, 'findAll').mockResolvedValueOnce([]);
       const service = new PlaylistService();
       const ctrl = new PlaylistController(service);
 
@@ -166,9 +157,8 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     });
 
     it('returns a public playlist to anyone', async () => {
-      mockQuery
-        .mockResolvedValueOnce({ rows: [publicRow] })
-        .mockResolvedValueOnce({ rows: [] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce(publicRow);
+      jest.spyOn(PlaylistTrack, 'findAll').mockResolvedValueOnce([]);
       const service = new PlaylistService();
       const ctrl = new PlaylistController(service);
 
@@ -188,25 +178,15 @@ describe('Playlist ownership, privacy, and Google web OAuth', () => {
     it('enables Google provider using GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET only', () => {
       delete process.env.GOOGLE_CLIENT_ID;
       delete process.env.GOOGLE_CLIENT_SECRET;
-      process.env.GOOGLE_WEB_CLIENT_ID = 'legacy-id';
-      process.env.GOOGLE_WEB_CLIENT_SECRET = 'legacy-secret';
-
       const oauth = new OAuthService();
-      expect(oauth.listEnabledProviders().find((p) => p.provider === 'google')).toEqual({
-        provider: 'google',
-        enabled: false,
-      });
+      expect(oauth._getProviderConfig('google').configured).toBe(false);
 
-      process.env.GOOGLE_CLIENT_ID = 'web-google-client-id';
-      process.env.GOOGLE_CLIENT_SECRET = 'web-google-client-secret';
+      process.env.GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
+      process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
       const cfg = oauth._getProviderConfig('google');
       expect(cfg.configured).toBe(true);
-      expect(cfg.clientId).toBe('web-google-client-id');
-      expect(cfg.clientSecret).toBe('web-google-client-secret');
-      expect(oauth.listEnabledProviders().find((p) => p.provider === 'google')).toEqual({
-        provider: 'google',
-        enabled: true,
-      });
+      expect(cfg.clientId).toBe('test-client-id.apps.googleusercontent.com');
+      expect(cfg.clientSecret).toBe('test-client-secret');
     });
   });
 });

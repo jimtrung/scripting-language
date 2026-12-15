@@ -87,11 +87,14 @@ export const Track = sequelize.define(
     album_id: { type: DataTypes.UUID, allowNull: true },
     artist_id: { type: DataTypes.UUID, allowNull: false },
     title: { type: DataTypes.TEXT, allowNull: false },
+    genre: { type: DataTypes.TEXT, allowNull: true },
     audio_url: { type: DataTypes.TEXT, allowNull: false },
     cover_url: { type: DataTypes.TEXT, allowNull: true },
     track_number: { type: DataTypes.INTEGER, allowNull: true },
-    duration: { type: DataTypes.INTEGER, allowNull: true },
-    is_premium: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    duration: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    file_size_bytes: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
+    status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'published' },
+    is_premium_only: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   },
   { tableName: 'tracks', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
 );
@@ -103,6 +106,7 @@ export const Playlist = sequelize.define(
     owner_id: { type: DataTypes.UUID, allowNull: false },
     name: { type: DataTypes.TEXT, allowNull: false },
     is_public: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'active' },
   },
   { tableName: 'playlists', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
 );
@@ -176,9 +180,12 @@ export const SubscriptionPlan = sequelize.define(
     name: { type: DataTypes.TEXT, allowNull: false },
     description: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
     plan_type: { type: DataTypes.TEXT, allowNull: false },
+    price: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     monthly_price: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     annual_price: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    billing_interval: { type: DataTypes.TEXT, allowNull: true },
+    duration_months: { type: DataTypes.INTEGER, allowNull: true },
     discount_percent: { type: DataTypes.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
     discount_label: { type: DataTypes.TEXT, allowNull: true },
     is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
@@ -211,6 +218,16 @@ export const UserSubscription = sequelize.define(
   { tableName: 'user_subscriptions', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
 );
 
+export const SubscriptionFeature = sequelize.define(
+  'SubscriptionFeature',
+  {
+    code: { type: DataTypes.TEXT, primaryKey: true },
+    name: { type: DataTypes.TEXT, allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+  },
+  { tableName: 'subscription_features', timestamps: false },
+);
+
 export const Payment = sequelize.define(
   'Payment',
   {
@@ -218,13 +235,22 @@ export const Payment = sequelize.define(
     user_id: { type: DataTypes.UUID, allowNull: false },
     subscription_id: { type: DataTypes.UUID, allowNull: true },
     plan_id: { type: DataTypes.UUID, allowNull: true },
+    billing_interval: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'monthly' },
     provider: { type: DataTypes.TEXT, allowNull: false },
-    amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
-    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
     status: { type: DataTypes.TEXT, allowNull: false },
-    payment_reference: { type: DataTypes.TEXT, allowNull: false, unique: true },
-    provider_transaction_id: { type: DataTypes.TEXT, allowNull: true },
+    amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    refunded_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    reference_code: { type: DataTypes.TEXT, allowNull: false, unique: true },
     idempotency_key: { type: DataTypes.TEXT, allowNull: true, unique: true },
+    provider_order_id: { type: DataTypes.TEXT, allowNull: true },
+    provider_trans_id: { type: DataTypes.TEXT, allowNull: true },
+    checkout_url: { type: DataTypes.TEXT, allowNull: true },
+    qr_code_url: { type: DataTypes.TEXT, allowNull: true },
+    bank_info: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    failure_reason: { type: DataTypes.TEXT, allowNull: true },
+    expires_at: { type: DataTypes.DATE, allowNull: true },
     paid_at: { type: DataTypes.DATE, allowNull: true },
   },
   { tableName: 'payments', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -311,6 +337,101 @@ export const DatabaseBackup = sequelize.define(
   { tableName: 'database_backups', timestamps: false },
 );
 
+export const ListeningEvent = sequelize.define(
+  'ListeningEvent',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: true },
+    track_id: { type: DataTypes.UUID, allowNull: false },
+    playlist_id: { type: DataTypes.UUID, allowNull: true },
+    session_id: { type: DataTypes.TEXT, allowNull: true },
+    event_type: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'stream_qualified' },
+    listened_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    listen_duration: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    playback_position: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    track_duration: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    is_qualified_stream: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    completed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    skipped: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    dedupe_key: { type: DataTypes.TEXT, allowNull: true },
+  },
+  { tableName: 'listening_events', timestamps: false },
+);
+
+export const TrackStat = sequelize.define(
+  'TrackStat',
+  {
+    track_id: { type: DataTypes.UUID, primaryKey: true },
+    play_count: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
+    last_played_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'track_stats', timestamps: false },
+);
+
+export const AdminAuditLog = sequelize.define(
+  'AdminAuditLog',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    actor_id: { type: DataTypes.UUID, allowNull: true },
+    actor_role: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'admin' },
+    action: { type: DataTypes.TEXT, allowNull: false },
+    target_type: { type: DataTypes.TEXT, allowNull: false },
+    target_id: { type: DataTypes.TEXT, allowNull: true },
+    details_json: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    ip_address: { type: DataTypes.TEXT, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'admin_audit_logs', timestamps: false },
+);
+
+export const SubscriptionHistory = sequelize.define(
+  'SubscriptionHistory',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    subscription_id: { type: DataTypes.UUID, allowNull: false },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    plan_id: { type: DataTypes.UUID, allowNull: true },
+    event_type: { type: DataTypes.TEXT, allowNull: false },
+    previous_status: { type: DataTypes.TEXT, allowNull: true },
+    new_status: { type: DataTypes.TEXT, allowNull: true },
+    metadata: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'subscription_history', timestamps: false },
+);
+
+export const PaymentTransaction = sequelize.define(
+  'PaymentTransaction',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    payment_id: { type: DataTypes.UUID, allowNull: false },
+    transaction_type: { type: DataTypes.TEXT, allowNull: false },
+    provider: { type: DataTypes.TEXT, allowNull: false },
+    provider_trans_id: { type: DataTypes.TEXT, allowNull: true },
+    amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    status: { type: DataTypes.TEXT, allowNull: false },
+    raw_payload: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    created_by: { type: DataTypes.UUID, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'payment_transactions', timestamps: false },
+);
+
+export const PaymentWebhookEvent = sequelize.define(
+  'PaymentWebhookEvent',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    provider: { type: DataTypes.TEXT, allowNull: false },
+    event_id: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    payment_id: { type: DataTypes.UUID, allowNull: true },
+    signature_valid: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    payload: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    processed_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'payment_webhook_events', timestamps: false },
+);
+
 // ---------------------------------------------------------------------------
 // Associations
 // ---------------------------------------------------------------------------
@@ -366,9 +487,37 @@ User.hasMany(UserSubscription, { foreignKey: 'user_id', as: 'subscriptions' });
 UserSubscription.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
 SubscriptionPlan.hasMany(UserSubscription, { foreignKey: 'plan_id', as: 'subscriptions' });
 UserSubscription.belongsTo(SubscriptionPlan, { foreignKey: 'plan_id', as: 'plan' });
+UserSubscription.belongsTo(SubscriptionPlan, { foreignKey: 'pending_plan_id', as: 'pendingPlan' });
+SubscriptionHistory.belongsTo(SubscriptionPlan, { foreignKey: 'plan_id', as: 'plan' });
 
 UserSubscription.hasMany(Payment, { foreignKey: 'subscription_id', as: 'payments' });
 Payment.belongsTo(UserSubscription, { foreignKey: 'subscription_id', as: 'subscription' });
+Payment.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+Payment.belongsTo(SubscriptionPlan, { foreignKey: 'plan_id', as: 'plan' });
+
+PlaylistTrack.belongsTo(Playlist, { foreignKey: 'playlist_id', as: 'playlist' });
+PlaylistTrack.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+UserLikesTrack.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+UserLikesTrack.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+UserFollowArtist.belongsTo(Artist, { foreignKey: 'artist_id', as: 'artist' });
+UserFollowArtist.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+AdminAuditLog.belongsTo(User, { foreignKey: 'actor_id', as: 'actor' });
+ListeningEvent.belongsTo(Playlist, { foreignKey: 'playlist_id', as: 'playlist' });
+
+Track.hasOne(TrackStat, { foreignKey: 'track_id', as: 'stats' });
+TrackStat.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+
+Track.hasMany(ListeningEvent, { foreignKey: 'track_id', as: 'listeningEvents' });
+ListeningEvent.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+
+User.hasMany(ListeningEvent, { foreignKey: 'user_id', as: 'listeningEvents' });
+ListeningEvent.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+UserSubscription.hasMany(SubscriptionHistory, { foreignKey: 'subscription_id', as: 'history' });
+SubscriptionHistory.belongsTo(UserSubscription, { foreignKey: 'subscription_id', as: 'subscription' });
+
+Payment.hasMany(PaymentTransaction, { foreignKey: 'payment_id', as: 'transactions' });
+PaymentTransaction.belongsTo(Payment, { foreignKey: 'payment_id', as: 'payment' });
 
 export const models = {
   User,
@@ -384,6 +533,7 @@ export const models = {
   RefreshToken,
   PasswordReset,
   SubscriptionPlan,
+  SubscriptionFeature,
   UserSubscription,
   Payment,
   UserTwoFactor,
@@ -391,4 +541,10 @@ export const models = {
   UserOAuthAccount,
   UserSession,
   DatabaseBackup,
+  ListeningEvent,
+  TrackStat,
+  AdminAuditLog,
+  SubscriptionHistory,
+  PaymentTransaction,
+  PaymentWebhookEvent,
 };

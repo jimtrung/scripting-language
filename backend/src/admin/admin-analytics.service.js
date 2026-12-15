@@ -3,7 +3,20 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { query, isUuid } from '../database/pool';
+import { Op, isUuid } from '../database/orm';
+import {
+  User,
+  Artist,
+  Track,
+  TrackStat,
+  Playlist,
+  PlaylistTrack,
+  UserLikesTrack,
+  UserFollowArtist,
+  ListeningEvent,
+  AdminAuditLog,
+  DatabaseBackup,
+} from '../database/models';
 import { ensureAnalyticsSchema } from '../database/analytics-schema';
 import { METRIC_RULES } from '../track/playback-analytics.service';
 
@@ -15,6 +28,25 @@ const VALID_PRESETS = new Set(['today', '7d', '30d', '90d', '12m', 'custom']);
 const VALID_GRANULARITIES = new Set(['day', 'week', 'month']);
 const VALID_TRACK_STATUSES = new Set(['published', 'hidden', 'removed']);
 const VALID_PLAYLIST_STATUSES = new Set(['active', 'reported', 'hidden', 'removed']);
+
+function toPlain(item) {
+  return item && typeof item.get === 'function' ? item.get({ plain: true }) : item;
+}
+
+function truncateDateUtc(dateValue, granularity) {
+  const d = new Date(dateValue);
+  if (granularity === 'month') {
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString();
+  }
+  if (granularity === 'week') {
+    const day = d.getUTCDay();
+    const diffToMonday = (day + 6) % 7;
+    return new Date(
+      Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - diffToMonday),
+    ).toISOString();
+  }
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString();
+}
 
 export function resolveDateRange({
   range = '30d',
@@ -124,10 +156,6 @@ export function computeDelta(current, previous) {
   };
 }
 
-/**
- * Compute growth percentage for cumulative total KPIs (users, tracks, artists, playlists).
- * Compares the total at the end of the selected period against the total before the period started.
- */
 export function computeCumulativeDelta(totalAtEnd, addedInPeriod) {
   const total = Math.max(0, Number(totalAtEnd || 0));
   const added = Math.max(0, Number(addedInPeriod || 0));
@@ -180,148 +208,157 @@ export class AdminAnalyticsService {
     ipAddress = null,
   }) {
     try {
-      await query(
-        `INSERT INTO admin_audit_logs
-           (actor_id, actor_role, action, target_type, target_id, details_json, ip_address)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
-        [
-          isUuid(actorId) ? actorId : null,
-          actorRole,
-          action,
-          targetType,
-          targetId ? String(targetId) : null,
-          JSON.stringify(details || {}),
-          ipAddress || null,
-        ],
-      );
+      await AdminAuditLog.create({
+        actor_id: isUuid(actorId) ? actorId : null,
+        actor_role: actorRole,
+        action,
+        target_type: targetType,
+        target_id: targetId ? String(targetId) : null,
+        details_json: details || {},
+        ip_address: ipAddress || null,
+      });
     } catch {
       // Never block an admin operation if audit table is unavailable in minimal test schemas
     }
   }
 
-  /**
-   * GET /admin/analytics/overview
-   * All 10 platform KPIs with current vs previous equivalent period deltas.
-   */
   async getOverview(params = {}) {
     await this._ensureSchemaReady();
     const win = resolveDateRange(params);
     const cacheKey = `overview:${win.preset}:${win.start}:${win.end}`;
     return this._cached(cacheKey, async () => {
+      const startDate = new Date(win.start);
+      const endDate = new Date(win.end);
+      const prevStartDate = new Date(win.prevStart);
+      const prevEndDate = new Date(win.prevEnd);
+
+      const nonRemovedTrackWhere = {
+        [Op.or]: [{ status: null }, { status: { [Op.ne]: 'removed' } }],
+      };
+      const nonRemovedPlaylistWhere = {
+        [Op.or]: [{ status: null }, { status: { [Op.ne]: 'removed' } }],
+      };
+
       const [
-        totalsRes,
-        backupsStorageRes,
-        periodUsersRes,
-        periodTracksRes,
-        periodArtistsRes,
-        periodPlaylistsRes,
-        periodListeningRes,
+        totalUsers,
+        totalTracks,
+        totalArtists,
+        totalPlaylists,
+        tracksStorageBytes,
+        lifetimeStreams,
+        backupsStorageBytes,
+        usersCur,
+        usersPrev,
+        tracksCur,
+        tracksPrev,
+        artistsCur,
+        artistsPrev,
+        playlistsCur,
+        playlistsPrev,
+        listeningRows,
       ] = await Promise.all([
-        query(
-          `SELECT
-             (SELECT COUNT(*)::int FROM users) AS total_users,
-             (SELECT COUNT(*)::int FROM tracks WHERE COALESCE(status, 'published') != 'removed') AS total_tracks,
-             (SELECT COUNT(*)::int FROM artists) AS total_artists,
-             (SELECT COUNT(*)::int FROM playlists WHERE COALESCE(status, 'active') != 'removed') AS total_playlists,
-             (SELECT COALESCE(SUM(file_size_bytes), 0)::bigint FROM tracks) AS tracks_storage_bytes,
-             (SELECT COALESCE(SUM(play_count), 0)::bigint FROM track_stats) AS lifetime_streams`,
-        ),
-        query(
-          `SELECT COALESCE(SUM(file_size), 0)::bigint AS backups_storage_bytes
-           FROM database_backups
-           WHERE status IN ('Completed', 'Verified')`,
-        ).catch(() => ({ rows: [{ backups_storage_bytes: 0 }] })),
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM users`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
-        ),
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM tracks
-           WHERE COALESCE(status, 'published') != 'removed'`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
-        ),
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM artists`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
-        ),
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE created_at >= $1 AND created_at <= $2)::int AS cur,
-             COUNT(*) FILTER (WHERE created_at >= $3 AND created_at < $4)::int AS prev
-           FROM playlists
-           WHERE COALESCE(status, 'active') != 'removed'`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
-        ),
-        query(
-          `SELECT
-             COUNT(DISTINCT user_id) FILTER (WHERE listened_at >= $1 AND listened_at <= $2 AND user_id IS NOT NULL)::int AS active_users_cur,
-             COUNT(DISTINCT user_id) FILTER (WHERE listened_at >= $3 AND listened_at < $4 AND user_id IS NOT NULL)::int AS active_users_prev,
-             COUNT(DISTINCT COALESCE(session_id, id::text)) FILTER (WHERE listened_at >= $1 AND listened_at <= $2)::int AS sessions_cur,
-             COUNT(DISTINCT COALESCE(session_id, id::text)) FILTER (WHERE listened_at >= $3 AND listened_at < $4)::int AS sessions_prev,
-             COUNT(*) FILTER (WHERE listened_at >= $1 AND listened_at <= $2 AND COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams_cur,
-             COUNT(*) FILTER (WHERE listened_at >= $3 AND listened_at < $4 AND COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams_prev,
-             COALESCE(SUM(listen_duration) FILTER (WHERE listened_at >= $1 AND listened_at <= $2), 0)::bigint AS duration_cur,
-             COALESCE(SUM(listen_duration) FILTER (WHERE listened_at >= $3 AND listened_at < $4), 0)::bigint AS duration_prev
-           FROM listening_events`,
-          [win.start, win.end, win.prevStart, win.prevEnd],
-        ),
+        User.count(),
+        Track.count({ where: nonRemovedTrackWhere }),
+        Artist.count(),
+        Playlist.count({ where: nonRemovedPlaylistWhere }),
+        Track.sum('file_size_bytes'),
+        TrackStat.sum('play_count'),
+        DatabaseBackup.sum('file_size', {
+          where: { status: { [Op.in]: ['Completed', 'Verified'] } },
+        }).catch(() => 0),
+        User.count({ where: { created_at: { [Op.gte]: startDate, [Op.lte]: endDate } } }),
+        User.count({ where: { created_at: { [Op.gte]: prevStartDate, [Op.lt]: prevEndDate } } }),
+        Track.count({
+          where: {
+            ...nonRemovedTrackWhere,
+            created_at: { [Op.gte]: startDate, [Op.lte]: endDate },
+          },
+        }),
+        Track.count({
+          where: {
+            ...nonRemovedTrackWhere,
+            created_at: { [Op.gte]: prevStartDate, [Op.lt]: prevEndDate },
+          },
+        }),
+        Artist.count({ where: { created_at: { [Op.gte]: startDate, [Op.lte]: endDate } } }),
+        Artist.count({ where: { created_at: { [Op.gte]: prevStartDate, [Op.lt]: prevEndDate } } }),
+        Playlist.count({
+          where: {
+            ...nonRemovedPlaylistWhere,
+            created_at: { [Op.gte]: startDate, [Op.lte]: endDate },
+          },
+        }),
+        Playlist.count({
+          where: {
+            ...nonRemovedPlaylistWhere,
+            created_at: { [Op.gte]: prevStartDate, [Op.lt]: prevEndDate },
+          },
+        }),
+        ListeningEvent.findAll({
+          where: { listened_at: { [Op.gte]: prevStartDate, [Op.lte]: endDate } },
+          attributes: ['id', 'user_id', 'session_id', 'is_qualified_stream', 'listen_duration', 'listened_at'],
+        }),
       ]);
 
-      const t = totalsRes.rows[0] || {};
-      const l = periodListeningRes.rows[0] || {};
-      const backupsBytes = Number(backupsStorageRes.rows[0]?.backups_storage_bytes || 0);
-      const storageBytes = Number(t.tracks_storage_bytes || 0) + backupsBytes;
+      const activeUsersCur = new Set();
+      const activeUsersPrev = new Set();
+      const sessionsCur = new Set();
+      const sessionsPrev = new Set();
+      let streamsCur = 0;
+      let streamsPrev = 0;
+      let durationCur = 0;
+      let durationPrev = 0;
+
+      for (const ev of listeningRows) {
+        const ts = new Date(ev.listened_at);
+        const sessionKey = ev.session_id || String(ev.id);
+        const qualified = ev.is_qualified_stream !== false;
+        const dur = Number(ev.listen_duration || 0);
+        if (ts >= startDate && ts <= endDate) {
+          if (ev.user_id) activeUsersCur.add(ev.user_id);
+          sessionsCur.add(sessionKey);
+          if (qualified) streamsCur += 1;
+          durationCur += dur;
+        } else if (ts >= prevStartDate && ts < prevEndDate) {
+          if (ev.user_id) activeUsersPrev.add(ev.user_id);
+          sessionsPrev.add(sessionKey);
+          if (qualified) streamsPrev += 1;
+          durationPrev += dur;
+        }
+      }
+
+      const tracksBytes = Number(tracksStorageBytes || 0);
+      const backupsBytes = Number(backupsStorageBytes || 0);
 
       return {
         range: win,
         kpis: {
           total_users: {
-            ...computeDelta(
-              periodUsersRes.rows[0]?.cur,
-              periodUsersRes.rows[0]?.prev,
-            ),
-            total: Number(t.total_users || 0),
+            ...computeDelta(usersCur, usersPrev),
+            total: Number(totalUsers || 0),
           },
-          active_users: computeDelta(l.active_users_cur, l.active_users_prev),
+          active_users: computeDelta(activeUsersCur.size, activeUsersPrev.size),
           total_tracks: {
-            ...computeDelta(
-              periodTracksRes.rows[0]?.cur,
-              periodTracksRes.rows[0]?.prev,
-            ),
-            total: Number(t.total_tracks || 0),
+            ...computeDelta(tracksCur, tracksPrev),
+            total: Number(totalTracks || 0),
           },
           total_artists: {
-            ...computeDelta(
-              periodArtistsRes.rows[0]?.cur,
-              periodArtistsRes.rows[0]?.prev,
-            ),
-            total: Number(t.total_artists || 0),
+            ...computeDelta(artistsCur, artistsPrev),
+            total: Number(totalArtists || 0),
           },
           total_playlists: {
-            ...computeDelta(
-              periodPlaylistsRes.rows[0]?.cur,
-              periodPlaylistsRes.rows[0]?.prev,
-            ),
-            total: Number(t.total_playlists || 0),
+            ...computeDelta(playlistsCur, playlistsPrev),
+            total: Number(totalPlaylists || 0),
           },
-          listening_sessions: computeDelta(l.sessions_cur, l.sessions_prev),
+          listening_sessions: computeDelta(sessionsCur.size, sessionsPrev.size),
           total_streams: {
-            lifetime: Number(t.lifetime_streams || 0),
-            ...computeDelta(l.streams_cur, l.streams_prev),
+            lifetime: Number(lifetimeStreams || 0),
+            ...computeDelta(streamsCur, streamsPrev),
           },
-          listening_duration_seconds: computeDelta(l.duration_cur, l.duration_prev),
+          listening_duration_seconds: computeDelta(durationCur, durationPrev),
           storage_usage_bytes: {
-            value: storageBytes,
-            tracks_bytes: Number(t.tracks_storage_bytes || 0),
+            value: tracksBytes + backupsBytes,
+            tracks_bytes: tracksBytes,
             backups_bytes: backupsBytes,
           },
         },
@@ -330,288 +367,353 @@ export class AdminAnalyticsService {
     });
   }
 
-  /**
-   * GET /admin/analytics/streams
-   * Time-series trends (streams, duration, registrations, active users, uploads, playlists) + 7x24 heatmap.
-   */
   async getStreamsAnalytics(params = {}) {
     await this._ensureSchemaReady();
     const win = resolveDateRange(params);
     const cacheKey = `streams:${win.preset}:${win.granularity}:${win.start}:${win.end}`;
     return this._cached(cacheKey, async () => {
-      const trunc = win.granularity; // strictly validated: 'day' | 'week' | 'month'
-      const [streamsSeries, usersSeries, uploadsSeries, playlistsSeries, heatmapRes] =
-        await Promise.all([
-          query(
-            `SELECT
-               date_trunc('${trunc}', listened_at) AS bucket,
-               COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams,
-               COALESCE(SUM(listen_duration), 0)::bigint AS duration_seconds,
-               COUNT(DISTINCT user_id) FILTER (WHERE user_id IS NOT NULL)::int AS active_users,
-               COUNT(DISTINCT COALESCE(session_id, id::text))::int AS sessions,
-               COUNT(*) FILTER (WHERE completed = TRUE)::int AS completions,
-               COUNT(*) FILTER (WHERE skipped = TRUE)::int AS skips
-             FROM listening_events
-             WHERE listened_at >= $1 AND listened_at <= $2
-             GROUP BY bucket
-             ORDER BY bucket ASC`,
-            [win.start, win.end],
-          ),
-          query(
-            `SELECT
-               date_trunc('${trunc}', created_at) AS bucket,
-               COUNT(*)::int AS registrations
-             FROM users
-             WHERE created_at >= $1 AND created_at <= $2
-             GROUP BY bucket
-             ORDER BY bucket ASC`,
-            [win.start, win.end],
-          ),
-          query(
-            `SELECT
-               date_trunc('${trunc}', created_at) AS bucket,
-               COUNT(*)::int AS uploads
-             FROM tracks
-             WHERE created_at >= $1 AND created_at <= $2
-             GROUP BY bucket
-             ORDER BY bucket ASC`,
-            [win.start, win.end],
-          ),
-          query(
-            `SELECT
-               date_trunc('${trunc}', created_at) AS bucket,
-               COUNT(*)::int AS playlists_created
-             FROM playlists
-             WHERE created_at >= $1 AND created_at <= $2
-             GROUP BY bucket
-             ORDER BY bucket ASC`,
-            [win.start, win.end],
-          ),
-          query(
-            `SELECT
-               EXTRACT(DOW FROM listened_at)::int AS day_of_week,
-               EXTRACT(HOUR FROM listened_at)::int AS hour_of_day,
-               COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams,
-               COALESCE(SUM(listen_duration), 0)::bigint AS duration_seconds
-             FROM listening_events
-             WHERE listened_at >= $1 AND listened_at <= $2
-             GROUP BY day_of_week, hour_of_day
-             ORDER BY day_of_week ASC, hour_of_day ASC`,
-            [win.start, win.end],
-          ),
-        ]);
+      const startDate = new Date(win.start);
+      const endDate = new Date(win.end);
+      const trunc = win.granularity;
+
+      const [events, users, tracks, playlists] = await Promise.all([
+        ListeningEvent.findAll({
+          where: { listened_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: [
+            'id',
+            'user_id',
+            'session_id',
+            'is_qualified_stream',
+            'listen_duration',
+            'completed',
+            'skipped',
+            'listened_at',
+          ],
+        }),
+        User.findAll({
+          where: { created_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: ['created_at'],
+        }),
+        Track.findAll({
+          where: { created_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: ['created_at'],
+        }),
+        Playlist.findAll({
+          where: { created_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: ['created_at'],
+        }),
+      ]);
+
+      const streamBuckets = new Map();
+      const heatmapMap = new Map();
+
+      for (const ev of events) {
+        const bucket = truncateDateUtc(ev.listened_at, trunc);
+        if (!streamBuckets.has(bucket)) {
+          streamBuckets.set(bucket, {
+            bucket,
+            streams: 0,
+            duration_seconds: 0,
+            users: new Set(),
+            sessions: new Set(),
+            completions: 0,
+            skips: 0,
+          });
+        }
+        const entry = streamBuckets.get(bucket);
+        const qualified = ev.is_qualified_stream !== false;
+        const dur = Number(ev.listen_duration || 0);
+        if (qualified) entry.streams += 1;
+        entry.duration_seconds += dur;
+        if (ev.user_id) entry.users.add(ev.user_id);
+        entry.sessions.add(ev.session_id || String(ev.id));
+        if (ev.completed) entry.completions += 1;
+        if (ev.skipped) entry.skips += 1;
+
+        const dt = new Date(ev.listened_at);
+        const dow = dt.getUTCDay();
+        const hour = dt.getUTCHours();
+        const hKey = `${dow}:${hour}`;
+        if (!heatmapMap.has(hKey)) {
+          heatmapMap.set(hKey, { day_of_week: dow, hour_of_day: hour, streams: 0, duration_seconds: 0 });
+        }
+        const h = heatmapMap.get(hKey);
+        if (qualified) h.streams += 1;
+        h.duration_seconds += dur;
+      }
+
+      const bucketCount = (rows, fieldName) => {
+        const map = new Map();
+        for (const r of rows) {
+          const b = truncateDateUtc(r.created_at, trunc);
+          map.set(b, (map.get(b) || 0) + 1);
+        }
+        return Array.from(map.entries())
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([bucket, count]) => ({ bucket, [fieldName]: count }));
+      };
 
       return {
         range: win,
-        streams_over_time: streamsSeries.rows.map((r) => ({
-          bucket: r.bucket,
-          streams: Number(r.streams || 0),
-          duration_seconds: Number(r.duration_seconds || 0),
-          active_users: Number(r.active_users || 0),
-          sessions: Number(r.sessions || 0),
-          completions: Number(r.completions || 0),
-          skips: Number(r.skips || 0),
-        })),
-        registrations_over_time: usersSeries.rows.map((r) => ({
-          bucket: r.bucket,
-          registrations: Number(r.registrations || 0),
-        })),
-        uploads_over_time: uploadsSeries.rows.map((r) => ({
-          bucket: r.bucket,
-          uploads: Number(r.uploads || 0),
-        })),
-        playlists_over_time: playlistsSeries.rows.map((r) => ({
-          bucket: r.bucket,
-          playlists_created: Number(r.playlists_created || 0),
-        })),
-        activity_heatmap: heatmapRes.rows.map((r) => ({
-          day_of_week: Number(r.day_of_week),
-          hour_of_day: Number(r.hour_of_day),
-          streams: Number(r.streams || 0),
-          duration_seconds: Number(r.duration_seconds || 0),
-        })),
+        streams_over_time: Array.from(streamBuckets.values())
+          .sort((a, b) => a.bucket.localeCompare(b.bucket))
+          .map((e) => ({
+            bucket: e.bucket,
+            streams: e.streams,
+            duration_seconds: e.duration_seconds,
+            active_users: e.users.size,
+            sessions: e.sessions.size,
+            completions: e.completions,
+            skips: e.skips,
+          })),
+        registrations_over_time: bucketCount(users, 'registrations'),
+        uploads_over_time: bucketCount(tracks, 'uploads'),
+        playlists_over_time: bucketCount(playlists, 'playlists_created'),
+        activity_heatmap: Array.from(heatmapMap.values()).sort(
+          (a, b) => a.day_of_week - b.day_of_week || a.hour_of_day - b.hour_of_day,
+        ),
       };
     });
   }
 
-  /**
-   * GET /admin/analytics/genres
-   */
   async getGenresAnalytics(params = {}) {
     await this._ensureSchemaReady();
     const win = resolveDateRange(params);
     const cacheKey = `genres:${win.preset}:${win.start}:${win.end}`;
     return this._cached(cacheKey, async () => {
-      const res = await query(
-        `SELECT
-           COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.genre), ''), 'Uncategorized') AS genre_name,
-           COUNT(DISTINCT t.id)::int AS track_count,
-           COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS streams,
-           COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND le.user_id IS NOT NULL)::int AS unique_listeners,
-           COALESCE(SUM(le.listen_duration) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2), 0)::bigint AS duration_seconds
-         FROM tracks t
-         LEFT JOIN artists a ON a.id = t.artist_id
-         LEFT JOIN listening_events le ON le.track_id = t.id
-         WHERE COALESCE(t.status, 'published') != 'removed'
-         GROUP BY 1
-         ORDER BY streams DESC, track_count DESC
-         LIMIT 20`,
-        [win.start, win.end],
-      );
+      const startDate = new Date(win.start);
+      const endDate = new Date(win.end);
 
-      const totalStreams = res.rows.reduce((acc, r) => acc + Number(r.streams || 0), 0);
+      const [tracks, events] = await Promise.all([
+        Track.findAll({
+          where: { [Op.or]: [{ status: null }, { status: { [Op.ne]: 'removed' } }] },
+          attributes: ['id', 'genre'],
+          include: [{ model: Artist, as: 'artist', attributes: ['genre'] }],
+        }),
+        ListeningEvent.findAll({
+          where: { listened_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: ['track_id', 'user_id', 'is_qualified_stream', 'listen_duration'],
+        }),
+      ]);
+
+      const trackGenreMap = new Map();
+      const genreStats = new Map();
+      const ensureGenre = (name) => {
+        if (!genreStats.has(name)) {
+          genreStats.set(name, {
+            genre: name,
+            trackIds: new Set(),
+            streams: 0,
+            listeners: new Set(),
+            duration_seconds: 0,
+          });
+        }
+        return genreStats.get(name);
+      };
+
+      for (const t of tracks) {
+        const plain = toPlain(t);
+        const name =
+          String(plain.genre || '').trim() ||
+          String(plain.artist?.genre || '').trim() ||
+          'Uncategorized';
+        trackGenreMap.set(plain.id, name);
+        ensureGenre(name).trackIds.add(plain.id);
+      }
+
+      for (const ev of events) {
+        const gName = trackGenreMap.get(ev.track_id);
+        if (!gName) continue;
+        const g = ensureGenre(gName);
+        if (ev.is_qualified_stream !== false) g.streams += 1;
+        if (ev.user_id) g.listeners.add(ev.user_id);
+        g.duration_seconds += Number(ev.listen_duration || 0);
+      }
+
+      const sorted = Array.from(genreStats.values())
+        .sort((a, b) => b.streams - a.streams || b.trackIds.size - a.trackIds.size)
+        .slice(0, 20);
+
+      const totalStreams = sorted.reduce((acc, g) => acc + g.streams, 0);
       return {
         range: win,
         total_streams: totalStreams,
-        genres: res.rows.map((r) => {
-          const streams = Number(r.streams || 0);
-          return {
-            genre: r.genre_name,
-            track_count: Number(r.track_count || 0),
-            streams,
-            share_percent:
-              totalStreams > 0 ? Number(((streams / totalStreams) * 100).toFixed(1)) : 0,
-            unique_listeners: Number(r.unique_listeners || 0),
-            duration_seconds: Number(r.duration_seconds || 0),
-          };
-        }),
+        genres: sorted.map((g) => ({
+          genre: g.genre,
+          track_count: g.trackIds.size,
+          streams: g.streams,
+          share_percent:
+            totalStreams > 0 ? Number(((g.streams / totalStreams) * 100).toFixed(1)) : 0,
+          unique_listeners: g.listeners.size,
+          duration_seconds: g.duration_seconds,
+        })),
       };
     });
   }
 
-  /**
-   * GET /admin/analytics/listeners
-   * DAU, WAU, MAU, returning listeners, avg time/sessions per user, most active users, retention cohorts.
-   */
   async getListenersAnalytics(params = {}) {
     await this._ensureSchemaReady();
     const win = resolveDateRange(params);
     const cacheKey = `listeners:${win.preset}:${win.start}:${win.end}`;
     return this._cached(cacheKey, async () => {
-      const [activeRes, periodStatsRes, topUsersRes, retentionRes] = await Promise.all([
-        query(
-          `SELECT
-             COUNT(DISTINCT user_id) FILTER (WHERE listened_at >= now() - interval '1 day' AND user_id IS NOT NULL)::int AS dau,
-             COUNT(DISTINCT user_id) FILTER (WHERE listened_at >= now() - interval '7 days' AND user_id IS NOT NULL)::int AS wau,
-             COUNT(DISTINCT user_id) FILTER (WHERE listened_at >= now() - interval '30 days' AND user_id IS NOT NULL)::int AS mau
-           FROM listening_events`,
-        ),
-        query(
-          `WITH period_listeners AS (
-             SELECT
-               user_id,
-               COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams,
-               COUNT(DISTINCT COALESCE(session_id, id::text))::int AS sessions,
-               COALESCE(SUM(listen_duration), 0)::bigint AS duration_seconds
-             FROM listening_events
-             WHERE listened_at >= $1 AND listened_at <= $2 AND user_id IS NOT NULL
-             GROUP BY user_id
-           ),
-           returning_users AS (
-             SELECT COUNT(DISTINCT pl.user_id)::int AS count
-             FROM period_listeners pl
-             WHERE EXISTS (
-               SELECT 1 FROM listening_events prev
-               WHERE prev.user_id = pl.user_id AND prev.listened_at < $1
-             )
-           )
-           SELECT
-             (SELECT COUNT(*)::int FROM users WHERE created_at >= $1 AND created_at <= $2) AS new_registrations,
-             (SELECT COUNT(*)::int FROM period_listeners) AS active_listeners,
-             (SELECT count FROM returning_users) AS returning_listeners,
-             COALESCE((SELECT AVG(duration_seconds) FROM period_listeners), 0)::numeric(12,1) AS avg_listening_seconds_per_user,
-             COALESCE((SELECT AVG(sessions) FROM period_listeners), 0)::numeric(12,2) AS avg_sessions_per_user`,
-          [win.start, win.end],
-        ),
-        query(
-          `SELECT
-             u.id,
-             u.username,
-             u.role,
-             COUNT(le.id) FILTER (WHERE COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS streams,
-             COUNT(DISTINCT COALESCE(le.session_id, le.id::text))::int AS sessions,
-             COALESCE(SUM(le.listen_duration), 0)::bigint AS duration_seconds,
-             MAX(le.listened_at) AS last_active_at
-           FROM listening_events le
-           INNER JOIN users u ON u.id = le.user_id
-           WHERE le.listened_at >= $1 AND le.listened_at <= $2
-           GROUP BY u.id, u.username, u.role
-           ORDER BY duration_seconds DESC, streams DESC
-           LIMIT 15`,
-          [win.start, win.end],
-        ),
-        query(
-          `WITH cohorts AS (
-             SELECT
-               date_trunc('week', created_at) AS cohort_week,
-               id AS user_id
-             FROM users
-             WHERE created_at >= now() - interval '8 weeks'
-           )
-           SELECT
-             c.cohort_week,
-             COUNT(DISTINCT c.user_id)::int AS cohort_size,
-             COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= c.cohort_week + interval '7 days')::int AS retained_7d,
-             COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= c.cohort_week + interval '28 days')::int AS retained_28d
-           FROM cohorts c
-           LEFT JOIN listening_events le ON le.user_id = c.user_id
-           GROUP BY c.cohort_week
-           ORDER BY c.cohort_week ASC`,
-        ),
+      const now = Date.now();
+      const d1 = new Date(now - 24 * 60 * 60 * 1000);
+      const d7 = new Date(now - 7 * 24 * 60 * 60 * 1000);
+      const d30 = new Date(now - 30 * 24 * 60 * 60 * 1000);
+      const eightWeeksAgo = new Date(now - 56 * 24 * 60 * 60 * 1000);
+      const startDate = new Date(win.start);
+      const endDate = new Date(win.end);
+
+      const [
+        recent30dEvents,
+        periodEvents,
+        newRegistrations,
+        cohortUsers,
+      ] = await Promise.all([
+        ListeningEvent.findAll({
+          where: { listened_at: { [Op.gte]: d30 }, user_id: { [Op.ne]: null } },
+          attributes: ['user_id', 'listened_at'],
+        }),
+        ListeningEvent.findAll({
+          where: {
+            listened_at: { [Op.gte]: startDate, [Op.lte]: endDate },
+            user_id: { [Op.ne]: null },
+          },
+          include: [{ model: User, as: 'user', attributes: ['id', 'username', 'role'] }],
+          attributes: ['id', 'user_id', 'session_id', 'is_qualified_stream', 'listen_duration', 'listened_at'],
+        }),
+        User.count({ where: { created_at: { [Op.gte]: startDate, [Op.lte]: endDate } } }),
+        User.findAll({
+          where: { created_at: { [Op.gte]: eightWeeksAgo } },
+          attributes: ['id', 'created_at'],
+        }),
       ]);
 
-      const a = activeRes.rows[0] || {};
-      const p = periodStatsRes.rows[0] || {};
-      const dau = Number(a.dau || 0);
-      const mau = Number(a.mau || 0);
+      const dauSet = new Set();
+      const wauSet = new Set();
+      const mauSet = new Set();
+      for (const ev of recent30dEvents) {
+        const ts = new Date(ev.listened_at);
+        mauSet.add(ev.user_id);
+        if (ts >= d7) wauSet.add(ev.user_id);
+        if (ts >= d1) dauSet.add(ev.user_id);
+      }
+
+      const byUser = new Map();
+      for (const m of periodEvents) {
+        const ev = toPlain(m);
+        if (!byUser.has(ev.user_id)) {
+          byUser.set(ev.user_id, {
+            id: ev.user_id,
+            username: ev.user?.username || 'Unknown',
+            role: ev.user?.role || 'listener',
+            streams: 0,
+            sessions: new Set(),
+            duration_seconds: 0,
+            last_active_at: ev.listened_at,
+          });
+        }
+        const u = byUser.get(ev.user_id);
+        if (ev.is_qualified_stream !== false) u.streams += 1;
+        u.sessions.add(ev.session_id || String(ev.id));
+        u.duration_seconds += Number(ev.listen_duration || 0);
+        if (new Date(ev.listened_at) > new Date(u.last_active_at)) {
+          u.last_active_at = ev.listened_at;
+        }
+      }
+
+      const periodUserIds = Array.from(byUser.keys());
+      const priorEvents = periodUserIds.length
+        ? await ListeningEvent.findAll({
+            where: {
+              user_id: { [Op.in]: periodUserIds },
+              listened_at: { [Op.lt]: startDate },
+            },
+            attributes: ['user_id'],
+          })
+        : [];
+      const returningSet = new Set(priorEvents.map((e) => e.user_id));
+
+      const activeListeners = byUser.size;
+      const totalDur = Array.from(byUser.values()).reduce((s, u) => s + u.duration_seconds, 0);
+      const totalSess = Array.from(byUser.values()).reduce((s, u) => s + u.sessions.size, 0);
+
+      const cohortUserIds = cohortUsers.map((u) => u.id);
+      const cohortEvents = cohortUserIds.length
+        ? await ListeningEvent.findAll({
+            where: { user_id: { [Op.in]: cohortUserIds } },
+            attributes: ['user_id', 'listened_at'],
+          })
+        : [];
+
+      const eventsByCohortUser = new Map();
+      for (const ev of cohortEvents) {
+        if (!eventsByCohortUser.has(ev.user_id)) eventsByCohortUser.set(ev.user_id, []);
+        eventsByCohortUser.get(ev.user_id).push(new Date(ev.listened_at).getTime());
+      }
+
+      const cohortMap = new Map();
+      for (const u of cohortUsers) {
+        const weekKey = truncateDateUtc(u.created_at, 'week');
+        const weekMs = new Date(weekKey).getTime();
+        if (!cohortMap.has(weekKey)) {
+          cohortMap.set(weekKey, { cohort_week: weekKey, size: 0, r7: 0, r28: 0 });
+        }
+        const c = cohortMap.get(weekKey);
+        c.size += 1;
+        const times = eventsByCohortUser.get(u.id) || [];
+        if (times.some((t) => t >= weekMs + 7 * 86400_000)) c.r7 += 1;
+        if (times.some((t) => t >= weekMs + 28 * 86400_000)) c.r28 += 1;
+      }
+
+      const dau = dauSet.size;
+      const mau = mauSet.size;
 
       return {
         range: win,
         dau,
-        wau: Number(a.wau || 0),
+        wau: wauSet.size,
         mau,
         stickiness_percent: mau > 0 ? Number(((dau / mau) * 100).toFixed(1)) : 0,
-        new_registrations: Number(p.new_registrations || 0),
-        active_listeners: Number(p.active_listeners || 0),
-        returning_listeners: Number(p.returning_listeners || 0),
-        avg_listening_seconds_per_user: Number(p.avg_listening_seconds_per_user || 0),
-        avg_sessions_per_user: Number(p.avg_sessions_per_user || 0),
-        most_active_users: topUsersRes.rows.map((r) => ({
-          id: r.id,
-          username: r.username,
-          role: r.role,
-          streams: Number(r.streams || 0),
-          sessions: Number(r.sessions || 0),
-          duration_seconds: Number(r.duration_seconds || 0),
-          last_active_at: r.last_active_at,
-        })),
-        retention_cohorts: retentionRes.rows.map((r) => {
-          const size = Number(r.cohort_size || 0);
-          const r7 = Number(r.retained_7d || 0);
-          const r28 = Number(r.retained_28d || 0);
-          return {
-            cohort_week: r.cohort_week,
-            cohort_size: size,
-            retained_7d: r7,
-            retained_7d_percent: size > 0 ? Number(((r7 / size) * 100).toFixed(1)) : 0,
-            retained_28d: r28,
-            retained_28d_percent: size > 0 ? Number(((r28 / size) * 100).toFixed(1)) : 0,
-          };
-        }),
+        new_registrations: Number(newRegistrations || 0),
+        active_listeners: activeListeners,
+        returning_listeners: returningSet.size,
+        avg_listening_seconds_per_user:
+          activeListeners > 0 ? Number((totalDur / activeListeners).toFixed(1)) : 0,
+        avg_sessions_per_user:
+          activeListeners > 0 ? Number((totalSess / activeListeners).toFixed(2)) : 0,
+        most_active_users: Array.from(byUser.values())
+          .sort((a, b) => b.duration_seconds - a.duration_seconds || b.streams - a.streams)
+          .slice(0, 15)
+          .map((u) => ({
+            id: u.id,
+            username: u.username,
+            role: u.role,
+            streams: u.streams,
+            sessions: u.sessions.size,
+            duration_seconds: u.duration_seconds,
+            last_active_at: u.last_active_at,
+          })),
+        retention_cohorts: Array.from(cohortMap.values())
+          .sort((a, b) => a.cohort_week.localeCompare(b.cohort_week))
+          .map((c) => ({
+            cohort_week: c.cohort_week,
+            cohort_size: c.size,
+            retained_7d: c.r7,
+            retained_7d_percent: c.size > 0 ? Number(((c.r7 / c.size) * 100).toFixed(1)) : 0,
+            retained_28d: c.r28,
+            retained_28d_percent: c.size > 0 ? Number(((c.r28 / c.size) * 100).toFixed(1)) : 0,
+          })),
       };
     });
   }
 
-  /**
-   * GET /admin/tracks
-   * Paginated, searchable, filterable, sortable track analytics + performance leaderboards.
-   */
   async getTracksAnalytics(params = {}) {
     await this._ensureSchemaReady();
     const win = resolveDateRange(params);
     const { page, limit, offset } = parsePagination(params);
 
-    const search = String(params.search || '').trim();
+    const search = String(params.search || '').trim().toLowerCase();
     const artistId = params.artistId && isUuid(params.artistId) ? params.artistId : null;
     const genre = String(params.genre || '').trim();
     const status = String(params.status || '').trim().toLowerCase();
@@ -633,99 +735,155 @@ export class AdminAnalyticsService {
       trend: 'stream_delta',
     };
     const sortBy = sortMap[String(params.sortBy || 'total_streams')] || 'total_streams';
-    const sortDir = String(params.sortDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const sortDir = String(params.sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
 
-    const whereClauses = ['1=1'];
-    const values = [win.start, win.end, win.prevStart, win.prevEnd];
+    const where = {};
+    if (artistId) where.artist_id = artistId;
 
-    if (search) {
-      values.push(`%${search}%`);
-      const idx = values.length;
-      whereClauses.push(`(t.title ILIKE $${idx} OR a.name ILIKE $${idx})`);
+    const tracksModels = await Track.findAll({
+      where,
+      include: [
+        { model: Artist, as: 'artist', attributes: ['name', 'genre'] },
+        { model: TrackStat, as: 'stats', required: false },
+      ],
+    });
+
+    const filteredTracks = tracksModels
+      .map(toPlain)
+      .map((t) => ({
+        ...t,
+        resolved_genre:
+          String(t.genre || '').trim() ||
+          String(t.artist?.genre || '').trim() ||
+          'Uncategorized',
+        resolved_status: t.status || 'published',
+        artist_name: t.artist?.name || 'Unknown Artist',
+      }))
+      .filter((t) => {
+        if (search && !t.title.toLowerCase().includes(search) && !t.artist_name.toLowerCase().includes(search)) {
+          return false;
+        }
+        if (genre && genre !== 'all' && t.resolved_genre !== genre) return false;
+        if (status && status !== 'all' && t.resolved_status !== status) return false;
+        return true;
+      });
+
+    const trackIds = filteredTracks.map((t) => t.id);
+    const startDate = new Date(win.start);
+    const endDate = new Date(win.end);
+    const prevStartDate = new Date(win.prevStart);
+    const prevEndDate = new Date(win.prevEnd);
+
+    const [events, likes, playlistTracks] = trackIds.length
+      ? await Promise.all([
+          ListeningEvent.findAll({
+            where: {
+              track_id: { [Op.in]: trackIds },
+              listened_at: { [Op.gte]: prevStartDate, [Op.lte]: endDate },
+            },
+            attributes: ['track_id', 'user_id', 'is_qualified_stream', 'listen_duration', 'completed', 'skipped', 'listened_at'],
+          }),
+          UserLikesTrack.findAll({
+            where: { track_id: { [Op.in]: trackIds } },
+            attributes: ['track_id'],
+          }),
+          PlaylistTrack.findAll({
+            where: { track_id: { [Op.in]: trackIds } },
+            attributes: ['track_id'],
+          }),
+        ])
+      : [[], [], []];
+
+    const likesMap = new Map();
+    for (const l of likes) likesMap.set(l.track_id, (likesMap.get(l.track_id) || 0) + 1);
+    const ptMap = new Map();
+    for (const pt of playlistTracks) ptMap.set(pt.track_id, (ptMap.get(pt.track_id) || 0) + 1);
+
+    const evMap = new Map();
+    for (const ev of events) {
+      if (!evMap.has(ev.track_id)) {
+        evMap.set(ev.track_id, {
+          period_streams: 0,
+          prev_streams: 0,
+          listeners: new Set(),
+          duration: 0,
+          total_events: 0,
+          completed: 0,
+          skipped: 0,
+        });
+      }
+      const m = evMap.get(ev.track_id);
+      const ts = new Date(ev.listened_at);
+      const qualified = ev.is_qualified_stream !== false;
+      if (ts >= startDate && ts <= endDate) {
+        if (qualified) m.period_streams += 1;
+        if (ev.user_id) m.listeners.add(ev.user_id);
+        m.duration += Number(ev.listen_duration || 0);
+        m.total_events += 1;
+        if (ev.completed) m.completed += 1;
+        if (ev.skipped) m.skipped += 1;
+      } else if (ts >= prevStartDate && ts < prevEndDate) {
+        if (qualified) m.prev_streams += 1;
+      }
     }
-    if (artistId) {
-      values.push(artistId);
-      whereClauses.push(`t.artist_id = $${values.length}`);
-    }
-    if (genre && genre !== 'all') {
-      values.push(genre);
-      whereClauses.push(`COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.genre), ''), 'Uncategorized') = $${values.length}`);
-    }
-    if (status && status !== 'all') {
-      values.push(status);
-      whereClauses.push(`COALESCE(t.status, 'published') = $${values.length}`);
-    }
 
-    const whereSql = whereClauses.join(' AND ');
+    const enriched = filteredTracks.map((t) => {
+      const m = evMap.get(t.id) || {
+        period_streams: 0,
+        prev_streams: 0,
+        listeners: new Set(),
+        duration: 0,
+        total_events: 0,
+        completed: 0,
+        skipped: 0,
+      };
+      const lifetime = Number(t.stats?.play_count || 0);
+      const totalStreams = Math.max(lifetime, m.period_streams);
+      return {
+        id: t.id,
+        title: t.title,
+        artist_id: t.artist_id,
+        artist_name: t.artist_name,
+        genre: t.resolved_genre,
+        cover_url: t.cover_url,
+        duration: Number(t.duration || 0),
+        is_premium_only: Boolean(t.is_premium_only),
+        status: t.resolved_status,
+        created_at: t.created_at,
+        total_streams: totalStreams,
+        period_streams: m.period_streams,
+        prev_streams: m.prev_streams,
+        stream_delta: m.period_streams - m.prev_streams,
+        unique_listeners: m.listeners.size,
+        total_listen_duration: m.duration,
+        avg_listen_duration: m.total_events > 0 ? Number((m.duration / m.total_events).toFixed(1)) : 0,
+        completion_rate: m.total_events > 0 ? Number(((m.completed / m.total_events) * 100).toFixed(1)) : 0,
+        skip_rate: m.total_events > 0 ? Number(((m.skipped / m.total_events) * 100).toFixed(1)) : 0,
+        like_count: likesMap.get(t.id) || 0,
+        playlist_additions: ptMap.get(t.id) || 0,
+      };
+    });
 
-    const baseCte = `
-      WITH track_metrics AS (
-        SELECT
-          t.id,
-          t.title,
-          t.artist_id,
-          a.name AS artist_name,
-          COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.genre), ''), 'Uncategorized') AS genre,
-          t.cover_url,
-          t.duration,
-          t.is_premium_only,
-          COALESCE(t.status, 'published') AS status,
-          t.created_at,
-          COALESCE(ts.play_count, 0)::bigint AS lifetime_streams,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS period_streams,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $3 AND le.listened_at < $4 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS prev_streams,
-          COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND le.user_id IS NOT NULL)::int AS unique_listeners,
-          COALESCE(SUM(le.listen_duration) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2), 0)::bigint AS total_listen_duration,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2)::int AS total_events,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND le.completed = TRUE)::int AS completed_events,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND le.skipped = TRUE)::int AS skipped_events,
-          (SELECT COUNT(*)::int FROM user_likes_tracks ult WHERE ult.track_id = t.id) AS like_count,
-          (SELECT COUNT(*)::int FROM playlist_tracks pt WHERE pt.track_id = t.id) AS playlist_additions
-        FROM tracks t
-        LEFT JOIN artists a ON a.id = t.artist_id
-        LEFT JOIN track_stats ts ON ts.track_id = t.id
-        LEFT JOIN listening_events le ON le.track_id = t.id
-        WHERE ${whereSql}
-        GROUP BY t.id, a.name, a.genre, ts.play_count
-      ),
-      enriched AS (
-        SELECT
-          *,
-          GREATEST(lifetime_streams, period_streams)::bigint AS total_streams,
-          CASE WHEN total_events > 0 THEN ROUND((total_listen_duration::numeric / total_events), 1) ELSE 0 END AS avg_listen_duration,
-          CASE WHEN total_events > 0 THEN ROUND((completed_events::numeric / total_events) * 100, 1) ELSE 0 END AS completion_rate,
-          CASE WHEN total_events > 0 THEN ROUND((skipped_events::numeric / total_events) * 100, 1) ELSE 0 END AS skip_rate,
-          (period_streams - prev_streams)::int AS stream_delta
-        FROM track_metrics
-      )
-    `;
+    const sorted = [...enriched].sort((a, b) => {
+      const av = a[sortBy];
+      const bv = b[sortBy];
+      if (typeof av === 'string' && typeof bv === 'string') {
+        const cmp = av.localeCompare(bv) * sortDir;
+        if (cmp !== 0) return cmp;
+      } else if (sortBy === 'created_at') {
+        const cmp = (new Date(av) - new Date(bv)) * sortDir;
+        if (cmp !== 0) return cmp;
+      } else {
+        const cmp = (Number(av || 0) - Number(bv || 0)) * sortDir;
+        if (cmp !== 0) return cmp;
+      }
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
 
-    const countValues = [...values];
-    const pageValues = [...values, limit, offset];
-
-    const [countRes, itemsRes, rankingsRes] = await Promise.all([
-      query(`${baseCte} SELECT COUNT(*)::int AS total FROM enriched`, countValues),
-      query(
-        `${baseCte}
-         SELECT * FROM enriched
-         ORDER BY ${sortBy} ${sortDir}, created_at DESC
-         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-        pageValues,
-      ),
-      query(
-        `${baseCte}
-         SELECT
-           id, title, artist_name, total_streams, period_streams, prev_streams,
-           stream_delta, like_count, completion_rate, skip_rate
-         FROM enriched
-         ORDER BY total_streams DESC
-         LIMIT 100`,
-        countValues,
-      ),
-    ]);
-
-    const pool = rankingsRes.rows;
-    const total = Number(countRes.rows[0]?.total || 0);
+    const total = sorted.length;
+    const pool = [...enriched]
+      .sort((a, b) => b.total_streams - a.total_streams)
+      .slice(0, 100);
 
     return {
       range: win,
@@ -735,150 +893,111 @@ export class AdminAnalyticsService {
         total,
         total_pages: Math.max(1, Math.ceil(total / limit)),
       },
-      items: itemsRes.rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        artist_id: r.artist_id,
-        artist_name: r.artist_name || 'Unknown Artist',
-        genre: r.genre,
-        cover_url: r.cover_url,
-        duration: Number(r.duration || 0),
-        is_premium_only: Boolean(r.is_premium_only),
-        status: r.status,
-        created_at: r.created_at,
-        total_streams: Number(r.total_streams || 0),
-        period_streams: Number(r.period_streams || 0),
-        prev_streams: Number(r.prev_streams || 0),
-        stream_delta: Number(r.stream_delta || 0),
-        unique_listeners: Number(r.unique_listeners || 0),
-        total_listen_duration: Number(r.total_listen_duration || 0),
-        avg_listen_duration: Number(r.avg_listen_duration || 0),
-        completion_rate: Number(r.completion_rate || 0),
-        skip_rate: Number(r.skip_rate || 0),
-        like_count: Number(r.like_count || 0),
-        playlist_additions: Number(r.playlist_additions || 0),
-      })),
+      items: sorted.slice(offset, offset + limit),
       performance: {
-        most_streamed: [...pool].sort((a, b) => Number(b.total_streams) - Number(a.total_streams)).slice(0, 5),
-        least_streamed: [...pool].sort((a, b) => Number(a.total_streams) - Number(b.total_streams)).slice(0, 5),
-        most_liked: [...pool].sort((a, b) => Number(b.like_count) - Number(a.like_count)).slice(0, 5),
-        most_skipped: [...pool].sort((a, b) => Number(b.skip_rate) - Number(a.skip_rate)).slice(0, 5),
-        highest_completion: [...pool].sort((a, b) => Number(b.completion_rate) - Number(a.completion_rate)).slice(0, 5),
-        gaining_popularity: [...pool].filter((r) => Number(r.stream_delta) > 0).sort((a, b) => Number(b.stream_delta) - Number(a.stream_delta)).slice(0, 5),
-        losing_popularity: [...pool].filter((r) => Number(r.stream_delta) < 0).sort((a, b) => Number(a.stream_delta) - Number(b.stream_delta)).slice(0, 5),
+        most_streamed: [...pool].sort((a, b) => b.total_streams - a.total_streams).slice(0, 5),
+        least_streamed: [...pool].sort((a, b) => a.total_streams - b.total_streams).slice(0, 5),
+        most_liked: [...pool].sort((a, b) => b.like_count - a.like_count).slice(0, 5),
+        most_skipped: [...pool].sort((a, b) => b.skip_rate - a.skip_rate).slice(0, 5),
+        highest_completion: [...pool].sort((a, b) => b.completion_rate - a.completion_rate).slice(0, 5),
+        gaining_popularity: [...pool].filter((r) => r.stream_delta > 0).sort((a, b) => b.stream_delta - a.stream_delta).slice(0, 5),
+        losing_popularity: [...pool].filter((r) => r.stream_delta < 0).sort((a, b) => a.stream_delta - b.stream_delta).slice(0, 5),
       },
     };
   }
 
-  /**
-   * GET /admin/tracks/:id/analytics
-   */
   async getTrackDetailAnalytics(trackId, params = {}) {
     if (!isUuid(trackId)) {
       throw new NotFoundException(`Track "${trackId}" not found`);
     }
     const win = resolveDateRange(params);
     const trunc = win.granularity;
+    const startDate = new Date(win.start);
+    const endDate = new Date(win.end);
 
-    const metaRes = await query(
-      `SELECT
-         t.*,
-         a.name AS artist_name, a.avatar_url AS artist_avatar_url, a.genre AS artist_genre,
-         COALESCE(ts.play_count, 0)::bigint AS lifetime_streams,
-         ts.last_played_at,
-         (SELECT COUNT(*)::int FROM user_likes_tracks WHERE track_id = t.id) AS like_count,
-         (SELECT COUNT(*)::int FROM playlist_tracks WHERE track_id = t.id) AS playlist_additions
-       FROM tracks t
-       LEFT JOIN artists a ON a.id = t.artist_id
-       LEFT JOIN track_stats ts ON ts.track_id = t.id
-       WHERE t.id = $1`,
-      [trackId],
-    );
-    const track = metaRes.rows[0];
-    if (!track) {
+    const trackModel = await Track.findByPk(trackId, {
+      include: [
+        { model: Artist, as: 'artist', attributes: ['name', 'avatar_url', 'genre'] },
+        { model: TrackStat, as: 'stats', required: false },
+      ],
+    });
+    if (!trackModel) {
       throw new NotFoundException(`Track "${trackId}" not found`);
     }
+    const track = toPlain(trackModel);
 
-    const [summaryRes, historyRes, distRes, likesRes, playlistsRes, recentRes] =
+    const [likeCount, playlistAdditions, periodEvents, likesRows, publicPlaylistsRows, recentRows] =
       await Promise.all([
-        query(
-          `SELECT
-             COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS period_streams,
-             COUNT(DISTINCT user_id) FILTER (WHERE user_id IS NOT NULL)::int AS unique_listeners,
-             COALESCE(SUM(listen_duration), 0)::bigint AS total_listen_duration,
-             COUNT(*)::int AS total_events,
-             COUNT(*) FILTER (WHERE completed = TRUE)::int AS completed_events,
-             COUNT(*) FILTER (WHERE skipped = TRUE)::int AS skipped_events
-           FROM listening_events
-           WHERE track_id = $1 AND listened_at >= $2 AND listened_at <= $3`,
-          [trackId, win.start, win.end],
-        ),
-        query(
-          `SELECT
-             date_trunc('${trunc}', listened_at) AS bucket,
-             COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams,
-             COUNT(DISTINCT user_id) FILTER (WHERE user_id IS NOT NULL)::int AS unique_listeners,
-             COALESCE(SUM(listen_duration), 0)::bigint AS duration_seconds
-           FROM listening_events
-           WHERE track_id = $1 AND listened_at >= $2 AND listened_at <= $3
-           GROUP BY bucket
-           ORDER BY bucket ASC`,
-          [trackId, win.start, win.end],
-        ),
-        query(
-          `SELECT
-             CASE
-               WHEN listen_duration < 30 THEN '0-29s'
-               WHEN listen_duration < 60 THEN '30-59s'
-               WHEN listen_duration < 120 THEN '1-2m'
-               WHEN listen_duration < 240 THEN '2-4m'
-               ELSE '4m+'
-             END AS bucket_label,
-             COUNT(*)::int AS count
-           FROM listening_events
-           WHERE track_id = $1 AND listened_at >= $2 AND listened_at <= $3
-           GROUP BY bucket_label`,
-          [trackId, win.start, win.end],
-        ),
-        query(
-          `SELECT
-             date_trunc('${trunc}', created_at) AS bucket,
-             COUNT(*)::int AS likes
-           FROM user_likes_tracks
-           WHERE track_id = $1 AND created_at >= $2 AND created_at <= $3
-           GROUP BY bucket
-           ORDER BY bucket ASC`,
-          [trackId, win.start, win.end],
-        ),
-        query(
-          `SELECT
-             p.id, p.name, p.is_public, u.username AS owner_name, pt.added_at
-           FROM playlist_tracks pt
-           INNER JOIN playlists p ON p.id = pt.playlist_id
-           LEFT JOIN users u ON u.id = p.owner_id
-           WHERE pt.track_id = $1 AND p.is_public = TRUE
-           ORDER BY pt.added_at DESC
-           LIMIT 20`,
-          [trackId],
-        ),
-        query(
-          `SELECT
-             le.id, le.listened_at, le.listen_duration, le.event_type,
-             le.completed, le.skipped,
-             CASE WHEN le.user_id IS NULL THEN 'Anonymous' ELSE u.username END AS listener_label
-           FROM listening_events le
-           LEFT JOIN users u ON u.id = le.user_id
-           WHERE le.track_id = $1
-           ORDER BY le.listened_at DESC
-           LIMIT 25`,
-          [trackId],
-        ),
+        UserLikesTrack.count({ where: { track_id: trackId } }),
+        PlaylistTrack.count({ where: { track_id: trackId } }),
+        ListeningEvent.findAll({
+          where: { track_id: trackId, listened_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: ['user_id', 'is_qualified_stream', 'listen_duration', 'completed', 'skipped', 'listened_at'],
+        }),
+        UserLikesTrack.findAll({
+          where: { track_id: trackId, created_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+          attributes: ['created_at'],
+        }),
+        PlaylistTrack.findAll({
+          where: { track_id: trackId },
+          include: [
+            {
+              model: Playlist,
+              as: 'playlist',
+              required: true,
+              where: { is_public: true },
+              include: [{ model: User, as: 'owner', attributes: ['username'] }],
+            },
+          ],
+          order: [['added_at', 'DESC']],
+          limit: 20,
+        }),
+        ListeningEvent.findAll({
+          where: { track_id: trackId },
+          include: [{ model: User, as: 'user', attributes: ['username'] }],
+          order: [['listened_at', 'DESC']],
+          limit: 25,
+        }),
       ]);
 
-    const s = summaryRes.rows[0] || {};
-    const totalEvents = Number(s.total_events || 0);
-    const completedEvents = Number(s.completed_events || 0);
-    const skippedEvents = Number(s.skipped_events || 0);
+    let periodStreams = 0;
+    let totalListenDuration = 0;
+    let completedEvents = 0;
+    let skippedEvents = 0;
+    const uniqueListeners = new Set();
+    const historyMap = new Map();
+    const distMap = new Map();
+
+    for (const ev of periodEvents) {
+      const qualified = ev.is_qualified_stream !== false;
+      const dur = Number(ev.listen_duration || 0);
+      if (qualified) periodStreams += 1;
+      if (ev.user_id) uniqueListeners.add(ev.user_id);
+      totalListenDuration += dur;
+      if (ev.completed) completedEvents += 1;
+      if (ev.skipped) skippedEvents += 1;
+
+      const bucket = truncateDateUtc(ev.listened_at, trunc);
+      if (!historyMap.has(bucket)) {
+        historyMap.set(bucket, { bucket, streams: 0, listeners: new Set(), duration_seconds: 0 });
+      }
+      const h = historyMap.get(bucket);
+      if (qualified) h.streams += 1;
+      if (ev.user_id) h.listeners.add(ev.user_id);
+      h.duration_seconds += dur;
+
+      const label =
+        dur < 30 ? '0-29s' : dur < 60 ? '30-59s' : dur < 120 ? '1-2m' : dur < 240 ? '2-4m' : '4m+';
+      distMap.set(label, (distMap.get(label) || 0) + 1);
+    }
+
+    const likesBucketMap = new Map();
+    for (const l of likesRows) {
+      const b = truncateDateUtc(l.created_at, trunc);
+      likesBucketMap.set(b, (likesBucketMap.get(b) || 0) + 1);
+    }
+
+    const totalEvents = periodEvents.length;
 
     return {
       range: win,
@@ -886,91 +1005,82 @@ export class AdminAnalyticsService {
         id: track.id,
         title: track.title,
         artist_id: track.artist_id,
-        artist_name: track.artist_name || 'Unknown Artist',
-        artist_avatar_url: track.artist_avatar_url,
-        genre: track.genre || track.artist_genre || 'Uncategorized',
+        artist_name: track.artist?.name || 'Unknown Artist',
+        artist_avatar_url: track.artist?.avatar_url || null,
+        genre: track.genre || track.artist?.genre || 'Uncategorized',
         cover_url: track.cover_url,
         duration: Number(track.duration || 0),
         is_premium_only: Boolean(track.is_premium_only),
         status: track.status || 'published',
         created_at: track.created_at,
-        last_played_at: track.last_played_at,
+        last_played_at: track.stats?.last_played_at || null,
       },
       summary: {
-        lifetime_streams: Number(track.lifetime_streams || 0),
-        period_streams: Number(s.period_streams || 0),
-        unique_listeners: Number(s.unique_listeners || 0),
-        total_listen_duration: Number(s.total_listen_duration || 0),
+        lifetime_streams: Number(track.stats?.play_count || 0),
+        period_streams: periodStreams,
+        unique_listeners: uniqueListeners.size,
+        total_listen_duration: totalListenDuration,
         avg_listen_duration:
-          totalEvents > 0 ? Number((Number(s.total_listen_duration || 0) / totalEvents).toFixed(1)) : 0,
+          totalEvents > 0 ? Number((totalListenDuration / totalEvents).toFixed(1)) : 0,
         completion_rate:
           totalEvents > 0 ? Number(((completedEvents / totalEvents) * 100).toFixed(1)) : 0,
         skip_rate:
           totalEvents > 0 ? Number(((skippedEvents / totalEvents) * 100).toFixed(1)) : 0,
-        like_count: Number(track.like_count || 0),
-        playlist_additions: Number(track.playlist_additions || 0),
+        like_count: Number(likeCount || 0),
+        playlist_additions: Number(playlistAdditions || 0),
       },
-      stream_history: historyRes.rows.map((r) => ({
-        bucket: r.bucket,
-        streams: Number(r.streams || 0),
-        unique_listeners: Number(r.unique_listeners || 0),
-        duration_seconds: Number(r.duration_seconds || 0),
+      stream_history: Array.from(historyMap.values())
+        .sort((a, b) => a.bucket.localeCompare(b.bucket))
+        .map((h) => ({
+          bucket: h.bucket,
+          streams: h.streams,
+          unique_listeners: h.listeners.size,
+          duration_seconds: h.duration_seconds,
+        })),
+      duration_distribution: Array.from(distMap.entries()).map(([label, count]) => ({
+        label,
+        count,
       })),
-      duration_distribution: distRes.rows.map((r) => ({
-        label: r.bucket_label,
-        count: Number(r.count || 0),
-      })),
-      likes_over_time: likesRes.rows.map((r) => ({
-        bucket: r.bucket,
-        likes: Number(r.likes || 0),
-      })),
-      public_playlists: playlistsRes.rows,
-      recent_activity: recentRes.rows.map((r) => ({
-        id: r.id,
-        listened_at: r.listened_at,
-        listen_duration: Number(r.listen_duration || 0),
-        event_type: r.event_type,
-        completed: Boolean(r.completed),
-        skipped: Boolean(r.skipped),
-        listener_label: r.listener_label,
-      })),
+      likes_over_time: Array.from(likesBucketMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([bucket, likes]) => ({ bucket, likes })),
+      public_playlists: publicPlaylistsRows.map((m) => {
+        const pt = toPlain(m);
+        return {
+          id: pt.playlist.id,
+          name: pt.playlist.name,
+          is_public: pt.playlist.is_public,
+          owner_name: pt.playlist.owner?.username || null,
+          added_at: pt.added_at,
+        };
+      }),
+      recent_activity: recentRows.map((m) => {
+        const r = toPlain(m);
+        return {
+          id: r.id,
+          listened_at: r.listened_at,
+          listen_duration: Number(r.listen_duration || 0),
+          event_type: r.event_type,
+          completed: Boolean(r.completed),
+          skipped: Boolean(r.skipped),
+          listener_label: r.user_id ? r.user?.username || 'Unknown' : 'Anonymous',
+        };
+      }),
     };
   }
 
-  /**
-   * GET /admin/playlists
-   */
   async getPlaylistsAnalytics(params = {}) {
     await this._ensureSchemaReady();
     const win = resolveDateRange(params);
     const { page, limit, offset } = parsePagination(params);
 
-    const search = String(params.search || '').trim();
+    const search = String(params.search || '').trim().toLowerCase();
     const visibility = String(params.visibility || 'all').toLowerCase();
     const status = String(params.status || 'all').toLowerCase();
     if (status !== 'all' && !VALID_PLAYLIST_STATUSES.has(status)) {
       throw new BadRequestException(`Invalid playlist status "${status}"`);
     }
 
-    const whereClauses = ['1=1'];
-    const values = [win.start, win.end, win.prevStart, win.prevEnd];
-
-    if (search) {
-      values.push(`%${search}%`);
-      const idx = values.length;
-      whereClauses.push(`(p.name ILIKE $${idx} OR COALESCE(u.username, '') ILIKE $${idx})`);
-    }
-    if (visibility === 'public') {
-      whereClauses.push('p.is_public = TRUE');
-    } else if (visibility === 'private') {
-      whereClauses.push('p.is_public = FALSE');
-    }
-    if (status !== 'all') {
-      values.push(status);
-      whereClauses.push(`COALESCE(p.status, 'active') = $${values.length}`);
-    }
-
-    const whereSql = whereClauses.join(' AND ');
     const sortMap = {
       streams: 'total_streams',
       tracks: 'track_count',
@@ -981,74 +1091,129 @@ export class AdminAnalyticsService {
       name: 'name',
     };
     const sortBy = sortMap[String(params.sortBy || 'streams')] || 'total_streams';
-    const sortDir = String(params.sortDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const sortDir = String(params.sortDir || 'desc').toLowerCase() === 'asc' ? 1 : -1;
 
-    const cte = `
-      WITH pl_metrics AS (
-        SELECT
-          p.id,
-          CASE WHEN p.is_public THEN p.name ELSE '[Private Playlist]' END AS display_name,
-          p.name,
-          p.owner_id,
-          u.username AS creator_username,
-          p.is_public,
-          COALESCE(p.status, 'active') AS status,
-          p.created_at,
-          p.updated_at,
-          (SELECT COUNT(*)::int FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS period_streams,
-          COUNT(le.id) FILTER (WHERE le.listened_at >= $3 AND le.listened_at < $4 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS prev_streams,
-          COUNT(le.id) FILTER (WHERE COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS total_streams,
-          COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2 AND le.user_id IS NOT NULL)::int AS unique_listeners,
-          COALESCE(SUM(le.listen_duration) FILTER (WHERE le.listened_at >= $1 AND le.listened_at <= $2), 0)::bigint AS total_listen_duration
-        FROM playlists p
-        LEFT JOIN users u ON u.id = p.owner_id
-        LEFT JOIN listening_events le ON le.playlist_id = p.id
-        WHERE ${whereSql}
-        GROUP BY p.id, u.username
-      )
-    `;
+    const allPlaylistsModels = await Playlist.findAll({
+      include: [{ model: User, as: 'owner', attributes: ['id', 'username'] }],
+    });
+    const allPlaylists = allPlaylistsModels.map(toPlain);
 
-    const [countRes, itemsRes, creatorsRes] = await Promise.all([
-      query(`${cte} SELECT COUNT(*)::int AS total FROM pl_metrics`, values),
-      query(
-        `${cte}
-         SELECT * FROM pl_metrics
-         ORDER BY ${sortBy} ${sortDir}, updated_at DESC
-         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-        [...values, limit, offset],
-      ),
-      query(
-        `SELECT
-           u.id, u.username,
-           COUNT(p.id)::int AS playlist_count,
-           COUNT(p.id) FILTER (WHERE p.is_public = TRUE)::int AS public_count
-         FROM playlists p
-         INNER JOIN users u ON u.id = p.owner_id
-         GROUP BY u.id, u.username
-         ORDER BY playlist_count DESC
-         LIMIT 10`,
-      ),
-    ]);
+    const creatorMap = new Map();
+    for (const pl of allPlaylists) {
+      if (!pl.owner) continue;
+      if (!creatorMap.has(pl.owner.id)) {
+        creatorMap.set(pl.owner.id, {
+          id: pl.owner.id,
+          username: pl.owner.username,
+          playlist_count: 0,
+          public_count: 0,
+        });
+      }
+      const c = creatorMap.get(pl.owner.id);
+      c.playlist_count += 1;
+      if (pl.is_public) c.public_count += 1;
+    }
 
-    const total = Number(countRes.rows[0]?.total || 0);
-    const mapped = itemsRes.rows.map((r) => ({
-      id: r.id,
-      name: r.is_public ? r.name : r.display_name,
-      owner_id: r.owner_id,
-      creator_username: r.creator_username || 'Unknown',
-      is_public: Boolean(r.is_public),
-      status: r.status,
-      track_count: Number(r.track_count || 0),
-      total_streams: Number(r.total_streams || 0),
-      period_streams: Number(r.period_streams || 0),
-      stream_delta: Number(r.period_streams || 0) - Number(r.prev_streams || 0),
-      unique_listeners: Number(r.unique_listeners || 0),
-      total_listen_duration: Number(r.total_listen_duration || 0),
-      created_at: r.created_at,
-      updated_at: r.updated_at,
-    }));
+    const filtered = allPlaylists.filter((pl) => {
+      const creatorName = (pl.owner?.username || '').toLowerCase();
+      if (search && !pl.name.toLowerCase().includes(search) && !creatorName.includes(search)) {
+        return false;
+      }
+      if (visibility === 'public' && !pl.is_public) return false;
+      if (visibility === 'private' && pl.is_public) return false;
+      if (status !== 'all' && (pl.status || 'active') !== status) return false;
+      return true;
+    });
 
+    const playlistIds = filtered.map((p) => p.id);
+    const startDate = new Date(win.start);
+    const endDate = new Date(win.end);
+    const prevStartDate = new Date(win.prevStart);
+    const prevEndDate = new Date(win.prevEnd);
+
+    const [ptRows, evRows] = playlistIds.length
+      ? await Promise.all([
+          PlaylistTrack.findAll({
+            where: { playlist_id: { [Op.in]: playlistIds } },
+            attributes: ['playlist_id'],
+          }),
+          ListeningEvent.findAll({
+            where: { playlist_id: { [Op.in]: playlistIds } },
+            attributes: ['playlist_id', 'user_id', 'is_qualified_stream', 'listen_duration', 'listened_at'],
+          }),
+        ])
+      : [[], []];
+
+    const ptCountMap = new Map();
+    for (const pt of ptRows) ptCountMap.set(pt.playlist_id, (ptCountMap.get(pt.playlist_id) || 0) + 1);
+
+    const evMap = new Map();
+    for (const ev of evRows) {
+      if (!evMap.has(ev.playlist_id)) {
+        evMap.set(ev.playlist_id, {
+          total_streams: 0,
+          period_streams: 0,
+          prev_streams: 0,
+          listeners: new Set(),
+          duration: 0,
+        });
+      }
+      const m = evMap.get(ev.playlist_id);
+      const qualified = ev.is_qualified_stream !== false;
+      const ts = new Date(ev.listened_at);
+      if (qualified) m.total_streams += 1;
+      if (ts >= startDate && ts <= endDate) {
+        if (qualified) m.period_streams += 1;
+        if (ev.user_id) m.listeners.add(ev.user_id);
+        m.duration += Number(ev.listen_duration || 0);
+      } else if (ts >= prevStartDate && ts < prevEndDate) {
+        if (qualified) m.prev_streams += 1;
+      }
+    }
+
+    const mapped = filtered.map((pl) => {
+      const m = evMap.get(pl.id) || {
+        total_streams: 0,
+        period_streams: 0,
+        prev_streams: 0,
+        listeners: new Set(),
+        duration: 0,
+      };
+      return {
+        id: pl.id,
+        name: pl.is_public ? pl.name : '[Private Playlist]',
+        owner_id: pl.owner_id,
+        creator_username: pl.owner?.username || 'Unknown',
+        is_public: Boolean(pl.is_public),
+        status: pl.status || 'active',
+        track_count: ptCountMap.get(pl.id) || 0,
+        total_streams: m.total_streams,
+        period_streams: m.period_streams,
+        stream_delta: m.period_streams - m.prev_streams,
+        unique_listeners: m.listeners.size,
+        total_listen_duration: m.duration,
+        created_at: pl.created_at,
+        updated_at: pl.updated_at,
+      };
+    });
+
+    mapped.sort((a, b) => {
+      const av = a[sortBy];
+      const bv = b[sortBy];
+      if (typeof av === 'string' && typeof bv === 'string') {
+        const cmp = av.localeCompare(bv) * sortDir;
+        if (cmp !== 0) return cmp;
+      } else if (sortBy === 'created_at' || sortBy === 'updated_at') {
+        const cmp = (new Date(av) - new Date(bv)) * sortDir;
+        if (cmp !== 0) return cmp;
+      } else {
+        const cmp = (Number(av || 0) - Number(bv || 0)) * sortDir;
+        if (cmp !== 0) return cmp;
+      }
+      return new Date(b.updated_at) - new Date(a.updated_at);
+    });
+
+    const total = mapped.length;
     return {
       range: win,
       pagination: {
@@ -1057,84 +1222,88 @@ export class AdminAnalyticsService {
         total,
         total_pages: Math.max(1, Math.ceil(total / limit)),
       },
-      items: mapped,
-      top_creators: creatorsRes.rows.map((r) => ({
-        id: r.id,
-        username: r.username,
-        playlist_count: Number(r.playlist_count || 0),
-        public_count: Number(r.public_count || 0),
-      })),
+      items: mapped.slice(offset, offset + limit),
+      top_creators: Array.from(creatorMap.values())
+        .sort((a, b) => b.playlist_count - a.playlist_count)
+        .slice(0, 10),
     };
   }
 
-  /**
-   * GET /admin/playlists/:id/analytics
-   * Respects private playlist visibility: non-owner admins receive aggregate metadata only for private playlists.
-   */
   async getPlaylistDetailAnalytics(playlistId, actorUserId, params = {}) {
     if (!isUuid(playlistId)) {
       throw new NotFoundException(`Playlist "${playlistId}" not found`);
     }
     const win = resolveDateRange(params);
     const trunc = win.granularity;
+    const startDate = new Date(win.start);
+    const endDate = new Date(win.end);
 
-    const plRes = await query(
-      `SELECT p.*, u.username AS creator_username
-       FROM playlists p
-       LEFT JOIN users u ON u.id = p.owner_id
-       WHERE p.id = $1`,
-      [playlistId],
-    );
-    const pl = plRes.rows[0];
-    if (!pl) {
+    const plModel = await Playlist.findByPk(playlistId, {
+      include: [{ model: User, as: 'owner', attributes: ['username'] }],
+    });
+    if (!plModel) {
       throw new NotFoundException(`Playlist "${playlistId}" not found`);
     }
-
+    const pl = toPlain(plModel);
     const canInspectTracks = Boolean(pl.is_public) || pl.owner_id === actorUserId;
 
-    const [statsRes, historyRes, tracksRes] = await Promise.all([
-      query(
-        `SELECT
-           COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS period_streams,
-           COUNT(DISTINCT user_id) FILTER (WHERE user_id IS NOT NULL)::int AS unique_listeners,
-           COALESCE(SUM(listen_duration), 0)::bigint AS total_listen_duration
-         FROM listening_events
-         WHERE playlist_id = $1 AND listened_at >= $2 AND listened_at <= $3`,
-        [playlistId, win.start, win.end],
-      ),
-      query(
-        `SELECT
-           date_trunc('${trunc}', listened_at) AS bucket,
-           COUNT(*) FILTER (WHERE COALESCE(is_qualified_stream, TRUE) = TRUE)::int AS streams,
-           COUNT(DISTINCT user_id) FILTER (WHERE user_id IS NOT NULL)::int AS unique_listeners
-         FROM listening_events
-         WHERE playlist_id = $1 AND listened_at >= $2 AND listened_at <= $3
-         GROUP BY bucket
-         ORDER BY bucket ASC`,
-        [playlistId, win.start, win.end],
-      ),
+    const [periodEvents, allPlaylistEvents, tracksRows] = await Promise.all([
+      ListeningEvent.findAll({
+        where: { playlist_id: playlistId, listened_at: { [Op.gte]: startDate, [Op.lte]: endDate } },
+        attributes: ['user_id', 'is_qualified_stream', 'listen_duration', 'listened_at'],
+      }),
       canInspectTracks
-        ? query(
-            `SELECT
-               pt.position, pt.added_at,
-               t.id, t.title, t.cover_url, t.duration,
-               a.name AS artist_name,
-               COALESCE(ts.play_count, 0)::bigint AS total_streams,
-               COUNT(le.id) FILTER (WHERE le.playlist_id = $1 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS playlist_streams
-             FROM playlist_tracks pt
-             INNER JOIN tracks t ON t.id = pt.track_id
-             LEFT JOIN artists a ON a.id = t.artist_id
-             LEFT JOIN track_stats ts ON ts.track_id = t.id
-             LEFT JOIN listening_events le ON le.track_id = t.id AND le.playlist_id = $1
-             WHERE pt.playlist_id = $1
-             GROUP BY pt.position, pt.added_at, t.id, a.name, ts.play_count
-             ORDER BY pt.position ASC`,
-            [playlistId],
-          )
-        : Promise.resolve({ rows: [] }),
+        ? ListeningEvent.findAll({
+            where: { playlist_id: playlistId },
+            attributes: ['track_id', 'is_qualified_stream'],
+          })
+        : Promise.resolve([]),
+      canInspectTracks
+        ? PlaylistTrack.findAll({
+            where: { playlist_id: playlistId },
+            include: [
+              {
+                model: Track,
+                as: 'track',
+                required: true,
+                include: [
+                  { model: Artist, as: 'artist', attributes: ['name'] },
+                  { model: TrackStat, as: 'stats', required: false },
+                ],
+              },
+            ],
+            order: [['position', 'ASC']],
+          })
+        : Promise.resolve([]),
     ]);
 
-    const s = statsRes.rows[0] || {};
+    let periodStreams = 0;
+    let totalListenDuration = 0;
+    const uniqueListeners = new Set();
+    const historyMap = new Map();
+
+    for (const ev of periodEvents) {
+      const qualified = ev.is_qualified_stream !== false;
+      if (qualified) periodStreams += 1;
+      if (ev.user_id) uniqueListeners.add(ev.user_id);
+      totalListenDuration += Number(ev.listen_duration || 0);
+
+      const bucket = truncateDateUtc(ev.listened_at, trunc);
+      if (!historyMap.has(bucket)) {
+        historyMap.set(bucket, { bucket, streams: 0, listeners: new Set() });
+      }
+      const h = historyMap.get(bucket);
+      if (qualified) h.streams += 1;
+      if (ev.user_id) h.listeners.add(ev.user_id);
+    }
+
+    const plStreamByTrack = new Map();
+    for (const ev of allPlaylistEvents) {
+      if (ev.is_qualified_stream !== false) {
+        plStreamByTrack.set(ev.track_id, (plStreamByTrack.get(ev.track_id) || 0) + 1);
+      }
+    }
+
     return {
       range: win,
       privacy_restricted: !canInspectTracks,
@@ -1142,103 +1311,126 @@ export class AdminAnalyticsService {
         id: pl.id,
         name: canInspectTracks ? pl.name : '[Private Playlist]',
         owner_id: pl.owner_id,
-        creator_username: pl.creator_username || 'Unknown',
+        creator_username: pl.owner?.username || 'Unknown',
         is_public: Boolean(pl.is_public),
         status: pl.status || 'active',
         created_at: pl.created_at,
         updated_at: pl.updated_at,
       },
       summary: {
-        period_streams: Number(s.period_streams || 0),
-        unique_listeners: Number(s.unique_listeners || 0),
-        total_listen_duration: Number(s.total_listen_duration || 0),
-        track_count: tracksRes.rows.length,
+        period_streams: periodStreams,
+        unique_listeners: uniqueListeners.size,
+        total_listen_duration: totalListenDuration,
+        track_count: tracksRows.length,
       },
-      engagement_over_time: historyRes.rows.map((r) => ({
-        bucket: r.bucket,
-        streams: Number(r.streams || 0),
-        unique_listeners: Number(r.unique_listeners || 0),
-      })),
-      tracks: tracksRes.rows.map((r) => ({
-        id: r.id,
-        position: r.position,
-        title: r.title,
-        artist_name: r.artist_name || 'Unknown Artist',
-        cover_url: r.cover_url,
-        duration: Number(r.duration || 0),
-        total_streams: Number(r.total_streams || 0),
-        playlist_streams: Number(r.playlist_streams || 0),
-        added_at: r.added_at,
-      })),
+      engagement_over_time: Array.from(historyMap.values())
+        .sort((a, b) => a.bucket.localeCompare(b.bucket))
+        .map((h) => ({
+          bucket: h.bucket,
+          streams: h.streams,
+          unique_listeners: h.listeners.size,
+        })),
+      tracks: tracksRows.map((m) => {
+        const pt = toPlain(m);
+        const t = pt.track;
+        return {
+          id: t.id,
+          position: pt.position,
+          title: t.title,
+          artist_name: t.artist?.name || 'Unknown Artist',
+          cover_url: t.cover_url,
+          duration: Number(t.duration || 0),
+          total_streams: Number(t.stats?.play_count || 0),
+          playlist_streams: plStreamByTrack.get(t.id) || 0,
+          added_at: pt.added_at,
+        };
+      }),
     };
   }
 
-  /**
-   * GET /admin/artists/:id/analytics
-   */
   async getArtistDetailAnalytics(artistId, params = {}) {
     if (!isUuid(artistId)) {
       throw new NotFoundException(`Artist "${artistId}" not found`);
     }
     const win = resolveDateRange(params);
+    const startDate = new Date(win.start);
+    const endDate = new Date(win.end);
+    const twelveMonthsAgo = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
 
-    const artistRes = await query(
-      `SELECT a.*,
-         (SELECT COUNT(*)::int FROM user_follow_artists WHERE artist_id = a.id) AS followers_count,
-         (SELECT COUNT(*)::int FROM tracks WHERE artist_id = a.id) AS total_tracks
-       FROM artists a
-       WHERE a.id = $1`,
-      [artistId],
-    );
-    const artist = artistRes.rows[0];
-    if (!artist) {
+    const artistModel = await Artist.findByPk(artistId);
+    if (!artistModel) {
       throw new NotFoundException(`Artist "${artistId}" not found`);
     }
+    const artist = toPlain(artistModel);
 
-    const [statsRes, monthlyRes, topTracksRes] = await Promise.all([
-      query(
-        `SELECT
-           COALESCE(SUM(ts.play_count), 0)::bigint AS lifetime_streams,
-           (SELECT COUNT(*) FILTER (WHERE le.listened_at >= $2 AND le.listened_at <= $3 AND COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int
-            FROM listening_events le INNER JOIN tracks t2 ON t2.id = le.track_id WHERE t2.artist_id = $1) AS period_streams,
-           (SELECT COUNT(DISTINCT le.user_id) FILTER (WHERE le.listened_at >= $2 AND le.listened_at <= $3 AND le.user_id IS NOT NULL)::int
-            FROM listening_events le INNER JOIN tracks t2 ON t2.id = le.track_id WHERE t2.artist_id = $1) AS unique_listeners,
-           (SELECT COALESCE(SUM(le.listen_duration) FILTER (WHERE le.listened_at >= $2 AND le.listened_at <= $3), 0)::bigint
-            FROM listening_events le INNER JOIN tracks t2 ON t2.id = le.track_id WHERE t2.artist_id = $1) AS total_listen_duration,
-           (SELECT COUNT(*)::int FROM user_likes_tracks ult INNER JOIN tracks t2 ON t2.id = ult.track_id WHERE t2.artist_id = $1) AS total_likes,
-           (SELECT COUNT(*)::int FROM playlist_tracks pt INNER JOIN tracks t2 ON t2.id = pt.track_id WHERE t2.artist_id = $1) AS playlist_additions
-         FROM tracks t
-         LEFT JOIN track_stats ts ON ts.track_id = t.id
-         WHERE t.artist_id = $1`,
-        [artistId, win.start, win.end],
-      ),
-      query(
-        `SELECT
-           date_trunc('month', le.listened_at) AS month,
-           COUNT(DISTINCT le.user_id) FILTER (WHERE le.user_id IS NOT NULL)::int AS monthly_listeners,
-           COUNT(*) FILTER (WHERE COALESCE(le.is_qualified_stream, TRUE) = TRUE)::int AS streams
-         FROM listening_events le
-         INNER JOIN tracks t ON t.id = le.track_id
-         WHERE t.artist_id = $1 AND le.listened_at >= now() - interval '12 months'
-         GROUP BY month
-         ORDER BY month ASC`,
-        [artistId],
-      ),
-      query(
-        `SELECT
-           t.id, t.title, t.cover_url, t.duration,
-           COALESCE(ts.play_count, 0)::bigint AS total_streams,
-           (SELECT COUNT(*)::int FROM user_likes_tracks WHERE track_id = t.id) AS like_count
-         FROM tracks t
-         LEFT JOIN track_stats ts ON ts.track_id = t.id
-         WHERE t.artist_id = $1
-         ORDER BY total_streams DESC, like_count DESC
-         LIMIT 10`,
-        [artistId],
-      ),
+    const [followersCount, tracksModels] = await Promise.all([
+      UserFollowArtist.count({ where: { artist_id: artistId } }),
+      Track.findAll({
+        where: { artist_id: artistId },
+        include: [{ model: TrackStat, as: 'stats', required: false }],
+      }),
     ]);
 
-    const s = statsRes.rows[0] || {};
+    const tracks = tracksModels.map(toPlain);
+    const trackIds = tracks.map((t) => t.id);
+
+    const [likesRows, ptCount, events] = trackIds.length
+      ? await Promise.all([
+          UserLikesTrack.findAll({
+            where: { track_id: { [Op.in]: trackIds } },
+            attributes: ['track_id'],
+          }),
+          PlaylistTrack.count({ where: { track_id: { [Op.in]: trackIds } } }),
+          ListeningEvent.findAll({
+            where: {
+              track_id: { [Op.in]: trackIds },
+              listened_at: { [Op.gte]: new Date(Math.min(startDate.getTime(), twelveMonthsAgo.getTime())) },
+            },
+            attributes: ['track_id', 'user_id', 'is_qualified_stream', 'listen_duration', 'listened_at'],
+          }),
+        ])
+      : [[], 0, []];
+
+    const likesByTrack = new Map();
+    for (const l of likesRows) likesByTrack.set(l.track_id, (likesByTrack.get(l.track_id) || 0) + 1);
+
+    let periodStreams = 0;
+    let totalListenDuration = 0;
+    const uniqueListeners = new Set();
+    const monthlyMap = new Map();
+
+    for (const ev of events) {
+      const ts = new Date(ev.listened_at);
+      const qualified = ev.is_qualified_stream !== false;
+      if (ts >= startDate && ts <= endDate) {
+        if (qualified) periodStreams += 1;
+        if (ev.user_id) uniqueListeners.add(ev.user_id);
+        totalListenDuration += Number(ev.listen_duration || 0);
+      }
+      if (ts >= twelveMonthsAgo) {
+        const mKey = truncateDateUtc(ts, 'month');
+        if (!monthlyMap.has(mKey)) {
+          monthlyMap.set(mKey, { month: mKey, listeners: new Set(), streams: 0 });
+        }
+        const m = monthlyMap.get(mKey);
+        if (ev.user_id) m.listeners.add(ev.user_id);
+        if (qualified) m.streams += 1;
+      }
+    }
+
+    const lifetimeStreams = tracks.reduce((s, t) => s + Number(t.stats?.play_count || 0), 0);
+    const topTracks = tracks
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        cover_url: t.cover_url,
+        duration: Number(t.duration || 0),
+        total_streams: Number(t.stats?.play_count || 0),
+        like_count: likesByTrack.get(t.id) || 0,
+      }))
+      .sort((a, b) => b.total_streams - a.total_streams || b.like_count - a.like_count)
+      .slice(0, 10);
+
     return {
       range: win,
       artist: {
@@ -1248,36 +1440,28 @@ export class AdminAnalyticsService {
         bio: artist.bio || null,
         genre: artist.genre || 'Uncategorized',
         is_verified: Boolean(artist.is_verified),
-        followers_count: Number(artist.followers_count || 0),
-        total_tracks: Number(artist.total_tracks || 0),
+        followers_count: Number(followersCount || 0),
+        total_tracks: tracks.length,
       },
       summary: {
-        lifetime_streams: Number(s.lifetime_streams || 0),
-        period_streams: Number(s.period_streams || 0),
-        unique_listeners: Number(s.unique_listeners || 0),
-        total_listen_duration: Number(s.total_listen_duration || 0),
-        total_likes: Number(s.total_likes || 0),
-        playlist_additions: Number(s.playlist_additions || 0),
+        lifetime_streams: lifetimeStreams,
+        period_streams: periodStreams,
+        unique_listeners: uniqueListeners.size,
+        total_listen_duration: totalListenDuration,
+        total_likes: likesRows.length,
+        playlist_additions: Number(ptCount || 0),
       },
-      monthly_trends: monthlyRes.rows.map((r) => ({
-        month: r.month,
-        monthly_listeners: Number(r.monthly_listeners || 0),
-        streams: Number(r.streams || 0),
-      })),
-      top_tracks: topTracksRes.rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        cover_url: r.cover_url,
-        duration: Number(r.duration || 0),
-        total_streams: Number(r.total_streams || 0),
-        like_count: Number(r.like_count || 0),
-      })),
+      monthly_trends: Array.from(monthlyMap.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => ({
+          month: m.month,
+          monthly_listeners: m.listeners.size,
+          streams: m.streams,
+        })),
+      top_tracks: topTracks,
     };
   }
 
-  /**
-   * Content management mutations (all audited + cache invalidated)
-   */
   async updateTrackMetadata(id, body = {}, actor, ip) {
     if (!isUuid(id)) {
       throw new NotFoundException(`Track "${id}" not found`);
@@ -1293,20 +1477,20 @@ export class AdminAnalyticsService {
           ? Boolean(isPremiumOnly)
           : null;
 
-    const res = await query(
-      `UPDATE tracks
-       SET title = COALESCE($2, title),
-           genre = COALESCE($3, genre),
-           status = COALESCE($4, status),
-           is_premium_only = COALESCE($5::boolean, is_premium_only),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING id, title, genre, status, is_premium_only, updated_at`,
-      [id, title ?? null, genre ?? null, status ?? null, prem],
-    );
-    if (!res.rows[0]) {
+    const track = await Track.findByPk(id);
+    if (!track) {
       throw new NotFoundException(`Track "${id}" not found`);
     }
+
+    const patch = { updated_at: new Date() };
+    if (title !== undefined && title !== null) patch.title = title;
+    if (genre !== undefined && genre !== null) patch.genre = genre;
+    if (status !== undefined && status !== null) patch.status = status;
+    if (prem !== null) patch.is_premium_only = prem;
+
+    const updated = await track.update(patch);
+    const plain = toPlain(updated);
+
     this.invalidateCache();
     await this.recordAuditLog({
       actorId: actor?.userId,
@@ -1317,7 +1501,14 @@ export class AdminAnalyticsService {
       details: { title, genre, status, is_premium_only: prem },
       ipAddress: ip,
     });
-    return res.rows[0];
+    return {
+      id: plain.id,
+      title: plain.title,
+      genre: plain.genre,
+      status: plain.status,
+      is_premium_only: plain.is_premium_only,
+      updated_at: plain.updated_at,
+    };
   }
 
   async updatePlaylistAdmin(id, body = {}, actor, ip) {
@@ -1335,18 +1526,18 @@ export class AdminAnalyticsService {
           ? Boolean(isPublic)
           : null;
 
-    const res = await query(
-      `UPDATE playlists
-       SET status = COALESCE($2, status),
-           is_public = COALESCE($3::boolean, is_public),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING id, is_public, status, updated_at`,
-      [id, status ?? null, pub],
-    );
-    if (!res.rows[0]) {
+    const playlist = await Playlist.findByPk(id);
+    if (!playlist) {
       throw new NotFoundException(`Playlist "${id}" not found`);
     }
+
+    const patch = { updated_at: new Date() };
+    if (status !== undefined && status !== null) patch.status = status;
+    if (pub !== null) patch.is_public = pub;
+
+    const updated = await playlist.update(patch);
+    const plain = toPlain(updated);
+
     this.invalidateCache();
     await this.recordAuditLog({
       actorId: actor?.userId,
@@ -1357,21 +1548,24 @@ export class AdminAnalyticsService {
       details: { status, is_public: pub },
       ipAddress: ip,
     });
-    return res.rows[0];
+    return {
+      id: plain.id,
+      is_public: plain.is_public,
+      status: plain.status,
+      updated_at: plain.updated_at,
+    };
   }
 
   async removePlaylistAdmin(id, actor, ip) {
     if (!isUuid(id)) {
       throw new NotFoundException(`Playlist "${id}" not found`);
     }
-    const res = await query(
-      `UPDATE playlists SET status = 'removed', is_public = FALSE, updated_at = now()
-       WHERE id = $1 RETURNING id, status`,
-      [id],
-    );
-    if (!res.rows[0]) {
+    const playlist = await Playlist.findByPk(id);
+    if (!playlist) {
       throw new NotFoundException(`Playlist "${id}" not found`);
     }
+    await playlist.update({ status: 'removed', is_public: false, updated_at: new Date() });
+
     this.invalidateCache();
     await this.recordAuditLog({
       actorId: actor?.userId,
@@ -1390,34 +1584,19 @@ export class AdminAnalyticsService {
     const action = String(params.action || '').trim();
     const targetType = String(params.targetType || '').trim();
 
-    const whereClauses = ['1=1'];
-    const values = [];
-    if (action) {
-      values.push(action);
-      whereClauses.push(`l.action = $${values.length}`);
-    }
-    if (targetType) {
-      values.push(targetType);
-      whereClauses.push(`l.target_type = $${values.length}`);
-    }
-    const whereSql = whereClauses.join(' AND ');
+    const where = {};
+    if (action) where.action = action;
+    if (targetType) where.target_type = targetType;
 
-    const [countRes, itemsRes] = await Promise.all([
-      query(`SELECT COUNT(*)::int AS total FROM admin_audit_logs l WHERE ${whereSql}`, values),
-      query(
-        `SELECT
-           l.id, l.actor_id, u.username AS actor_username, l.actor_role,
-           l.action, l.target_type, l.target_id, l.details_json, l.ip_address, l.created_at
-         FROM admin_audit_logs l
-         LEFT JOIN users u ON u.id = l.actor_id
-         WHERE ${whereSql}
-         ORDER BY l.created_at DESC
-         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
-        [...values, limit, offset],
-      ),
-    ]);
+    const { count, rows } = await AdminAuditLog.findAndCountAll({
+      where,
+      include: [{ model: User, as: 'actor', attributes: ['username'] }],
+      order: [['created_at', 'DESC']],
+      limit,
+      offset,
+    });
 
-    const total = Number(countRes.rows[0]?.total || 0);
+    const total = Number(count || 0);
     return {
       pagination: {
         page,
@@ -1425,7 +1604,21 @@ export class AdminAnalyticsService {
         total,
         total_pages: Math.max(1, Math.ceil(total / limit)),
       },
-      items: itemsRes.rows,
+      items: rows.map((m) => {
+        const l = toPlain(m);
+        return {
+          id: l.id,
+          actor_id: l.actor_id,
+          actor_username: l.actor?.username || null,
+          actor_role: l.actor_role,
+          action: l.action,
+          target_type: l.target_type,
+          target_id: l.target_id,
+          details_json: l.details_json,
+          ip_address: l.ip_address,
+          created_at: l.created_at,
+        };
+      }),
     };
   }
 }

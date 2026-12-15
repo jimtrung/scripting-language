@@ -5,7 +5,8 @@ import {
   UnauthorizedException,
   ConflictException,
 } from '@nestjs/common';
-import { query, withTransaction } from '../database/pool';
+import { Op, withOrmTransaction } from '../database/orm';
+import { User, Profile, UserOAuthAccount } from '../database/models';
 import { getRedisClient } from './otp-store';
 import { logSecurityEvent } from '../security/security-logger';
 
@@ -283,30 +284,29 @@ export class OAuthService {
     }
 
     // Mode 2: Login or create account (NEVER auto-link to an existing unlinked local account by email!)
-    const existingLink = await query(
-      `SELECT u.* FROM user_oauth_accounts oa
-       INNER JOIN users u ON u.id = oa.user_id
-       WHERE oa.provider = $1 AND oa.provider_user_id = $2`,
-      [cfg.provider, profile.providerUserId],
-    );
-    if (existingLink.rows[0]) {
+    const existingLink = await UserOAuthAccount.findOne({
+      where: { provider: cfg.provider, provider_user_id: profile.providerUserId },
+      include: [{ model: User, as: 'user', required: true }],
+    });
+    if (existingLink?.user) {
+      const linkedUser = existingLink.user.get({ plain: true });
       logSecurityEvent('oauth_login_success', {
-        userId: existingLink.rows[0].id,
+        userId: linkedUser.id,
         provider: cfg.provider,
       });
-      return { mode: 'login', user: existingLink.rows[0] };
+      return { mode: 'login', user: linkedUser };
     }
 
     // Prevent account takeover via unsafe email-based auto-linking
     if (profile.email) {
-      const emailConflict = await query(
-        'SELECT id FROM users WHERE LOWER(email) = LOWER($1)',
-        [profile.email],
-      );
-      if (emailConflict.rows[0]) {
+      const emailConflict = await User.findOne({
+        where: { email: { [Op.iLike]: profile.email } },
+        attributes: ['id'],
+      });
+      if (emailConflict) {
         logSecurityEvent(
           'oauth_unsafe_email_link_blocked',
-          { provider: cfg.provider, existingUserId: emailConflict.rows[0].id },
+          { provider: cfg.provider, existingUserId: emailConflict.id },
           'warn',
         );
         throw new ConflictException(
@@ -316,29 +316,44 @@ export class OAuthService {
     }
 
     // Create a brand-new verified user + OAuth link atomically
-    const createdUser = await withTransaction(async (client) => {
+    const createdUser = await withOrmTransaction(async (transaction) => {
       const baseUsername = (profile.username || profile.email?.split('@')[0] || cfg.provider)
         .replace(/[^a-zA-Z0-9_]/g, '')
         .slice(0, 18) || 'user';
       const uniqueUsername = `${baseUsername}_${crypto.randomBytes(3).toString('hex')}`;
 
-      const uRes = await client.query(
-        `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium)
-         VALUES ($1, $2, NULL, 'listener', $3, $4, FALSE)
-         RETURNING id, username, email, role, provider, is_verified, is_premium, created_at`,
-        [uniqueUsername, profile.email, cfg.provider, Boolean(profile.emailVerified)],
+      const userModel = await User.create(
+        {
+          username: uniqueUsername,
+          email: profile.email,
+          password: null,
+          role: 'listener',
+          provider: cfg.provider,
+          is_verified: Boolean(profile.emailVerified),
+          is_premium: false,
+        },
+        { transaction },
       );
-      const user = uRes.rows[0];
+      const user = userModel.get({ plain: true });
 
-      await client.query(
-        'INSERT INTO profiles (user_id, name, avatar_url) VALUES ($1, $2, $3)',
-        [user.id, profile.displayName || uniqueUsername, profile.avatarUrl || null],
+      await Profile.create(
+        {
+          user_id: user.id,
+          name: profile.displayName || uniqueUsername,
+          avatar_url: profile.avatarUrl || null,
+        },
+        { transaction },
       );
 
-      await client.query(
-        `INSERT INTO user_oauth_accounts (user_id, provider, provider_user_id, email, email_verified)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [user.id, cfg.provider, profile.providerUserId, profile.email, Boolean(profile.emailVerified)],
+      await UserOAuthAccount.create(
+        {
+          user_id: user.id,
+          provider: cfg.provider,
+          provider_user_id: profile.providerUserId,
+          email: profile.email,
+          email_verified: Boolean(profile.emailVerified),
+        },
+        { transaction },
       );
 
       return user;
@@ -444,47 +459,52 @@ export class OAuthService {
   }
 
   async _linkAccountToUser(userId, provider, profile) {
-    const existing = await query(
-      'SELECT user_id FROM user_oauth_accounts WHERE provider = $1 AND provider_user_id = $2',
-      [provider, profile.providerUserId],
-    );
-    if (existing.rows[0] && existing.rows[0].user_id !== userId) {
+    const existing = await UserOAuthAccount.findOne({
+      where: { provider, provider_user_id: profile.providerUserId },
+    });
+    if (existing && existing.user_id !== userId) {
       throw new ConflictException('This OAuth account is already linked to another user');
     }
 
-    await query(
-      `INSERT INTO user_oauth_accounts (user_id, provider, provider_user_id, email, email_verified)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (provider, provider_user_id) DO UPDATE SET
-         email = EXCLUDED.email,
-         email_verified = EXCLUDED.email_verified,
-         updated_at = now()`,
-      [userId, provider, profile.providerUserId, profile.email, Boolean(profile.emailVerified)],
-    );
+    if (existing) {
+      await existing.update({
+        email: profile.email,
+        email_verified: Boolean(profile.emailVerified),
+        updated_at: new Date(),
+      });
+    } else {
+      await UserOAuthAccount.create({
+        user_id: userId,
+        provider,
+        provider_user_id: profile.providerUserId,
+        email: profile.email,
+        email_verified: Boolean(profile.emailVerified),
+      });
+    }
 
     logSecurityEvent('oauth_account_linked', { userId, provider });
   }
 
   async listLinkedAccounts(userId) {
-    const res = await query(
-      `SELECT provider, email, email_verified, created_at
-       FROM user_oauth_accounts
-       WHERE user_id = $1
-       ORDER BY created_at ASC`,
-      [userId],
-    );
-    return res.rows;
+    const rows = await UserOAuthAccount.findAll({
+      where: { user_id: userId },
+      attributes: ['provider', 'email', 'email_verified', 'created_at'],
+      order: [['created_at', 'ASC']],
+    });
+    return rows.map((r) => r.get({ plain: true }));
   }
 
   async unlinkAccount(userId, provider) {
     const p = String(provider || '').toLowerCase();
-    const userRes = await query('SELECT password FROM users WHERE id = $1', [userId]);
-    const linksRes = await query(
-      'SELECT provider FROM user_oauth_accounts WHERE user_id = $1',
-      [userId],
-    );
-    const hasPassword = Boolean(userRes.rows[0]?.password);
-    const otherLinks = linksRes.rows.filter((r) => r.provider !== p);
+    const [user, links] = await Promise.all([
+      User.findByPk(userId, { attributes: ['password'] }),
+      UserOAuthAccount.findAll({
+        where: { user_id: userId },
+        attributes: ['provider'],
+      }),
+    ]);
+    const hasPassword = Boolean(user?.password);
+    const otherLinks = links.filter((r) => r.provider !== p);
 
     if (!hasPassword && otherLinks.length === 0) {
       throw new BadRequestException(
@@ -492,10 +512,9 @@ export class OAuthService {
       );
     }
 
-    await query(
-      'DELETE FROM user_oauth_accounts WHERE user_id = $1 AND provider = $2',
-      [userId, p],
-    );
+    await UserOAuthAccount.destroy({
+      where: { user_id: userId, provider: p },
+    });
     logSecurityEvent('oauth_account_unlinked', { userId, provider: p });
     return { unlinked: true, provider: p };
   }

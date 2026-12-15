@@ -4,16 +4,15 @@ import {
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
-
-const mockQuery = jest.fn();
-
-jest.mock('../database/pool', () => ({
-  query: (...args) => mockQuery(...args),
-  isUuid: (v) =>
-    typeof v === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
-}));
-
+import { sequelize } from '../database/orm';
+import {
+  User,
+  Track,
+  TrackStat,
+  Playlist,
+  ListeningEvent,
+  AdminAuditLog,
+} from '../database/models';
 import { AdminController } from './admin.controller';
 import {
   AdminAnalyticsService,
@@ -44,8 +43,8 @@ function makeAuthReq(userId, role) {
 }
 
 describe('Admin Music Analytics & Content Management', () => {
-  beforeEach(() => {
-    mockQuery.mockReset();
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   describe('RBAC Authorization', () => {
@@ -63,7 +62,7 @@ describe('Admin Music Analytics & Content Management', () => {
     });
 
     it('rejects non-admin roles with 403', async () => {
-      mockQuery.mockResolvedValue({ rows: [{ role: 'listener' }] });
+      jest.spyOn(User, 'findByPk').mockResolvedValue({ role: 'listener' });
       const ctrl = new AdminController({}, new AdminAnalyticsService());
       const req = makeAuthReq(LISTENER_ID, 'listener');
 
@@ -123,7 +122,6 @@ describe('Admin Music Analytics & Content Management', () => {
     });
 
     it('computes accurate cumulative total growth percentages', () => {
-      // 8 before period + 2 added = 10 total => +25%
       expect(computeCumulativeDelta(10, 2)).toEqual({
         total: 10,
         value: 2,
@@ -131,7 +129,6 @@ describe('Admin Music Analytics & Content Management', () => {
         change_percent: 25,
         trend: 'up',
       });
-      // 10 before period + 0 added = 10 total => 0%
       expect(computeCumulativeDelta(10, 0)).toEqual({
         total: 10,
         value: 0,
@@ -139,7 +136,6 @@ describe('Admin Music Analytics & Content Management', () => {
         change_percent: 0,
         trend: 'flat',
       });
-      // 0 before period + 5 added = 5 total => +100%
       expect(computeCumulativeDelta(5, 5)).toEqual({
         total: 5,
         value: 5,
@@ -147,7 +143,6 @@ describe('Admin Music Analytics & Content Management', () => {
         change_percent: 100,
         trend: 'up',
       });
-      // Extreme low-baseline spike (1 before + 223 added = 224) is capped at 999% instead of 22300%
       expect(computeCumulativeDelta(224, 223)).toEqual({
         total: 224,
         value: 223,
@@ -160,7 +155,6 @@ describe('Admin Music Analytics & Content Management', () => {
 
   describe('Playback Event Evaluation & Stream Deduplication', () => {
     it('evaluates qualified streams, completions, and skips consistently', () => {
-      // Standard 200s track
       expect(
         evaluatePlaybackEvent({ eventType: 'progress', listenDuration: 15, trackDuration: 200 }),
       ).toMatchObject({ isQualifiedStream: false, completed: false, skipped: false });
@@ -177,7 +171,6 @@ describe('Admin Music Analytics & Content Management', () => {
         evaluatePlaybackEvent({ eventType: 'progress', listenDuration: 165, trackDuration: 200 }),
       ).toMatchObject({ isQualifiedStream: true, completed: true, skipped: false });
 
-      // Short 30s track qualifies at 50% (15s)
       expect(
         evaluatePlaybackEvent({ eventType: 'progress', listenDuration: 15, trackDuration: 30 }),
       ).toMatchObject({ isQualifiedStream: true });
@@ -185,15 +178,22 @@ describe('Admin Music Analytics & Content Management', () => {
 
     it('deduplicates repeated events for the same session/track/playIndex without double-incrementing play_count', async () => {
       const svc = new PlaybackAnalyticsService();
+      const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
+      jest.spyOn(sequelize, 'transaction').mockImplementation(async (cb) => cb(fakeTx));
+      jest.spyOn(Track, 'findByPk').mockResolvedValue({ id: TRACK_ID, duration: 200 });
 
-      // First qualified heartbeat: previouslyQualified = false -> increments track_stats
-      mockQuery
-        .mockResolvedValueOnce({ rows: [{ id: TRACK_ID, duration: 200 }] })
-        .mockResolvedValueOnce({ rows: [] }) // existing dedupe lookup
-        .mockResolvedValueOnce({
-          rows: [{ id: 'ev-1', is_qualified_stream: true, completed: false, skipped: false, listen_duration: 32 }],
-        })
-        .mockResolvedValueOnce({ rows: [] }); // track_stats increment
+      // First qualified heartbeat: no existing row -> creates ListeningEvent + increments TrackStat
+      jest.spyOn(ListeningEvent, 'findOne').mockResolvedValueOnce(null);
+      jest.spyOn(ListeningEvent, 'create').mockResolvedValueOnce({
+        id: 'ev-1',
+        is_qualified_stream: true,
+        completed: false,
+        skipped: false,
+        listen_duration: 32,
+      });
+      const statFindOrCreateSpy = jest
+        .spyOn(TrackStat, 'findOrCreate')
+        .mockResolvedValueOnce([{ play_count: 1 }, true]);
 
       const first = await svc.recordPlaybackEvent({
         userId: LISTENER_ID,
@@ -206,16 +206,20 @@ describe('Admin Music Analytics & Content Management', () => {
       });
       expect(first.qualified_stream).toBe(true);
       expect(first.newly_qualified).toBe(true);
-      expect(mockQuery).toHaveBeenCalledTimes(4);
+      expect(statFindOrCreateSpy).toHaveBeenCalledTimes(1);
 
-      // Second heartbeat for same play: previouslyQualified = true -> NO extra track_stats increment
-      mockQuery.mockReset();
-      mockQuery
-        .mockResolvedValueOnce({ rows: [{ id: TRACK_ID, duration: 200 }] })
-        .mockResolvedValueOnce({ rows: [{ is_qualified_stream: true }] })
-        .mockResolvedValueOnce({
-          rows: [{ id: 'ev-1', is_qualified_stream: true, completed: true, skipped: false, listen_duration: 190 }],
-        });
+      // Second heartbeat for same play: existing row already qualified -> NO extra TrackStat increment
+      const existingEvent = {
+        id: 'ev-1',
+        is_qualified_stream: true,
+        completed: false,
+        skipped: false,
+        listen_duration: 32,
+        track_duration: 200,
+        update: jest.fn(async (patch) => ({ ...existingEvent, ...patch })),
+      };
+      jest.spyOn(ListeningEvent, 'findOne').mockResolvedValueOnce(existingEvent);
+      statFindOrCreateSpy.mockClear();
 
       const second = await svc.recordPlaybackEvent({
         userId: LISTENER_ID,
@@ -228,32 +232,26 @@ describe('Admin Music Analytics & Content Management', () => {
       });
       expect(second.completed).toBe(true);
       expect(second.newly_qualified).toBe(false);
-      expect(mockQuery).toHaveBeenCalledTimes(3);
+      expect(statFindOrCreateSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('Private Playlist Privacy & Content Moderation Audit', () => {
     it('restricts private playlist track list when inspected by non-owner admin', async () => {
       const svc = new AdminAnalyticsService();
-      mockQuery
-        .mockResolvedValueOnce({
-          rows: [
-            {
-              id: PLAYLIST_ID,
-              name: 'Secret Mix',
-              owner_id: LISTENER_ID,
-              creator_username: 'alice',
-              is_public: false,
-              status: 'active',
-              created_at: new Date(),
-              updated_at: new Date(),
-            },
-          ],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ period_streams: 4, unique_listeners: 1, total_listen_duration: 420 }],
-        })
-        .mockResolvedValueOnce({ rows: [] });
+      jest.spyOn(Playlist, 'findByPk').mockResolvedValueOnce({
+        id: PLAYLIST_ID,
+        name: 'Secret Mix',
+        owner_id: LISTENER_ID,
+        owner: { username: 'alice' },
+        is_public: false,
+        status: 'active',
+        created_at: new Date(),
+        updated_at: new Date(),
+      });
+      jest.spyOn(ListeningEvent, 'findAll').mockResolvedValueOnce([
+        { user_id: LISTENER_ID, is_qualified_stream: true, listen_duration: 420, listened_at: new Date() },
+      ]);
 
       const detail = await svc.getPlaylistDetailAnalytics(PLAYLIST_ID, ADMIN_ID, {
         range: '30d',
@@ -265,11 +263,16 @@ describe('Admin Music Analytics & Content Management', () => {
 
     it('updates track metadata and records an audit log entry', async () => {
       const svc = new AdminAnalyticsService();
-      mockQuery
-        .mockResolvedValueOnce({
-          rows: [{ id: TRACK_ID, title: 'Remastered', genre: 'Jazz', status: 'hidden', is_premium_only: false }],
-        })
-        .mockResolvedValueOnce({ rows: [] }); // admin_audit_logs insert
+      const mockTrack = {
+        id: TRACK_ID,
+        title: 'Old',
+        genre: 'Pop',
+        status: 'published',
+        is_premium_only: false,
+        update: jest.fn(async (patch) => ({ ...mockTrack, ...patch })),
+      };
+      jest.spyOn(Track, 'findByPk').mockResolvedValueOnce(mockTrack);
+      const auditSpy = jest.spyOn(AdminAuditLog, 'create').mockResolvedValueOnce({});
 
       const res = await svc.updateTrackMetadata(
         TRACK_ID,
@@ -278,8 +281,13 @@ describe('Admin Music Analytics & Content Management', () => {
         '127.0.0.1',
       );
       expect(res.status).toBe('hidden');
-      expect(mockQuery).toHaveBeenCalledTimes(2);
-      expect(mockQuery.mock.calls[1][0]).toContain('INSERT INTO admin_audit_logs');
+      expect(auditSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'track_updated',
+          target_type: 'track',
+          target_id: TRACK_ID,
+        }),
+      );
     });
   });
 });

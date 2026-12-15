@@ -1,8 +1,17 @@
 import {
-  ForbiddenException,
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
+import { sequelize } from '../database/orm';
+import {
+  User,
+  Payment,
+  PaymentTransaction,
+  PaymentWebhookEvent,
+  SubscriptionPlan,
+  UserSubscription,
+  SubscriptionHistory,
+} from '../database/models';
 import {
   VnpayPaymentProvider,
   BankTransferPaymentProvider,
@@ -14,23 +23,9 @@ import { PremiumJobsService } from './premium-jobs.service';
 import { AdminPremiumController } from './admin-premium.controller';
 import { StreamController } from '../track/stream.controller';
 
-const mockTxClient = {
-  query: jest.fn(),
-};
-
-jest.mock('../database/pool', () => ({
-  query: jest.fn(),
-  withTransaction: jest.fn(async (fn) => fn(mockTxClient)),
-  isUuid: (val) =>
-    typeof val === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val),
-}));
-
 jest.mock('../auth/mailer', () => ({
   sendEmail: jest.fn().mockResolvedValue(true),
 }));
-
-import { query, withTransaction } from '../database/pool';
 
 describe('VNPay QR Payment Provider (HMAC-SHA512)', () => {
   const OLD_ENV = process.env;
@@ -89,11 +84,14 @@ describe('PaymentService VNPay IPN integrity & lifecycle', () => {
   let vnpay;
 
   beforeEach(() => {
-    jest.clearAllMocks();
     process.env.VNPAY_TMN_CODE = 'TEST_TMN';
     process.env.VNPAY_HASH_SECRET = 'vnpay_test_secret_key_123456';
     service = new PaymentService();
     vnpay = new VnpayPaymentProvider();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   function signVnpay(params) {
@@ -104,6 +102,7 @@ describe('PaymentService VNPay IPN integrity & lifecycle', () => {
   }
 
   it('rejects VNPay IPN with invalid signature without touching DB', async () => {
+    const txSpy = jest.spyOn(sequelize, 'transaction');
     await expect(
       service.handleVnpayIpn({
         vnp_TxnRef: 'RESVNP1',
@@ -112,10 +111,14 @@ describe('PaymentService VNPay IPN integrity & lifecycle', () => {
         vnp_SecureHash: 'invalid',
       }),
     ).rejects.toThrow(BadRequestException);
-    expect(withTransaction).not.toHaveBeenCalled();
+    expect(txSpy).not.toHaveBeenCalled();
   });
 
   it('prevents duplicate VNPay IPN replay via payment_webhook_events', async () => {
+    const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
+    jest.spyOn(sequelize, 'transaction').mockImplementation(async (cb) => cb(fakeTx));
+    jest.spyOn(PaymentWebhookEvent, 'findOne').mockResolvedValueOnce({ id: 'evt-existing' });
+
     const params = signVnpay({
       vnp_TxnRef: 'RESDUPE',
       vnp_Amount: '5900000',
@@ -125,76 +128,67 @@ describe('PaymentService VNPay IPN integrity & lifecycle', () => {
       vnp_TransactionNo: '999001',
     });
 
-    mockTxClient.query.mockResolvedValueOnce({ rows: [{ id: 'evt-existing' }] });
-
     const res = await service.handleVnpayIpn(params);
     expect(res.duplicate).toBe(true);
     expect(res.RspCode).toBe('02');
   });
 
   it('rejects VNPay IPN when amount mismatches payment record', async () => {
+    const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
+    jest.spyOn(sequelize, 'transaction').mockImplementation(async (cb) => cb(fakeTx));
+    jest.spyOn(PaymentWebhookEvent, 'findOne').mockResolvedValueOnce(null);
+    jest.spyOn(Payment, 'findOne').mockResolvedValueOnce({
+      id: 'pay-1',
+      user_id: 'u1',
+      plan_id: 'p1',
+      amount: '59000.00',
+      currency: 'VND',
+      status: 'Pending',
+      reference_code: 'RESMISMATCH',
+    });
+
     const params = signVnpay({
       vnp_TxnRef: 'RESMISMATCH',
-      vnp_Amount: '1000000', // 10,000 VND instead of 59,000 VND
+      vnp_Amount: '1000000',
       vnp_CurrCode: 'VND',
       vnp_ResponseCode: '00',
       vnp_TransactionStatus: '00',
       vnp_TransactionNo: '999002',
     });
 
-    mockTxClient.query
-      .mockResolvedValueOnce({ rows: [] }) // no duplicate event
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'pay-1',
-            user_id: 'u1',
-            plan_id: 'p1',
-            amount: '59000.00',
-            currency: 'VND',
-            status: 'Pending',
-            reference_code: 'RESMISMATCH',
-          },
-        ],
-      });
-
     await expect(service.handleVnpayIpn(params)).rejects.toThrow(BadRequestException);
   });
 
   it('never activates subscription when VNPay IPN reports failed payment', async () => {
+    const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
+    jest.spyOn(sequelize, 'transaction').mockImplementation(async (cb) => cb(fakeTx));
+    jest.spyOn(PaymentWebhookEvent, 'findOne').mockResolvedValueOnce(null);
+
+    const mockPayModel = {
+      id: 'pay-fail',
+      user_id: 'u1',
+      subscription_id: 'sub-pending',
+      plan_id: 'p1',
+      amount: '59000.00',
+      currency: 'VND',
+      status: 'Pending',
+      reference_code: 'RESFAIL01',
+      update: jest.fn(async (patch) => ({ ...mockPayModel, ...patch })),
+    };
+    jest.spyOn(Payment, 'findOne').mockResolvedValueOnce(mockPayModel);
+    jest.spyOn(PaymentWebhookEvent, 'create').mockResolvedValueOnce({});
+    jest.spyOn(PaymentTransaction, 'create').mockResolvedValueOnce({});
+    jest.spyOn(UserSubscription, 'update').mockResolvedValueOnce([1]);
+    jest.spyOn(User, 'findByPk').mockResolvedValueOnce(null);
+
     const params = signVnpay({
       vnp_TxnRef: 'RESFAIL01',
       vnp_Amount: '5900000',
       vnp_CurrCode: 'VND',
-      vnp_ResponseCode: '51', // insufficient funds
+      vnp_ResponseCode: '51',
       vnp_TransactionStatus: '02',
       vnp_TransactionNo: '999003',
     });
-
-    mockTxClient.query
-      .mockResolvedValueOnce({ rows: [] }) // no duplicate
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'pay-fail',
-            user_id: 'u1',
-            subscription_id: 'sub-pending',
-            plan_id: 'p1',
-            amount: '59000.00',
-            currency: 'VND',
-            status: 'Pending',
-            reference_code: 'RESFAIL01',
-          },
-        ],
-      })
-      .mockResolvedValueOnce({}) // insert webhook event
-      .mockResolvedValueOnce({
-        rows: [{ id: 'pay-fail', user_id: 'u1', status: 'Failed', amount: 59000, currency: 'VND', reference_code: 'RESFAIL01' }],
-      }) // update payment -> Failed
-      .mockResolvedValueOnce({}) // insert payment_transactions
-      .mockResolvedValueOnce({}); // mark pending subscription Expired
-
-    query.mockResolvedValueOnce({ rows: [] }); // email lookup
 
     const res = await service.handleVnpayIpn(params);
     expect(res.status).toBe('Failed');
@@ -218,7 +212,6 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
   let mockPaymentService;
 
   beforeEach(() => {
-    jest.clearAllMocks();
     entitlementService = new EntitlementService();
     mockPaymentService = {
       createPayment: jest.fn().mockResolvedValue({
@@ -231,39 +224,30 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
     subscriptionService = new SubscriptionService(entitlementService, mockPaymentService);
   });
 
-  it('grants identical Premium features for Monthly and Yearly subscribers', async () => {
-    // Monthly active
-    query.mockResolvedValueOnce({
-      rows: [
-        {
-          subscription_id: 'sub-m',
-          status: 'Active',
-          billing_interval: 'monthly',
-          end_date: new Date(Date.now() + 86400000).toISOString(),
-          plan_id: 'plan-m',
-          plan_code: 'premium_monthly',
-          plan_name: 'Premium Monthly',
-        },
-      ],
-    });
-    query.mockResolvedValueOnce({ rows: [] }); // sync users.is_premium
-    const monthlyEnt = await entitlementService.getUserEntitlements(userId);
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
 
-    // Yearly active
-    query.mockResolvedValueOnce({
-      rows: [
-        {
-          subscription_id: 'sub-y',
-          status: 'Active',
-          billing_interval: 'yearly',
-          end_date: new Date(Date.now() + 300 * 86400000).toISOString(),
-          plan_id: 'plan-y',
-          plan_code: 'premium_yearly',
-          plan_name: 'Premium Yearly',
-        },
-      ],
-    });
-    query.mockResolvedValueOnce({ rows: [] }); // sync users.is_premium
+  it('grants identical Premium features for Monthly and Yearly subscribers', async () => {
+    jest.spyOn(User, 'update').mockResolvedValue([1]);
+    jest
+      .spyOn(UserSubscription, 'findOne')
+      .mockResolvedValueOnce({
+        id: 'sub-m',
+        status: 'Active',
+        billing_interval: 'monthly',
+        end_date: new Date(Date.now() + 86400000).toISOString(),
+        plan: { id: 'plan-m', code: 'premium_monthly', name: 'Premium Monthly' },
+      })
+      .mockResolvedValueOnce({
+        id: 'sub-y',
+        status: 'Active',
+        billing_interval: 'yearly',
+        end_date: new Date(Date.now() + 300 * 86400000).toISOString(),
+        plan: { id: 'plan-y', code: 'premium_yearly', name: 'Premium Yearly' },
+      });
+
+    const monthlyEnt = await entitlementService.getUserEntitlements(userId);
     const yearlyEnt = await entitlementService.getUserEntitlements(userId);
 
     expect(monthlyEnt.isPremium).toBe(true);
@@ -273,35 +257,28 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
   });
 
   it('revokes Premium entitlements when subscription is expired (Free user access)', async () => {
-    query.mockResolvedValueOnce({ rows: [] }); // no active/non-expired sub
-    query.mockResolvedValueOnce({ rows: [] }); // sync users.is_premium = false
+    jest.spyOn(User, 'update').mockResolvedValue([1]);
+    jest.spyOn(UserSubscription, 'findOne').mockResolvedValue(null);
 
     const hasPremium = await entitlementService.hasActivePremiumSubscription(userId);
     expect(hasPremium).toBe(false);
 
-    query.mockResolvedValueOnce({ rows: [] });
-    query.mockResolvedValueOnce({ rows: [] });
     const hasLossless = await entitlementService.hasFeature(userId, 'LOSSLESS_AUDIO');
     expect(hasLossless).toBe(false);
   });
 
   it('prevents duplicate active Premium subscriptions on checkout', async () => {
-    query
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: 'plan-m',
-            code: 'premium_monthly',
-            name: 'Premium Monthly',
-            price: 59000,
-            currency: 'VND',
-            billing_interval: 'monthly',
-            duration_months: 1,
-            is_active: true,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [{ id: 'existing-active-sub' }] });
+    jest.spyOn(SubscriptionPlan, 'findOne').mockResolvedValueOnce({
+      id: 'plan-m',
+      code: 'premium_monthly',
+      name: 'Premium Monthly',
+      price: 59000,
+      currency: 'VND',
+      billing_interval: 'monthly',
+      duration_months: 1,
+      is_active: true,
+    });
+    jest.spyOn(UserSubscription, 'findOne').mockResolvedValueOnce({ id: 'existing-active-sub' });
 
     await expect(
       subscriptionService.checkout(userId, { billingInterval: 'monthly', provider: 'vnpay' }),
@@ -312,13 +289,22 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
     const endDate = new Date(Date.now() + 20 * 86400000).toISOString();
 
     // 1. Monthly -> Yearly
-    query
-      .mockResolvedValueOnce({
-        rows: [{ id: 'plan-y', code: 'premium_yearly', price: 590000, currency: 'VND', billing_interval: 'yearly', duration_months: 12, is_active: true }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ id: 'sub-1', user_id: userId, status: 'Active', billing_interval: 'monthly', end_date: endDate }],
-      });
+    jest.spyOn(SubscriptionPlan, 'findOne').mockResolvedValueOnce({
+      id: 'plan-y',
+      code: 'premium_yearly',
+      price: 590000,
+      currency: 'VND',
+      billing_interval: 'yearly',
+      duration_months: 12,
+      is_active: true,
+    });
+    jest.spyOn(UserSubscription, 'findOne').mockResolvedValueOnce({
+      id: 'sub-1',
+      user_id: userId,
+      status: 'Active',
+      billing_interval: 'monthly',
+      end_date: endDate,
+    });
 
     const upRes = await subscriptionService.switchBillingInterval(userId, {
       billingInterval: 'yearly',
@@ -331,15 +317,25 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
     );
 
     // 2. Yearly -> Monthly (scheduled at end_date, no extra charge)
-    query
-      .mockResolvedValueOnce({
-        rows: [{ id: 'plan-m', code: 'premium_monthly', price: 59000, currency: 'VND', billing_interval: 'monthly', duration_months: 1, is_active: true }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ id: 'sub-1', user_id: userId, status: 'Active', billing_interval: 'yearly', end_date: endDate }],
-      })
-      .mockResolvedValueOnce({ rows: [{ id: 'sub-1', pending_plan_id: 'plan-m' }] })
-      .mockResolvedValueOnce({ rows: [] });
+    jest.spyOn(SubscriptionPlan, 'findOne').mockResolvedValueOnce({
+      id: 'plan-m',
+      code: 'premium_monthly',
+      price: 59000,
+      currency: 'VND',
+      billing_interval: 'monthly',
+      duration_months: 1,
+      is_active: true,
+    });
+    const yearlySubModel = {
+      id: 'sub-1',
+      user_id: userId,
+      status: 'Active',
+      billing_interval: 'yearly',
+      end_date: endDate,
+      update: jest.fn(async (patch) => ({ ...yearlySubModel, ...patch })),
+    };
+    jest.spyOn(UserSubscription, 'findOne').mockResolvedValueOnce(yearlySubModel);
+    jest.spyOn(SubscriptionHistory, 'create').mockResolvedValueOnce({});
 
     const downRes = await subscriptionService.switchBillingInterval(userId, {
       billingInterval: 'monthly',
@@ -349,15 +345,20 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
   });
 
   it('cancels subscription while preserving access until end_date', async () => {
+    const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
+    jest.spyOn(sequelize, 'transaction').mockImplementation(async (cb) => cb(fakeTx));
+
     const endDate = new Date(Date.now() + 15 * 86400000).toISOString();
-    mockTxClient.query
-      .mockResolvedValueOnce({
-        rows: [{ id: 'sub-c', user_id: userId, plan_id: 'plan-m', status: 'Active', end_date: endDate }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ id: 'sub-c', status: 'Cancelled', auto_renew: false, end_date: endDate }],
-      })
-      .mockResolvedValueOnce({ rows: [] });
+    const activeSub = {
+      id: 'sub-c',
+      user_id: userId,
+      plan_id: 'plan-m',
+      status: 'Active',
+      end_date: endDate,
+      update: jest.fn(async (patch) => ({ ...activeSub, ...patch })),
+    };
+    jest.spyOn(UserSubscription, 'findOne').mockResolvedValueOnce(activeSub);
+    jest.spyOn(SubscriptionHistory, 'create').mockResolvedValueOnce({});
 
     const res = await subscriptionService.cancel(userId, 'No longer needed');
     expect(res.subscription.status).toBe('Cancelled');
@@ -366,14 +367,13 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
 
   it('expires elapsed subscriptions in maintenance job sweep', async () => {
     const jobs = new PremiumJobsService();
-    query
-      .mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{ id: 'sub-exp', user_id: userId, plan_id: 'plan-m' }],
-      })
-      .mockResolvedValueOnce({ rows: [] }) // history insert
-      .mockResolvedValueOnce({ rows: [] }) // users.is_premium = false
-      .mockResolvedValueOnce({ rowCount: 2, rows: [] }); // expired payments
+    jest.spyOn(UserSubscription, 'findAll').mockResolvedValueOnce([
+      { id: 'sub-exp', user_id: userId, plan_id: 'plan-m' },
+    ]);
+    jest.spyOn(UserSubscription, 'update').mockResolvedValueOnce([1]);
+    jest.spyOn(SubscriptionHistory, 'create').mockResolvedValueOnce({});
+    jest.spyOn(User, 'update').mockResolvedValueOnce([1]);
+    jest.spyOn(Payment, 'update').mockResolvedValueOnce([2]);
 
     const summary = await jobs.runMaintenanceSweep();
     expect(summary).toEqual({ expiredSubscriptions: 1, expiredPayments: 2 });

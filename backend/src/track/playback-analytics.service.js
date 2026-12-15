@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { query, isUuid } from '../database/pool';
+import { isUuid, withOrmTransaction } from '../database/orm';
+import { Track, ListeningEvent, TrackStat } from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
 
 /**
@@ -101,12 +102,14 @@ export class PlaybackAnalyticsService {
         ? sessionId.trim().slice(0, 128)
         : null;
 
-    const trackRes = await query('SELECT id, duration FROM tracks WHERE id = $1', [trackId]);
-    if (!trackRes.rows[0]) {
+    const track = await Track.findByPk(trackId, { attributes: ['id', 'duration'] });
+    if (!track) {
       throw new NotFoundException(`Track "${trackId}" not found`);
     }
-    const resolvedDuration =
-      Math.max(0, Math.round(Number(trackDuration) || Number(trackRes.rows[0].duration) || 0));
+    const resolvedDuration = Math.max(
+      0,
+      Math.round(Number(trackDuration) || Number(track.duration) || 0),
+    );
 
     const evaluated = evaluatePlaybackEvent({
       eventType: cleanEventType,
@@ -117,109 +120,126 @@ export class PlaybackAnalyticsService {
     const safePos = Math.max(0, Math.round(Number(playbackPosition) || 0));
     const safePlayIndex = Math.max(0, Math.floor(Number(playIndex) || 0));
     const resolvedListenedAt = parseOptionalTimestamp(listenedAt);
+    const effectiveTimestamp = resolvedListenedAt ? new Date(resolvedListenedAt) : new Date();
     const dedupeKey = cleanSessionId
       ? `${cleanSessionId}:${trackId}:${safePlayIndex}`
       : null;
 
-    let previouslyQualified = false;
-    if (dedupeKey) {
-      const existing = await query(
-        'SELECT is_qualified_stream FROM listening_events WHERE dedupe_key = $1',
-        [dedupeKey],
-      );
-      previouslyQualified = Boolean(existing.rows[0]?.is_qualified_stream);
-    }
+    return withOrmTransaction(async (transaction) => {
+      let previouslyQualified = false;
+      let eventRecord;
 
-    const upsertRes = dedupeKey
-      ? await query(
-          `INSERT INTO listening_events (
-             user_id, track_id, playlist_id, session_id, event_type,
-             listen_duration, playback_position, track_duration,
-             is_qualified_stream, completed, skipped, dedupe_key, listened_at
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, COALESCE($13::timestamptz, now()))
-           ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL
-           DO UPDATE SET
-             listen_duration = GREATEST(listening_events.listen_duration, EXCLUDED.listen_duration),
-             playback_position = EXCLUDED.playback_position,
-             track_duration = GREATEST(listening_events.track_duration, EXCLUDED.track_duration),
-             is_qualified_stream = listening_events.is_qualified_stream OR EXCLUDED.is_qualified_stream,
-             completed = listening_events.completed OR EXCLUDED.completed,
-             skipped = CASE
-               WHEN listening_events.completed OR EXCLUDED.completed THEN FALSE
-               ELSE listening_events.skipped OR EXCLUDED.skipped
-             END,
-             event_type = CASE
-               WHEN listening_events.completed OR EXCLUDED.completed THEN 'complete'
-               WHEN listening_events.is_qualified_stream OR EXCLUDED.is_qualified_stream THEN 'stream_qualified'
-               ELSE EXCLUDED.event_type
-             END
-           RETURNING id, is_qualified_stream, completed, skipped, listen_duration`,
-          [
-            cleanUserId,
-            trackId,
-            cleanPlaylistId,
-            cleanSessionId,
-            evaluated.eventType,
-            evaluated.listenDuration,
-            safePos,
-            evaluated.trackDuration,
-            evaluated.isQualifiedStream,
-            evaluated.completed,
-            evaluated.skipped,
-            dedupeKey,
-            resolvedListenedAt,
-          ],
-        )
-      : await query(
-          `INSERT INTO listening_events (
-             user_id, track_id, playlist_id, session_id, event_type,
-             listen_duration, playback_position, track_duration,
-             is_qualified_stream, completed, skipped, listened_at
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::timestamptz, now()))
-           RETURNING id, is_qualified_stream, completed, skipped, listen_duration`,
-          [
-            cleanUserId,
-            trackId,
-            cleanPlaylistId,
-            cleanSessionId,
-            evaluated.eventType,
-            evaluated.listenDuration,
-            safePos,
-            evaluated.trackDuration,
-            evaluated.isQualifiedStream,
-            evaluated.completed,
-            evaluated.skipped,
-            resolvedListenedAt,
-          ],
+      if (dedupeKey) {
+        const existing = await ListeningEvent.findOne({
+          where: { dedupe_key: dedupeKey },
+          lock: transaction.LOCK.UPDATE,
+          transaction,
+        });
+        previouslyQualified = Boolean(existing?.is_qualified_stream);
+
+        if (existing) {
+          const nextCompleted = Boolean(existing.completed) || evaluated.completed;
+          const nextQualified =
+            Boolean(existing.is_qualified_stream) || evaluated.isQualifiedStream;
+          const nextSkipped = nextCompleted
+            ? false
+            : Boolean(existing.skipped) || evaluated.skipped;
+          const nextEventType = nextCompleted
+            ? 'complete'
+            : nextQualified
+              ? 'stream_qualified'
+              : evaluated.eventType;
+
+          eventRecord = await existing.update(
+            {
+              listen_duration: Math.max(
+                Number(existing.listen_duration || 0),
+                evaluated.listenDuration,
+              ),
+              playback_position: safePos,
+              track_duration: Math.max(
+                Number(existing.track_duration || 0),
+                evaluated.trackDuration,
+              ),
+              is_qualified_stream: nextQualified,
+              completed: nextCompleted,
+              skipped: nextSkipped,
+              event_type: nextEventType,
+            },
+            { transaction },
+          );
+        } else {
+          eventRecord = await ListeningEvent.create(
+            {
+              user_id: cleanUserId,
+              track_id: trackId,
+              playlist_id: cleanPlaylistId,
+              session_id: cleanSessionId,
+              event_type: evaluated.eventType,
+              listen_duration: evaluated.listenDuration,
+              playback_position: safePos,
+              track_duration: evaluated.trackDuration,
+              is_qualified_stream: evaluated.isQualifiedStream,
+              completed: evaluated.completed,
+              skipped: evaluated.skipped,
+              dedupe_key: dedupeKey,
+              listened_at: effectiveTimestamp,
+            },
+            { transaction },
+          );
+        }
+      } else {
+        eventRecord = await ListeningEvent.create(
+          {
+            user_id: cleanUserId,
+            track_id: trackId,
+            playlist_id: cleanPlaylistId,
+            session_id: cleanSessionId,
+            event_type: evaluated.eventType,
+            listen_duration: evaluated.listenDuration,
+            playback_position: safePos,
+            track_duration: evaluated.trackDuration,
+            is_qualified_stream: evaluated.isQualifiedStream,
+            completed: evaluated.completed,
+            skipped: evaluated.skipped,
+            listened_at: effectiveTimestamp,
+          },
+          { transaction },
         );
+      }
 
-    const row = upsertRes.rows[0];
-    const newlyQualified = Boolean(row?.is_qualified_stream) && !previouslyQualified;
+      const newlyQualified =
+        Boolean(eventRecord?.is_qualified_stream) && !previouslyQualified;
 
-    if (newlyQualified) {
-      await query(
-        `INSERT INTO track_stats (track_id, play_count, last_played_at)
-         VALUES ($1, 1, COALESCE($2::timestamptz, now()))
-         ON CONFLICT (track_id) DO UPDATE
-         SET play_count = track_stats.play_count + 1,
-             last_played_at = GREATEST(
-               COALESCE(track_stats.last_played_at, COALESCE($2::timestamptz, now())),
-               COALESCE($2::timestamptz, now())
-             )`,
-        [trackId, resolvedListenedAt],
-      );
-    }
+      if (newlyQualified) {
+        const [stat, created] = await TrackStat.findOrCreate({
+          where: { track_id: trackId },
+          defaults: {
+            track_id: trackId,
+            play_count: 1,
+            last_played_at: effectiveTimestamp,
+          },
+          transaction,
+        });
+        if (!created) {
+          const nextLastPlayed =
+            stat.last_played_at && new Date(stat.last_played_at) > effectiveTimestamp
+              ? stat.last_played_at
+              : effectiveTimestamp;
+          await stat.increment('play_count', { by: 1, transaction });
+          await stat.update({ last_played_at: nextLastPlayed }, { transaction });
+        }
+      }
 
-    return {
-      recorded: true,
-      event_id: row?.id || null,
-      qualified_stream: Boolean(row?.is_qualified_stream),
-      newly_qualified: newlyQualified,
-      completed: Boolean(row?.completed),
-      skipped: Boolean(row?.skipped),
-      listen_duration: Number(row?.listen_duration || 0),
-    };
+      return {
+        recorded: true,
+        event_id: eventRecord?.id || null,
+        qualified_stream: Boolean(eventRecord?.is_qualified_stream),
+        newly_qualified: newlyQualified,
+        completed: Boolean(eventRecord?.completed),
+        skipped: Boolean(eventRecord?.skipped),
+        listen_duration: Number(eventRecord?.listen_duration || 0),
+      };
+    });
   }
 }

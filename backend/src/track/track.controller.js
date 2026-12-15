@@ -20,7 +20,8 @@ import { PlaybackAnalyticsService } from './playback-analytics.service';
 import { uploadToRustFS } from '../storage/rustfs';
 import { ImageOptimizationService } from '../storage/image-optimization.service';
 import { requireAuth, extractUserId } from '../auth/jwt-auth.guard';
-import { query, isUuid } from '../database/pool';
+import { isUuid } from '../database/orm';
+import { Track, Artist } from '../database/models';
 import {
   validateAudioUpload,
   validateImageUpload,
@@ -30,15 +31,12 @@ import {
 async function assertTrackOwnerOrAdmin(trackId, actor) {
   if (actor.role === 'admin') return;
   if (!isUuid(trackId)) return; // let service return 404
-  const res = await query(
-    `SELECT a.user_id
-     FROM tracks t
-     LEFT JOIN artists a ON a.id = t.artist_id
-     WHERE t.id = $1`,
-    [trackId],
-  );
-  if (!res.rows[0]) return; // let service return 404
-  const ownerUserId = res.rows[0].user_id;
+  const track = await Track.findByPk(trackId, {
+    attributes: ['id', 'artist_id'],
+    include: [{ model: Artist, as: 'artist', attributes: ['user_id'] }],
+  });
+  if (!track) return; // let service return 404
+  const ownerUserId = track.artist?.user_id || null;
   if (!ownerUserId || ownerUserId !== actor.userId) {
     throw new ForbiddenException('You do not have permission to modify this track');
   }
@@ -47,9 +45,9 @@ async function assertTrackOwnerOrAdmin(trackId, actor) {
 async function assertArtistOwnerOrAdmin(artistId, actor) {
   if (actor.role === 'admin') return;
   if (!isUuid(artistId)) return; // let service validate
-  const res = await query('SELECT user_id FROM artists WHERE id = $1', [artistId]);
-  if (!res.rows[0]) return; // let service handle FK error
-  const ownerUserId = res.rows[0].user_id;
+  const artist = await Artist.findByPk(artistId, { attributes: ['user_id'] });
+  if (!artist) return; // let service handle FK error
+  const ownerUserId = artist.user_id;
   if (ownerUserId && ownerUserId !== actor.userId) {
     throw new ForbiddenException('You do not have permission to upload tracks for this artist');
   }

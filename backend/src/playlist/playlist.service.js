@@ -3,13 +3,9 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
-import { query, isUuid } from '../database/pool';
+import { Op, isUuid } from '../database/orm';
+import { Playlist, PlaylistTrack, Track, Artist, User } from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
-
-const PLAYLIST_FIELDS = `
-  p.id, p.owner_id, u.username AS owner_name, p.name, p.is_public,
-  p.created_at, p.updated_at
-`;
 
 function toPosition(value) {
   const parsed = parseInt(value, 10);
@@ -19,26 +15,23 @@ function toPosition(value) {
 @Injectable()
 export class PlaylistService {
   async findAll(requesterId = null) {
-    const result = isUuid(requesterId)
-      ? await query(
-          `SELECT ${PLAYLIST_FIELDS}
-           FROM playlists p
-           LEFT JOIN users u ON u.id = p.owner_id
-           WHERE p.is_public = TRUE OR p.owner_id = $1
-           ORDER BY p.created_at DESC, p.id ASC`,
-          [requesterId],
-        )
-      : await query(
-          `SELECT ${PLAYLIST_FIELDS}
-           FROM playlists p
-           LEFT JOIN users u ON u.id = p.owner_id
-           WHERE p.is_public = TRUE
-           ORDER BY p.created_at DESC, p.id ASC`,
-        );
+    const where = isUuid(requesterId)
+      ? { [Op.or]: [{ is_public: true }, { owner_id: requesterId }] }
+      : { is_public: true };
 
-    const trackMap = await this._loadTracks(result.rows.map((row) => row.id));
+    const rows = await Playlist.findAll({
+      where,
+      include: [{ model: User, as: 'owner', attributes: ['username'] }],
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'ASC'],
+      ],
+    });
 
-    return result.rows.map((row) =>
+    const plainRows = rows.map((r) => (typeof r.get === 'function' ? r.get({ plain: true }) : r));
+    const trackMap = await this._loadTracks(plainRows.map((row) => row.id));
+
+    return plainRows.map((row) =>
       this._toPlaylistDTO(row, trackMap.get(row.id) || []),
     );
   }
@@ -48,18 +41,15 @@ export class PlaylistService {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
 
-    const result = await query(
-      `SELECT ${PLAYLIST_FIELDS}
-       FROM playlists p
-       LEFT JOIN users u ON u.id = p.owner_id
-       WHERE p.id = $1`,
-      [id],
-    );
+    const found = await Playlist.findByPk(id, {
+      include: [{ model: User, as: 'owner', attributes: ['username'] }],
+    });
 
-    const row = result.rows[0];
-    if (!row) {
+    if (!found) {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
+
+    const row = typeof found.get === 'function' ? found.get({ plain: true }) : found;
 
     if (!options.skipPrivacyCheck && !row.is_public && row.owner_id !== requesterId) {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
@@ -80,15 +70,17 @@ export class PlaylistService {
     const name = data.name || 'New Playlist';
     const isPublic = data.is_public ?? data.isPublic ?? true;
     const createdAt = parseOptionalTimestamp(data.created_at || data.createdAt);
+    const now = createdAt ? new Date(createdAt) : new Date();
 
-    const result = await query(
-      `INSERT INTO playlists (owner_id, name, is_public, created_at, updated_at)
-       VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()), COALESCE($4::timestamptz, now()))
-       RETURNING id`,
-      [ownerId, name, Boolean(isPublic), createdAt],
-    );
+    const created = await Playlist.create({
+      owner_id: ownerId,
+      name,
+      is_public: Boolean(isPublic),
+      created_at: now,
+      updated_at: now,
+    });
 
-    return this.findById(result.rows[0].id, ownerId);
+    return this.findById(created.id, ownerId);
   }
 
   async update(id, data = {}) {
@@ -96,21 +88,21 @@ export class PlaylistService {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
 
-    const isPublic = data.is_public ?? data.isPublic ?? null;
-
-    const result = await query(
-      `UPDATE playlists
-       SET name = COALESCE($2, name),
-           is_public = COALESCE($3::boolean, is_public),
-           updated_at = now()
-       WHERE id = $1
-       RETURNING id`,
-      [id, data.name ?? null, isPublic],
-    );
-
-    if (!result.rows[0]) {
+    const playlist = await Playlist.findByPk(id);
+    if (!playlist) {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
+
+    const patch = { updated_at: new Date() };
+    if (data.name !== undefined && data.name !== null) {
+      patch.name = data.name;
+    }
+    const isPublic = data.is_public ?? data.isPublic;
+    if (isPublic !== undefined && isPublic !== null) {
+      patch.is_public = Boolean(isPublic);
+    }
+
+    await playlist.update(patch);
 
     return this.findById(id, null, { skipPrivacyCheck: true });
   }
@@ -120,9 +112,8 @@ export class PlaylistService {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
 
-    const result = await query('DELETE FROM playlists WHERE id = $1', [id]);
-
-    if (!result.rowCount) {
+    const deletedCount = await Playlist.destroy({ where: { id } });
+    if (!deletedCount) {
       throw new NotFoundException(`Playlist with id "${id}" not found`);
     }
 
@@ -137,38 +128,39 @@ export class PlaylistService {
       throw new BadRequestException('track_id must be a valid track id');
     }
 
-    const playlist = await query('SELECT 1 FROM playlists WHERE id = $1', [
-      playlistId,
-    ]);
-    if (!playlist.rowCount) {
+    const playlist = await Playlist.findByPk(playlistId, { attributes: ['id'] });
+    if (!playlist) {
       throw new NotFoundException(`Playlist with id "${playlistId}" not found`);
     }
 
-    const track = await query('SELECT 1 FROM tracks WHERE id = $1', [trackId]);
-    if (!track.rowCount) {
+    const track = await Track.findByPk(trackId, { attributes: ['id'] });
+    if (!track) {
       throw new NotFoundException(`Track with id "${trackId}" not found`);
     }
 
     let resolvedPosition = toPosition(position);
     if (resolvedPosition === null) {
-      const next = await query(
-        `SELECT COALESCE(MAX(position), 0) + 1 AS position
-         FROM playlist_tracks
-         WHERE playlist_id = $1`,
-        [playlistId],
-      );
-      resolvedPosition = next.rows[0].position;
+      const maxPos = await PlaylistTrack.max('position', {
+        where: { playlist_id: playlistId },
+      });
+      resolvedPosition = (Number(maxPos) || 0) + 1;
     }
 
     const resolvedAddedAt = parseOptionalTimestamp(addedAt);
+    const existing = await PlaylistTrack.findOne({
+      where: { playlist_id: playlistId, track_id: trackId },
+    });
 
-    await query(
-      `INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at)
-       VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()))
-       ON CONFLICT (playlist_id, track_id)
-       DO UPDATE SET position = EXCLUDED.position`,
-      [playlistId, trackId, resolvedPosition, resolvedAddedAt],
-    );
+    if (existing) {
+      await existing.update({ position: resolvedPosition });
+    } else {
+      await PlaylistTrack.create({
+        playlist_id: playlistId,
+        track_id: trackId,
+        position: resolvedPosition,
+        added_at: resolvedAddedAt ? new Date(resolvedAddedAt) : new Date(),
+      });
+    }
 
     return this.findById(playlistId, null, { skipPrivacyCheck: true });
   }
@@ -178,17 +170,14 @@ export class PlaylistService {
       throw new NotFoundException(`Playlist with id "${playlistId}" not found`);
     }
 
-    const playlist = await query('SELECT 1 FROM playlists WHERE id = $1', [
-      playlistId,
-    ]);
-    if (!playlist.rowCount) {
+    const playlist = await Playlist.findByPk(playlistId, { attributes: ['id'] });
+    if (!playlist) {
       throw new NotFoundException(`Playlist with id "${playlistId}" not found`);
     }
 
-    await query(
-      'DELETE FROM playlist_tracks WHERE playlist_id = $1 AND track_id = $2',
-      [playlistId, trackId],
-    );
+    await PlaylistTrack.destroy({
+      where: { playlist_id: playlistId, track_id: trackId },
+    });
 
     return this.findById(playlistId, null, { skipPrivacyCheck: true });
   }
@@ -199,50 +188,57 @@ export class PlaylistService {
       return trackMap;
     }
 
-    const result = await query(
-      `SELECT pt.playlist_id, pt.track_id, pt.position, pt.added_at,
-              t.title, t.audio_url, t.cover_url, t.track_number, t.duration,
-              t.is_premium_only,
-              a.name AS artist_name
-       FROM playlist_tracks pt
-       LEFT JOIN tracks t ON t.id = pt.track_id
-       LEFT JOIN artists a ON a.id = t.artist_id
-       WHERE pt.playlist_id = ANY($1::uuid[])
-       ORDER BY pt.playlist_id ASC, pt.position ASC`,
-      [playlistIds],
-    );
+    const rows = await PlaylistTrack.findAll({
+      where: { playlist_id: { [Op.in]: playlistIds } },
+      include: [
+        {
+          model: Track,
+          as: 'track',
+          required: false,
+          include: [{ model: Artist, as: 'artist', attributes: ['name'] }],
+        },
+      ],
+      order: [
+        ['playlist_id', 'ASC'],
+        ['position', 'ASC'],
+      ],
+    });
 
-    for (const row of result.rows) {
-      if (!trackMap.has(row.playlist_id)) {
-        trackMap.set(row.playlist_id, []);
+    for (const item of rows) {
+      const pt = typeof item.get === 'function' ? item.get({ plain: true }) : item;
+      if (!trackMap.has(pt.playlist_id)) {
+        trackMap.set(pt.playlist_id, []);
       }
-      trackMap.get(row.playlist_id).push(row);
+      trackMap.get(pt.playlist_id).push(pt);
     }
 
     return trackMap;
   }
 
   _toPlaylistDTO(row, trackRows) {
-    const tracks = trackRows.map((pt) => ({
-      id: pt.track_id,
-      position: pt.position,
-      track: {
+    const tracks = trackRows.map((pt) => {
+      const t = pt.track || pt;
+      return {
         id: pt.track_id,
-        title: pt.title,
-        artist_name: pt.artist_name || 'Unknown Artist',
-        audio_url: pt.audio_url,
-        cover_url: pt.cover_url,
-        track_number: pt.track_number,
-        duration: pt.duration,
-        is_premium_only: Boolean(pt.is_premium_only),
-      },
-      added_at: pt.added_at,
-    }));
+        position: pt.position,
+        track: {
+          id: pt.track_id,
+          title: t.title,
+          artist_name: t.artist?.name || pt.artist_name || 'Unknown Artist',
+          audio_url: t.audio_url,
+          cover_url: t.cover_url,
+          track_number: t.track_number,
+          duration: t.duration,
+          is_premium_only: Boolean(t.is_premium_only),
+        },
+        added_at: pt.added_at,
+      };
+    });
 
     return {
       id: row.id,
       owner_id: row.owner_id,
-      owner_name: row.owner_name || 'Unknown User',
+      owner_name: row.owner?.username || row.owner_name || 'Unknown User',
       name: row.name,
       is_public: row.is_public,
       tracks,

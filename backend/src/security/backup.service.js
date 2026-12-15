@@ -9,9 +9,8 @@ import {
   BadRequestException,
   InternalServerErrorException,
 } from '@nestjs/common';
-import { Op, sequelize } from '../database/orm';
+import { Op, isUuid } from '../database/orm';
 import { DatabaseBackup } from '../database/models';
-import { isUuid } from '../database/pool';
 import { logSecurityEvent } from './security-logger';
 
 const execFileAsync = promisify(execFile);
@@ -154,25 +153,7 @@ export class BackupService {
 
   async _ensureBackupTable() {
     if (this._tableReady) return;
-    await sequelize.query(`
-      CREATE TABLE IF NOT EXISTS database_backups (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        database_name TEXT NOT NULL,
-        file_name TEXT NOT NULL,
-        file_path TEXT NOT NULL,
-        file_size BIGINT NOT NULL DEFAULT 0,
-        sha256_hash TEXT NOT NULL,
-        plaintext_sha256 TEXT,
-        encryption_alg TEXT NOT NULL DEFAULT 'aes-256-gcm',
-        iv_hex TEXT NOT NULL,
-        auth_tag_hex TEXT NOT NULL,
-        status TEXT NOT NULL CHECK (status IN ('Completed', 'Verified', 'Failed', 'Pruned')),
-        triggered_by UUID REFERENCES users(id) ON DELETE SET NULL,
-        error_message TEXT,
-        verified_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      )
-    `);
+    await DatabaseBackup.sync();
     this._tableReady = true;
   }
 

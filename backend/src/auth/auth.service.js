@@ -2,7 +2,16 @@ import { Injectable, Dependencies, HttpException, HttpStatus } from '@nestjs/com
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import { query, withTransaction, isUuid } from '../database/pool';
+import { Op, isUuid, withOrmTransaction } from '../database/orm';
+import {
+  User,
+  Profile,
+  Artist,
+  Playlist,
+  UserFollowArtist,
+  RefreshToken,
+  PasswordReset,
+} from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
 import { sendEmail } from './mailer';
 import {
@@ -26,8 +35,20 @@ import { SessionService } from './session.service';
 const SALT_ROUNDS = Math.max(Number.parseInt(process.env.BCRYPT_ROUNDS || '12', 10) || 12, 10);
 const ACCESS_TOKEN_EXPIRES_IN = '2h';
 const REFRESH_TOKEN_EXPIRES_IN = '168h';
-const ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 const REFRESH_TOKEN_TTL_MS = 168 * 60 * 60 * 1000; // 168 hours = 7 days
+
+const SAFE_USER_ATTRIBUTES = [
+  'id',
+  'username',
+  'email',
+  'role',
+  'provider',
+  'token',
+  'is_verified',
+  'is_premium',
+  'created_at',
+  'updated_at',
+];
 
 function hashTokenSha256(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
@@ -48,11 +69,6 @@ function validateStrongPassword(password) {
   }
 }
 
-const USER_FIELDS = `
-  id, username, email, role, provider, token,
-  is_verified, is_premium, created_at, updated_at
-`;
-
 @Injectable()
 @Dependencies(TwoFactorService, SessionService)
 export class AuthService {
@@ -65,9 +81,6 @@ export class AuthService {
   // Auth
   // -----------------------------------------------------------------------
 
-  /**
-   * Register a new user and create an associated profile.
-   */
   async signup(username, email, password, createdAt = null) {
     if (!username || !email || !password) {
       throw new HttpException(
@@ -78,38 +91,54 @@ export class AuthService {
 
     validateStrongPassword(password);
 
-    const existing = await query(
-      'SELECT username, email FROM users WHERE username = $1 OR email = $2',
-      [username, email],
-    );
+    const existing = await User.findAll({
+      where: {
+        [Op.or]: [{ username }, { email }],
+      },
+      attributes: ['username', 'email'],
+    });
 
-    if (existing.rows.some((row) => row.username === username)) {
+    if (existing.some((row) => row.username === username)) {
       throw new HttpException('Username already exists', HttpStatus.CONFLICT);
     }
-    if (existing.rows.some((row) => row.email === email)) {
+    if (existing.some((row) => row.email === email)) {
       throw new HttpException('Email already exists', HttpStatus.CONFLICT);
     }
 
     const skipVerification = process.env.SKIP_EMAIL_VERIFICATION === 'true';
     const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
     const resolvedCreatedAt = parseOptionalTimestamp(createdAt);
+    const now = resolvedCreatedAt ? new Date(resolvedCreatedAt) : new Date();
 
     let user;
     try {
-      user = await withTransaction(async (client) => {
-        const inserted = await client.query(
-          `INSERT INTO users (username, email, password, role, provider, is_verified, is_premium, created_at, updated_at)
-           VALUES ($1, $2, $3, 'listener', 'local', $4, FALSE, COALESCE($5::timestamptz, now()), COALESCE($5::timestamptz, now()))
-           RETURNING ${USER_FIELDS}`,
-          [username, email, hashedPassword, skipVerification, resolvedCreatedAt],
+      user = await withOrmTransaction(async (transaction) => {
+        const createdModel = await User.create(
+          {
+            username,
+            email,
+            password: hashedPassword,
+            role: 'listener',
+            provider: 'local',
+            is_verified: skipVerification,
+            is_premium: false,
+            created_at: now,
+            updated_at: now,
+          },
+          { transaction },
         );
 
-        const created = inserted.rows[0];
+        const created = createdModel.get({ plain: true });
 
-        await client.query(
-          `INSERT INTO profiles (user_id, name, avatar_url, created_at, updated_at)
-           VALUES ($1, $2, NULL, COALESCE($3::timestamptz, now()), COALESCE($3::timestamptz, now()))`,
-          [created.id, username, resolvedCreatedAt],
+        await Profile.create(
+          {
+            user_id: created.id,
+            name: username,
+            avatar_url: null,
+            created_at: now,
+            updated_at: now,
+          },
+          { transaction },
         );
 
         return created;
@@ -134,7 +163,6 @@ export class AuthService {
         );
       }
 
-      // Dispatch OTP email asynchronously so signup responds immediately
       this._sendVerificationOtpEmail(user, otp)
         .then((mailRes) => {
           logSecurityEvent('auth_signup_verification_sent', {
@@ -186,10 +214,6 @@ export class AuthService {
     };
   }
 
-  /**
-   * Authenticate an existing user by username + password.
-   * If TOTP 2FA is enabled, returns a short-lived MFA challenge token instead of session tokens.
-   */
   async signin(username, password, meta = {}) {
     if (!username || typeof username !== 'string' || !username.trim()) {
       throw new HttpException('Username is required', HttpStatus.BAD_REQUEST);
@@ -198,10 +222,8 @@ export class AuthService {
       throw new HttpException('Password is required', HttpStatus.BAD_REQUEST);
     }
 
-    const result = await query('SELECT * FROM users WHERE username = $1', [
-      username,
-    ]);
-    const foundUser = result.rows[0];
+    const foundModel = await User.findOne({ where: { username } });
+    const foundUser = foundModel ? foundModel.get({ plain: true }) : null;
 
     if (!foundUser || !foundUser.password) {
       logSecurityEvent(
@@ -260,10 +282,6 @@ export class AuthService {
     return this.issueSessionForUser(foundUser, meta);
   }
 
-  /**
-   * Post-OAuth login gate: if the linked application user has 2FA enabled,
-   * issue a short-lived MFA challenge instead of session tokens (prevents OAuth MFA bypass).
-   */
   async handlePostOAuthLogin(user, provider, meta = {}) {
     const twoFactorEnabled = await this.twoFactorService.isEnabled(user.id);
     if (twoFactorEnabled) {
@@ -286,9 +304,6 @@ export class AuthService {
     };
   }
 
-  /**
-   * Complete a 2FA login challenge using either a 6-digit TOTP code or a single-use recovery code.
-   */
   async completeTwoFactorLogin(
     mfaToken,
     { code, recoveryCode, requireMethod = null } = {},
@@ -315,9 +330,6 @@ export class AuthService {
     return session;
   }
 
-  /**
-   * Issue access & refresh tokens and track the refresh-token session family.
-   */
   async issueSessionForUser(user, meta = {}) {
     const access_token = this._generateToken(user);
     const refresh_token = await this._generateRefreshToken(user);
@@ -330,7 +342,6 @@ export class AuthService {
         userAgent: meta.userAgent || null,
       });
     } catch (err) {
-      // Do not break login if session tracking table is not yet migrated in legacy test mocks
       if (err && err.code !== '42P01') {
         console.warn('[AuthService] Session tracking skipped:', err.message);
       }
@@ -355,10 +366,6 @@ export class AuthService {
     };
   }
 
-  /**
-   * Issue a fresh access_token and rotate the refresh_token given a valid signed refresh JWT.
-   * Detects refresh-token reuse and revokes the entire session family if compromised.
-   */
   async refresh(refreshToken, meta = {}) {
     if (!refreshToken || typeof refreshToken !== 'string') {
       throw new HttpException('Refresh token is required', HttpStatus.UNAUTHORIZED);
@@ -383,15 +390,22 @@ export class AuthService {
     const jti = payload.jti;
     const hashedRefresh = hashTokenSha256(refreshToken);
 
-    const tokenQuery = jti
-      ? 'SELECT * FROM refresh_tokens WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expired_at > now()'
-      : 'SELECT * FROM refresh_tokens WHERE (token = $1 OR token = $2) AND user_id = $3 AND revoked_at IS NULL AND expired_at > now()';
-    const params = jti ? [jti, userId] : [hashedRefresh, refreshToken, userId];
+    const tokenWhere = jti
+      ? {
+          id: jti,
+          user_id: userId,
+          revoked_at: null,
+          expired_at: { [Op.gt]: new Date() },
+        }
+      : {
+          token: { [Op.in]: [hashedRefresh, refreshToken] },
+          user_id: userId,
+          revoked_at: null,
+          expired_at: { [Op.gt]: new Date() },
+        };
 
-    const tokenRes = await query(tokenQuery, params);
-    const existingRow = tokenRes.rows[0];
+    const existingRow = await RefreshToken.findOne({ where: tokenWhere });
     if (!existingRow) {
-      // Check if this revoked token belongs to a tracked session family -> revoke entire family
       try {
         await this.sessionService.rotateSession({
           oldRefreshToken: refreshToken,
@@ -412,10 +426,7 @@ export class AuthService {
     const user = await this._findUserById(userId);
     const access_token = this._generateToken(user);
 
-    // Rotate refresh token: revoke the used token and issue a new one
-    await query('UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1', [
-      existingRow.id,
-    ]);
+    await existingRow.update({ revoked_at: new Date() });
     const nextRefreshToken = await this._generateRefreshToken(user);
 
     await this.sessionService.rotateSession({
@@ -439,41 +450,34 @@ export class AuthService {
     };
   }
 
-  /**
-   * Revoke refresh tokens and active sessions on logout.
-   */
   async logout(refreshToken, userId) {
     if (refreshToken) {
       try {
         const payload = jwt.decode(refreshToken);
         if (payload && payload.jti) {
-          await query(
-            'UPDATE refresh_tokens SET revoked_at = now() WHERE id = $1',
-            [payload.jti],
+          await RefreshToken.update(
+            { revoked_at: new Date() },
+            { where: { id: payload.jti } },
           );
         } else {
-          await query(
-            'UPDATE refresh_tokens SET revoked_at = now() WHERE token = $1 OR token = $2',
-            [hashTokenSha256(refreshToken), refreshToken],
+          await RefreshToken.update(
+            { revoked_at: new Date() },
+            { where: { token: { [Op.in]: [hashTokenSha256(refreshToken), refreshToken] } } },
           );
         }
       } catch (_) {}
       await this.sessionService.revokeByRefreshToken(refreshToken);
     }
     if (userId && isUuid(userId)) {
-      await query(
-        'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-        [userId],
+      await RefreshToken.update(
+        { revoked_at: new Date() },
+        { where: { user_id: userId, revoked_at: null } },
       );
       await this.sessionService.revokeAllUserSessions(userId, 'logout');
     }
     return { message: 'Logged out successfully' };
   }
 
-  /**
-   * Verify a user's email address using the 6-digit OTP stored in Redis,
-   * mark the account verified, and issue session tokens.
-   */
   async verifyEmail(email, otp) {
     if (!email || typeof email !== 'string' || !email.includes('@')) {
       throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
@@ -484,16 +488,15 @@ export class AuthService {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const userRes = await query(
-      `SELECT ${USER_FIELDS} FROM users WHERE LOWER(email) = $1`,
-      [normalizedEmail],
-    );
-    const user = userRes.rows[0];
-    if (!user) {
+    const userModel = await User.findOne({
+      where: { email: { [Op.iLike]: normalizedEmail } },
+      attributes: SAFE_USER_ATTRIBUTES,
+    });
+    if (!userModel) {
       throw new HttpException('Invalid or expired verification code', HttpStatus.BAD_REQUEST);
     }
 
-    if (user.is_verified) {
+    if (userModel.is_verified) {
       return {
         verified: true,
         message: 'Email is already verified. Please sign in.',
@@ -506,7 +509,7 @@ export class AuthService {
     } catch (err) {
       logSecurityEvent(
         'auth_otp_redis_error',
-        { userId: user.id, error: err.message },
+        { userId: userModel.id, error: err.message },
         'high',
       );
       throw new HttpException(
@@ -518,7 +521,7 @@ export class AuthService {
     if (!check.valid) {
       logSecurityEvent(
         'auth_email_verify_failed',
-        { userId: user.id, reason: check.reason },
+        { userId: userModel.id, reason: check.reason },
         'warn',
       );
       const msg =
@@ -528,16 +531,9 @@ export class AuthService {
       throw new HttpException(msg, HttpStatus.BAD_REQUEST);
     }
 
-    const updatedRes = await query(
-      `UPDATE users
-       SET is_verified = TRUE, updated_at = now()
-       WHERE id = $1
-       RETURNING ${USER_FIELDS}`,
-      [user.id],
-    );
-    const verifiedUser = updatedRes.rows[0];
+    await userModel.update({ is_verified: true, updated_at: new Date() });
+    const verifiedUser = userModel.get({ plain: true });
 
-    // Defense-in-depth: never bypass 2FA even on email verification
     const twoFactorEnabled = await this.twoFactorService.isEnabled(verifiedUser.id);
     if (twoFactorEnabled) {
       const challenge = await this.twoFactorService.createMfaChallenge(verifiedUser, {
@@ -576,9 +572,6 @@ export class AuthService {
     };
   }
 
-  /**
-   * Resend a fresh 6-digit OTP stored in Redis (with 60s cooldown).
-   */
   async resendVerificationEmail(email) {
     if (!email || typeof email !== 'string' || !email.includes('@')) {
       throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
@@ -589,7 +582,7 @@ export class AuthService {
     let cooldown = 0;
     try {
       cooldown = await getResendCooldown(normalizedEmail);
-    } catch (err) {
+    } catch {
       throw new HttpException(
         'Verification service (Redis) is currently unavailable. Please try again later.',
         HttpStatus.SERVICE_UNAVAILABLE,
@@ -603,16 +596,14 @@ export class AuthService {
       );
     }
 
-    const userRes = await query(
-      `SELECT ${USER_FIELDS} FROM users WHERE LOWER(email) = $1`,
-      [normalizedEmail],
-    );
-    const user = userRes.rows[0];
+    const user = await User.findOne({
+      where: { email: { [Op.iLike]: normalizedEmail } },
+      attributes: SAFE_USER_ATTRIBUTES,
+    });
 
     if (user && !user.is_verified) {
       const otp = generateOtp();
       await storeEmailOtp(user.email, otp);
-      // Dispatch OTP email asynchronously so resend responds immediately
       this._sendVerificationOtpEmail(user, otp)
         .then((mailRes) => {
           logSecurityEvent('auth_verification_resent', {
@@ -657,22 +648,17 @@ export class AuthService {
     });
   }
 
-  /**
-   * Request a password reset link for the provided email.
-   */
   async forgotPassword(email) {
     if (!email || typeof email !== 'string' || !email.includes('@')) {
       throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const result = await query(
-      'SELECT id, username, email FROM users WHERE LOWER(email) = $1',
-      [normalizedEmail],
-    );
-    const user = result.rows[0];
+    const user = await User.findOne({
+      where: { email: { [Op.iLike]: normalizedEmail } },
+      attributes: ['id', 'username', 'email'],
+    });
 
-    // Generic safe response to protect account enumeration
     if (!user) {
       return {
         message: 'If that email address is in our database, we will send you an email to reset your password.',
@@ -681,19 +667,19 @@ export class AuthService {
 
     const resetToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashTokenSha256(resetToken);
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
-    // Invalidate previous pending tokens for this user
-    await query(
-      'UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-      [user.id],
+    await PasswordReset.update(
+      { used_at: new Date() },
+      { where: { user_id: user.id, used_at: null } },
     );
 
-    await query(
-      `INSERT INTO password_resets (user_id, email, token, expires_at)
-       VALUES ($1, $2, $3, $4)`,
-      [user.id, user.email, tokenHash, expiresAt],
-    );
+    await PasswordReset.create({
+      user_id: user.id,
+      email: user.email,
+      token: tokenHash,
+      expires_at: expiresAt,
+    });
 
     const frontendUrl =
       process.env.FRONTEND_URL ||
@@ -723,7 +709,6 @@ export class AuthService {
       </div>
     `;
 
-    // Dispatch reset email asynchronously so forgot-password responds immediately
     sendEmail({
       to: user.email,
       subject: 'Reset your password',
@@ -734,15 +719,11 @@ export class AuthService {
 
     logSecurityEvent('auth_password_reset_requested', { userId: user.id });
 
-    // Never expose resetToken or resetUrl in HTTP responses
     return {
       message: 'If that email address is in our database, we will send you an email to reset your password.',
     };
   }
 
-  /**
-   * Reset user password using the token sent via email.
-   */
   async resetPassword(token, newPassword) {
     if (!token || typeof token !== 'string' || !token.trim()) {
       throw new HttpException('Reset token is required', HttpStatus.BAD_REQUEST);
@@ -750,14 +731,15 @@ export class AuthService {
     validateStrongPassword(newPassword);
 
     const tokenHash = hashTokenSha256(token.trim());
-    const result = await query(
-      `SELECT * FROM password_resets
-       WHERE token = $1 AND used_at IS NULL AND expires_at > now()
-       ORDER BY created_at DESC LIMIT 1`,
-      [tokenHash],
-    );
+    const resetRecord = await PasswordReset.findOne({
+      where: {
+        token: tokenHash,
+        used_at: null,
+        expires_at: { [Op.gt]: new Date() },
+      },
+      order: [['created_at', 'DESC']],
+    });
 
-    const resetRecord = result.rows[0];
     if (!resetRecord) {
       throw new HttpException(
         'Invalid or expired password reset token',
@@ -767,20 +749,17 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
 
-    await withTransaction(async (client) => {
-      await client.query(
-        'UPDATE users SET password = $1, updated_at = now() WHERE id = $2',
-        [hashedPassword, resetRecord.user_id],
+    await withOrmTransaction(async (transaction) => {
+      await User.update(
+        { password: hashedPassword, updated_at: new Date() },
+        { where: { id: resetRecord.user_id }, transaction },
       );
 
-      await client.query(
-        'UPDATE password_resets SET used_at = now() WHERE id = $1',
-        [resetRecord.id],
-      );
+      await resetRecord.update({ used_at: new Date() }, { transaction });
 
-      await client.query(
-        'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-        [resetRecord.user_id],
+      await RefreshToken.update(
+        { revoked_at: new Date() },
+        { where: { user_id: resetRecord.user_id, revoked_at: null }, transaction },
       );
     });
 
@@ -798,78 +777,74 @@ export class AuthService {
   // User / Profile
   // -----------------------------------------------------------------------
 
-  /**
-   * Return the user object for the given userId (sans password).
-   */
   async me(userId) {
-    return this._findUserById(userId, USER_FIELDS);
+    return this._findUserById(userId);
   }
 
-  /**
-   * Return the profile for the authenticated user.
-   */
   async getProfile(userId) {
     if (!isUuid(userId)) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    const result = await query(
-      `SELECT u.id, u.username, u.email, u.role, u.is_verified, u.is_premium,
-              u.created_at AS user_created_at, u.updated_at AS user_updated_at,
-              p.name, p.bio AS profile_bio, p.avatar_url,
-              p.created_at AS profile_created_at,
-              p.updated_at AS profile_updated_at,
-              a.id AS artist_id,
-              a.avatar_url AS artist_avatar_url,
-              a.bio AS artist_bio,
-              a.genre AS artist_genre,
-              (SELECT count(*)::int FROM user_follow_artists f WHERE f.artist_id = a.id) AS followers,
-              (SELECT count(*)::int FROM user_follow_artists f2 WHERE f2.user_id = u.id) AS following,
-              (SELECT count(*)::int FROM playlists pl WHERE pl.owner_id = u.id) AS playlists
-       FROM users u
-       LEFT JOIN profiles p ON p.user_id = u.id
-       LEFT JOIN artists a ON a.user_id = u.id
-       WHERE u.id = $1`,
-      [userId],
-    );
+    const userModel = await User.findByPk(userId, {
+      attributes: [
+        'id',
+        'username',
+        'email',
+        'role',
+        'is_verified',
+        'is_premium',
+        'created_at',
+        'updated_at',
+      ],
+      include: [
+        { model: Profile, as: 'profile' },
+        { model: Artist, as: 'artist' },
+      ],
+    });
 
-    const user = result.rows[0];
-    if (!user) {
+    if (!userModel) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
+
+    const user = userModel.get({ plain: true });
+    const profile = user.profile || null;
+    const artist = user.artist || null;
+
+    const [followers, following, playlists] = await Promise.all([
+      artist
+        ? UserFollowArtist.count({ where: { artist_id: artist.id } })
+        : Promise.resolve(0),
+      UserFollowArtist.count({ where: { user_id: user.id } }),
+      Playlist.count({ where: { owner_id: user.id } }),
+    ]);
 
     return {
       id: user.id,
       user_id: user.id,
-      artist_id: user.artist_id || null,
+      artist_id: artist?.id || null,
       username: user.username,
-      name: user.name || user.username,
+      name: profile?.name || user.username,
       email: user.email,
-      avatar_url: user.avatar_url || user.artist_avatar_url || null,
-      bio: user.profile_bio ?? user.artist_bio ?? undefined,
-      genre: user.artist_genre || undefined,
+      avatar_url: profile?.avatar_url || artist?.avatar_url || null,
+      bio: profile?.bio ?? artist?.bio ?? undefined,
+      genre: artist?.genre || undefined,
       is_verified: user.is_verified,
       is_premium: user.is_premium,
       role: user.role,
-      followers: Number(user.followers || 0),
-      following: Number(user.following || 0),
-      playlists: Number(user.playlists || 0),
-      created_at: user.profile_created_at || user.user_created_at,
-      updated_at: user.profile_updated_at || user.user_updated_at,
+      followers: Number(followers || 0),
+      following: Number(following || 0),
+      playlists: Number(playlists || 0),
+      created_at: profile?.created_at || user.created_at,
+      updated_at: profile?.updated_at || user.updated_at,
     };
   }
 
-  /**
-   * Return a profile by username (public endpoint).
-   * Falls back to matching an artist by normalized name slug or artist UUID
-   * when no user account has that exact username.
-   */
   async getProfileByUsername(username) {
-    const result = await query('SELECT id FROM users WHERE username = $1', [
-      username,
-    ]);
-
-    const targetUser = result.rows[0];
+    const targetUser = await User.findOne({
+      where: { username },
+      attributes: ['id'],
+    });
     if (targetUser) {
       return this.getProfile(targetUser.id);
     }
@@ -878,34 +853,42 @@ export class AuthService {
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '');
 
-    const artistRes = await query(
-      `SELECT a.id, a.name,
-              COALESCE(NULLIF(p.avatar_url, ''), a.avatar_url) AS avatar_url,
-              a.bio, a.genre, a.is_verified, a.user_id,
-              a.created_at, a.updated_at,
-              COUNT(f.user_id)::int AS followers,
-              CASE WHEN a.user_id IS NOT NULL
-                THEN (SELECT count(*)::int FROM user_follow_artists f2 WHERE f2.user_id = a.user_id)
-                ELSE 0
-              END AS following,
-              CASE WHEN a.user_id IS NOT NULL
-                THEN (SELECT count(*)::int FROM playlists pl WHERE pl.owner_id = a.user_id AND pl.is_public = TRUE)
-                ELSE 0
-              END AS playlists
-       FROM artists a
-       LEFT JOIN profiles p ON p.user_id = a.user_id
-       LEFT JOIN user_follow_artists f ON f.artist_id = a.id
-       WHERE LOWER(REGEXP_REPLACE(a.name, '[^a-zA-Z0-9]', '', 'g')) = $1
-          OR a.id::text = $2
-       GROUP BY a.id, p.avatar_url
-       LIMIT 1`,
-      [normalizedSlug, String(username || '')],
-    );
+    let artistModel = null;
+    if (isUuid(username)) {
+      artistModel = await Artist.findByPk(username, {
+        include: [{ model: User, as: 'user', include: [{ model: Profile, as: 'profile' }] }],
+      });
+    }
 
-    const artist = artistRes.rows[0];
-    if (!artist) {
+    if (!artistModel) {
+      const allArtists = await Artist.findAll({
+        include: [{ model: User, as: 'user', include: [{ model: Profile, as: 'profile' }] }],
+      });
+      artistModel = allArtists.find(
+        (a) =>
+          String(a.name || '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, '') === normalizedSlug,
+      );
+    }
+
+    if (!artistModel) {
       throw new HttpException('Profile not found', HttpStatus.NOT_FOUND);
     }
+
+    const artist = artistModel.get({ plain: true });
+    const profileAvatar = artist.user?.profile?.avatar_url || null;
+    const avatarUrl = profileAvatar || artist.avatar_url;
+
+    const [followers, following, playlists] = await Promise.all([
+      UserFollowArtist.count({ where: { artist_id: artist.id } }),
+      artist.user_id
+        ? UserFollowArtist.count({ where: { user_id: artist.user_id } })
+        : Promise.resolve(0),
+      artist.user_id
+        ? Playlist.count({ where: { owner_id: artist.user_id, is_public: true } })
+        : Promise.resolve(0),
+    ]);
 
     const artistSlug =
       (artist.name || 'artist').toLowerCase().replace(/[^a-z0-9]/g, '') ||
@@ -918,60 +901,52 @@ export class AuthService {
       username: artistSlug,
       name: artist.name,
       email: null,
-      avatar_url: resolveStoredAvatar(artist.name, artist.avatar_url),
+      avatar_url: resolveStoredAvatar(artist.name, avatarUrl),
       bio: artist.bio || undefined,
       genre: artist.genre || undefined,
       is_verified: Boolean(artist.is_verified),
       is_premium: false,
       role: 'artist',
-      followers: Number(artist.followers || 0),
-      following: Number(artist.following || 0),
-      playlists: Number(artist.playlists || 0),
+      followers: Number(followers || 0),
+      following: Number(following || 0),
+      playlists: Number(playlists || 0),
       created_at: artist.created_at,
       updated_at: artist.updated_at,
     };
   }
 
-  /**
-   * Update the authenticated user's profile (name, bio, and/or avatar).
-   */
   async updateProfile(userId, { name, bio, avatar } = {}) {
     if (!isUuid(userId)) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    const exists = await query('SELECT 1 FROM users WHERE id = $1', [userId]);
-    if (!exists.rowCount) {
+    const exists = await User.findByPk(userId, { attributes: ['id'] });
+    if (!exists) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    const nameProvided = name !== undefined;
-    const bioProvided = bio !== undefined;
-    const avatarProvided = avatar !== undefined;
+    const [profile, created] = await Profile.findOrCreate({
+      where: { user_id: userId },
+      defaults: {
+        user_id: userId,
+        name: name !== undefined ? name : null,
+        bio: bio !== undefined ? bio : null,
+        avatar_url: avatar !== undefined ? avatar : null,
+      },
+    });
 
-    await query(
-      `INSERT INTO profiles (user_id, name, bio, avatar_url)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id) DO UPDATE
-       SET name = CASE WHEN $5::boolean THEN EXCLUDED.name ELSE profiles.name END,
-           bio = CASE WHEN $6::boolean THEN EXCLUDED.bio ELSE profiles.bio END,
-           avatar_url = CASE WHEN $7::boolean THEN EXCLUDED.avatar_url ELSE profiles.avatar_url END,
-           updated_at = now()`,
-      [
-        userId,
-        nameProvided ? name : null,
-        bioProvided ? bio : null,
-        avatarProvided ? avatar : null,
-        nameProvided,
-        bioProvided,
-        avatarProvided,
-      ],
-    );
+    if (!created) {
+      const patch = { updated_at: new Date() };
+      if (name !== undefined) patch.name = name;
+      if (bio !== undefined) patch.bio = bio;
+      if (avatar !== undefined) patch.avatar_url = avatar;
+      await profile.update(patch);
+    }
 
-    if (avatarProvided) {
-      await query(
-        'UPDATE artists SET avatar_url = $2, updated_at = now() WHERE user_id = $1',
-        [userId, avatar],
+    if (avatar !== undefined) {
+      await Artist.update(
+        { avatar_url: avatar, updated_at: new Date() },
+        { where: { user_id: userId } },
       );
     }
 
@@ -982,21 +957,20 @@ export class AuthService {
   // Helpers (private)
   // -----------------------------------------------------------------------
 
-  async _findUserById(userId, fields = USER_FIELDS) {
+  async _findUserById(userId) {
     if (!isUuid(userId)) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    const result = await query(
-      `SELECT ${fields} FROM users WHERE id = $1`,
-      [userId],
-    );
+    const user = await User.findByPk(userId, {
+      attributes: SAFE_USER_ATTRIBUTES,
+    });
 
-    if (!result.rows[0]) {
+    if (!user) {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    return result.rows[0];
+    return user.get({ plain: true });
   }
 
   _generateToken(user) {
@@ -1032,21 +1006,24 @@ export class AuthService {
     );
 
     const tokenHash = hashTokenSha256(token);
-    await query(
-      `INSERT INTO refresh_tokens (id, user_id, token, expired_at)
-       VALUES ($1, $2, $3, $4)`,
-      [id, user.id, tokenHash, new Date(Date.now() + REFRESH_TOKEN_TTL_MS)],
-    );
+    await RefreshToken.create({
+      id,
+      user_id: user.id,
+      token: tokenHash,
+      expired_at: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
+    });
 
     return token;
   }
 
   _handleDuplicateKey(err) {
-    if (err && err.code === '23505') {
-      if (err.constraint === 'users_email_key') {
+    const pgCode = err?.original?.code || err?.parent?.code || err?.code;
+    const constraint = err?.original?.constraint || err?.parent?.constraint || err?.constraint;
+    if (pgCode === '23505' || err?.name === 'SequelizeUniqueConstraintError') {
+      if (constraint === 'users_email_key') {
         throw new HttpException('Email already exists', HttpStatus.CONFLICT);
       }
-      if (err.constraint === 'users_username_key') {
+      if (constraint === 'users_username_key') {
         throw new HttpException('Username already exists', HttpStatus.CONFLICT);
       }
       throw new HttpException('Username or email already exists', HttpStatus.CONFLICT);

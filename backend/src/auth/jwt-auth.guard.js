@@ -3,7 +3,8 @@ import {
   UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
-import { query, isUuid } from '../database/pool';
+import { isUuid } from '../database/orm';
+import { User } from '../database/models';
 import { getClientIp, logSecurityEvent } from '../security/security-logger';
 
 export const JWT_ALGORITHM = 'HS256';
@@ -118,10 +119,8 @@ export async function requireRole(request, allowedRoles = []) {
 
   let effectiveRole = payload.role;
   if (isUuid(payload.userId)) {
-    const res = await query('SELECT role FROM users WHERE id = $1', [
-      payload.userId,
-    ]);
-    if (!res.rows[0]) {
+    const user = await User.findByPk(payload.userId, { attributes: ['role'] });
+    if (!user) {
       logSecurityEvent(
         'authz_user_not_found',
         {
@@ -133,7 +132,7 @@ export async function requireRole(request, allowedRoles = []) {
       );
       throw new UnauthorizedException('User account no longer exists');
     }
-    effectiveRole = res.rows[0].role;
+    effectiveRole = user.role;
   }
 
   if (!allowedRoles.includes(effectiveRole)) {

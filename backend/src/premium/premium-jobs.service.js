@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { query } from '../database/pool';
+import { Op } from '../database/orm';
+import {
+  User,
+  UserSubscription,
+  SubscriptionHistory,
+  Payment,
+} from '../database/models';
 
 const SWEEP_INTERVAL_MS = 10 * 60 * 1000; // every 10 minutes
 
@@ -34,37 +40,49 @@ export class PremiumJobsService {
   }
 
   async runMaintenanceSweep() {
-    // 1. Expire elapsed Active/Cancelled subscriptions & revoke is_premium
-    const expiredSubs = await query(
-      `UPDATE user_subscriptions
-       SET status = 'Expired', auto_renew = FALSE, updated_at = now()
-       WHERE status IN ('Active', 'Cancelled') AND end_date <= now()
-       RETURNING id, user_id, plan_id`,
-    );
+    const now = new Date();
 
-    for (const sub of expiredSubs.rows) {
-      await query(
-        `INSERT INTO subscription_history (subscription_id, user_id, plan_id, event_type, new_status)
-         VALUES ($1, $2, $3, 'expired', 'Expired')`,
-        [sub.id, sub.user_id, sub.plan_id],
+    // 1. Expire elapsed Active/Cancelled subscriptions & revoke is_premium
+    const elapsedSubs = await UserSubscription.findAll({
+      where: {
+        status: { [Op.in]: ['Active', 'Cancelled'] },
+        end_date: { [Op.lte]: now },
+      },
+      attributes: ['id', 'user_id', 'plan_id'],
+    });
+
+    for (const sub of elapsedSubs) {
+      await UserSubscription.update(
+        { status: 'Expired', auto_renew: false, updated_at: now },
+        { where: { id: sub.id } },
       );
-      await query(
-        'UPDATE users SET is_premium = FALSE, updated_at = now() WHERE id = $1',
-        [sub.user_id],
+      await SubscriptionHistory.create({
+        subscription_id: sub.id,
+        user_id: sub.user_id,
+        plan_id: sub.plan_id,
+        event_type: 'expired',
+        new_status: 'Expired',
+      });
+      await User.update(
+        { is_premium: false, updated_at: now },
+        { where: { id: sub.user_id } },
       );
     }
 
     // 2. Expire stale Pending payments
-    const expiredPayments = await query(
-      `UPDATE payments
-       SET status = 'Expired', updated_at = now()
-       WHERE status = 'Pending' AND expires_at <= now()
-       RETURNING id`,
+    const [expiredPaymentsCount] = await Payment.update(
+      { status: 'Expired', updated_at: now },
+      {
+        where: {
+          status: 'Pending',
+          expires_at: { [Op.lte]: now },
+        },
+      },
     );
 
     return {
-      expiredSubscriptions: expiredSubs.rowCount || 0,
-      expiredPayments: expiredPayments.rowCount || 0,
+      expiredSubscriptions: elapsedSubs.length,
+      expiredPayments: Number(expiredPaymentsCount || 0),
     };
   }
 }

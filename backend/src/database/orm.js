@@ -36,6 +36,13 @@ export const sequelize = createSequelizeInstance();
 
 export { Sequelize, DataTypes, Op, QueryTypes };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value) {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
+
 /**
  * Execute work inside a managed Sequelize database transaction.
  */

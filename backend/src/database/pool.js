@@ -3,11 +3,21 @@ import { models } from './models';
 
 export { sequelize, models };
 
+const STACKED_QUERY_PATTERN = /;\s*(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i;
+
 /**
- * Execute a parameterized query through Sequelize ORM's managed PostgreSQL pool.
- * Returns a `{ rows, rowCount }` object for compatibility with existing services.
+ * Execute a strictly parameterized query through Sequelize ORM's managed PostgreSQL pool.
+ * Prefer Sequelize Model methods (`src/database/models`) for all standard CRUD operations.
+ * Returns a `{ rows, rowCount }` object for compatibility with complex analytics/CTE queries.
  */
 export async function query(text, params = [], options = {}) {
+  if (typeof text !== 'string' || !text.trim()) {
+    throw new Error('SQL query must be a non-empty string');
+  }
+  if (STACKED_QUERY_PATTERN.test(text)) {
+    throw new Error('Multi-statement SQL queries are blocked to prevent SQL injection');
+  }
+
   const [rows, metadata] = await sequelize.query(text, {
     bind: Array.isArray(params) && params.length > 0 ? params : undefined,
     raw: true,

@@ -13,7 +13,8 @@ import { TrackService } from './track.service';
 import { EntitlementService, FEATURES } from '../premium/entitlement.service';
 import { extractUserId } from '../auth/jwt-auth.guard';
 import { isSafeMediaUrl } from '../security/file-validation';
-import { query, isUuid } from '../database/pool';
+import { isUuid, withOrmTransaction } from '../database/orm';
+import { ListeningEvent, TrackStat } from '../database/models';
 
 @Controller('stream')
 @Dependencies(TrackService, EntitlementService)
@@ -71,20 +72,27 @@ export class StreamController {
         // Record play count & listening event asynchronously without blocking playback
         if (isUuid(track.id)) {
           const listenerId = extractUserId(actualReq);
-          query(
-            `INSERT INTO track_stats (track_id, play_count, last_played_at)
-             VALUES ($1, 1, now())
-             ON CONFLICT (track_id) DO UPDATE
-             SET play_count = track_stats.play_count + 1,
-                 last_played_at = now()`,
-            [track.id],
-          ).catch(() => {});
+          withOrmTransaction(async (transaction) => {
+            const [stat, created] = await TrackStat.findOrCreate({
+              where: { track_id: track.id },
+              defaults: {
+                track_id: track.id,
+                play_count: 1,
+                last_played_at: new Date(),
+              },
+              transaction,
+            });
+            if (!created) {
+              await stat.increment('play_count', { by: 1, transaction });
+              await stat.update({ last_played_at: new Date() }, { transaction });
+            }
+          }).catch(() => {});
           if (isUuid(listenerId)) {
-            query(
-              `INSERT INTO listening_events (user_id, track_id, listen_duration)
-               VALUES ($1, $2, $3)`,
-              [listenerId, track.id, Number(track.duration) || 30],
-            ).catch(() => {});
+            ListeningEvent.create({
+              user_id: listenerId,
+              track_id: track.id,
+              listen_duration: Number(track.duration) || 30,
+            }).catch(() => {});
           }
         }
 

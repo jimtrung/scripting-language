@@ -15,16 +15,17 @@ import {
 } from '@nestjs/common';
 import { PlaylistService } from './playlist.service';
 import { extractUserId, requireAuth } from '../auth/jwt-auth.guard';
-import { query, isUuid } from '../database/pool';
+import { isUuid } from '../database/orm';
+import { Playlist } from '../database/models';
 
 async function assertPlaylistOwner(playlistId, req) {
   const actor = requireAuth(req);
   if (!isUuid(playlistId)) return actor; // let service return 404
-  const res = await query('SELECT owner_id FROM playlists WHERE id = $1', [
-    playlistId,
-  ]);
-  if (!res.rows[0]) return actor; // let service return 404
-  if (res.rows[0].owner_id !== actor.userId) {
+  const playlist = await Playlist.findByPk(playlistId, {
+    attributes: ['owner_id'],
+  });
+  if (!playlist) return actor; // let service return 404
+  if (playlist.owner_id !== actor.userId) {
     throw new ForbiddenException(
       'Only the owner of this playlist can edit it',
     );
