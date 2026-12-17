@@ -11,8 +11,11 @@ import {
   Body,
   HttpCode,
   HttpStatus,
+  ForbiddenException,
 } from '@nestjs/common';
-import { requireAuth, requireRole } from '../auth/jwt-auth.guard';
+import { requireAuth } from '../auth/jwt-auth.guard';
+import { RbacService } from '../auth/rbac.service';
+import { PERMISSIONS } from '../auth/permissions';
 import { getClientIp } from '../security/security-logger';
 import { ReportingService } from './reporting.service';
 
@@ -21,6 +24,7 @@ import { ReportingService } from './reporting.service';
 export class ReportingController {
   constructor(reportingService) {
     this.reportingService = reportingService;
+    this.rbacService = new RbacService();
   }
 
   // ---- User APIs ----
@@ -45,28 +49,35 @@ export class ReportingController {
   @Get('admin/music-reports/analytics')
   @Bind(Req())
   async getAdminAnalytics(req) {
-    await requireRole(req, ['admin', 'moderator']);
+    await this.rbacService.requirePermission(req, PERMISSIONS.ANALYTICS_MODERATION_READ);
     return this.reportingService.getAdminAnalytics();
   }
 
   @Get('admin/music-reports')
   @Bind(Req(), Query())
   async listAdminReports(req, query) {
-    await requireRole(req, ['admin', 'moderator']);
+    await this.rbacService.requirePermission(req, PERMISSIONS.REPORTS_READ);
     return this.reportingService.listAdminReports(query || {});
   }
 
   @Get('admin/music-reports/:id')
   @Bind(Req(), Param('id'))
   async getAdminReportDetail(req, id) {
-    await requireRole(req, ['admin', 'moderator']);
+    await this.rbacService.requirePermission(req, PERMISSIONS.REPORTS_READ);
     return this.reportingService.getAdminReportDetail(id);
   }
 
   @Patch('admin/music-reports/:id/status')
   @Bind(Req(), Param('id'), Body())
   async updateReportStatus(req, id, body) {
-    const actor = await requireRole(req, ['admin', 'moderator']);
+    const st = String(body?.status || '').toUpperCase();
+    const perm =
+      st === 'RESOLVED'
+        ? PERMISSIONS.REPORTS_RESOLVE
+        : st === 'DISMISSED' || st === 'REJECTED'
+          ? PERMISSIONS.REPORTS_DISMISS
+          : PERMISSIONS.REPORTS_REVIEW;
+    const actor = await this.rbacService.requirePermission(req, perm);
     return this.reportingService.updateReportStatus(
       actor,
       id,
@@ -78,7 +89,10 @@ export class ReportingController {
   @Post('admin/music-reports/:id/notes')
   @Bind(Req(), Param('id'), Body())
   async addInternalNote(req, id, body) {
-    const actor = await requireRole(req, ['admin', 'moderator']);
+    const actor = await this.rbacService.requirePermission(
+      req,
+      PERMISSIONS.REPORTS_NOTES_CREATE,
+    );
     return this.reportingService.addInternalNote(
       actor,
       id,
@@ -90,7 +104,27 @@ export class ReportingController {
   @Post('admin/music-reports/:id/actions')
   @Bind(Req(), Param('id'), Body())
   async executeModerationAction(req, id, body) {
-    const actor = await requireRole(req, ['admin', 'moderator']);
+    const act = String(body?.actionType || body?.action || '').toUpperCase();
+    const permMap = {
+      DISABLE_TRACK: PERMISSIONS.TRACKS_DISABLE,
+      RESTORE_TRACK: PERMISSIONS.TRACKS_RESTORE,
+      REQUEST_INFO: PERMISSIONS.TRACKS_REQUEST_CHANGES,
+      DISMISS_DUPLICATE: PERMISSIONS.REPORTS_DISMISS,
+      RESOLVE: PERMISSIONS.REPORTS_RESOLVE,
+      REJECT: PERMISSIONS.REPORTS_DISMISS,
+    };
+    // Permanent/destructive REMOVE_TRACK is restricted to Admin only
+    if (act === 'REMOVE_TRACK') {
+      const actor = await this.rbacService.requirePermission(req, PERMISSIONS.REPORTS_RESOLVE);
+      if (actor.role !== 'admin') {
+        throw new ForbiddenException('Only administrators may permanently remove tracks');
+      }
+      return this.reportingService.executeModerationAction(actor, id, body || {}, getClientIp(req));
+    }
+    const actor = await this.rbacService.requirePermission(
+      req,
+      permMap[act] || PERMISSIONS.REPORTS_REVIEW,
+    );
     return this.reportingService.executeModerationAction(
       actor,
       id,

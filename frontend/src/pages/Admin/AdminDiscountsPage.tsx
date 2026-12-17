@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   discountApi,
   type DiscountAnalyticsSummary,
@@ -78,7 +79,26 @@ function statusBadgeTone(status: string): 'success' | 'warning' | 'danger' | 'in
 }
 
 const AdminDiscountsPage: React.FC = () => {
+  const { i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
+  const locale = isVi ? 'vi-VN' : 'en-US';
   const { notify } = useAdminToast();
+
+  const statusLabel = (st: string) => {
+    const k = String(st || '').toLowerCase();
+    if (!isVi) return st;
+    const map: Record<string, string> = {
+      active: 'Đang hoạt động',
+      inactive: 'Tạm ngưng',
+      scheduled: 'Đã lên lịch',
+      expired: 'Hết hạn',
+      archived: 'Đã lưu trữ',
+      confirmed: 'Đã xác nhận',
+      reserved: 'Đang giữ chỗ',
+      released: 'Đã hủy giữ chỗ',
+    };
+    return map[k] || st;
+  };
 
   const [discounts, setDiscounts] = useState<DiscountRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -404,29 +424,35 @@ const AdminDiscountsPage: React.FC = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>Monetization / Promotions</span>
-          <h2 className={styles.pageTitle}>Discount Management</h2>
+          <span className={styles.pageOverline}>
+            {isVi ? 'THANH TOÁN / KHUYẾN MÃI' : 'Monetization / Promotions'}
+          </span>
+          <h2 className={styles.pageTitle}>
+            {isVi ? 'Quản lý mã giảm giá' : 'Discount Management'}
+          </h2>
           <p className={styles.pageSub}>
-            Create promotional codes, enforce redemption limits, and monitor Premium checkout savings.
+            {isVi
+              ? 'Tạo mã khuyến mãi, giới hạn lượt sử dụng và theo dõi mức giảm giá thanh toán Premium.'
+              : 'Create promotional codes, enforce redemption limits, and monitor Premium checkout savings.'}
           </p>
         </div>
         <div className={styles.toolbar}>
           <button type="button" className={styles.btn} onClick={handleExportCsv}>
-            Export CSV
+            {isVi ? 'Xuất CSV' : 'Export CSV'}
           </button>
           <button
             type="button"
             className={styles.btn}
             onClick={() => setBulkModal((prev) => ({ ...prev, open: true, error: '' }))}
           >
-            Bulk Generate
+            {isVi ? 'Tạo hàng loạt' : 'Bulk Generate'}
           </button>
           <button
             type="button"
             className={`${styles.btn} ${styles.btnPrimary}`}
             onClick={openCreateModal}
           >
-            + Create Discount
+            {isVi ? '+ Tạo mã giảm giá' : '+ Create Discount'}
           </button>
         </div>
       </header>
@@ -439,78 +465,94 @@ const AdminDiscountsPage: React.FC = () => {
         <>
           <section className={chartStyles.kpiGrid} style={{ marginBottom: 20 }}>
             <KpiCard
-              label="Total Codes"
+              label={isVi ? 'Tổng số mã' : 'Total Codes'}
               value={analytics?.totalCodes ?? 0}
-              sub={`${analytics?.activeCodes ?? 0} active · ${analytics?.expiredCodes ?? 0} expired`}
+              sub={
+                isVi
+                  ? `${analytics?.activeCodes ?? 0} đang hoạt động · ${analytics?.expiredCodes ?? 0} hết hạn`
+                  : `${analytics?.activeCodes ?? 0} active · ${analytics?.expiredCodes ?? 0} expired`
+              }
             />
             <KpiCard
-              label="Confirmed Redemptions"
+              label={isVi ? 'Lượt dùng đã xác nhận' : 'Confirmed Redemptions'}
               value={analytics?.confirmedRedemptions ?? 0}
-              sub={`${analytics?.activeReservations ?? 0} pending checkout reservations`}
+              sub={
+                isVi
+                  ? `${analytics?.activeReservations ?? 0} đang chờ thanh toán`
+                  : `${analytics?.activeReservations ?? 0} pending checkout reservations`
+              }
             />
             <KpiCard
-              label="Total Discount Granted"
+              label={isVi ? 'Tổng tiền đã giảm' : 'Total Discount Granted'}
               value={formatVnd(analytics?.totalDiscountGranted ?? 0)}
-              sub="Verified paid orders only"
+              sub={isVi ? 'Chỉ tính đơn đã thanh toán thành công' : 'Verified paid orders only'}
             />
             <KpiCard
-              label="Revenue After Discounts"
+              label={isVi ? 'Doanh thu sau giảm giá' : 'Revenue After Discounts'}
               value={formatVnd(analytics?.totalRevenueAfterDiscount ?? 0)}
-              sub={`${analytics?.releasedOrExpired ?? 0} released/expired holds`}
+              sub={
+                isVi
+                  ? `${analytics?.releasedOrExpired ?? 0} lượt giữ chỗ đã hủy/hết hạn`
+                  : `${analytics?.releasedOrExpired ?? 0} released/expired holds`
+              }
             />
           </section>
 
           {analytics && analytics.dailyTrend && analytics.dailyTrend.length > 0 && (
             <section className={styles.card} style={{ marginBottom: 20 }}>
               <div className={styles.cardHeader}>
-                <h3 className={styles.cardTitle}>Confirmed Redemptions (Last 30 Days)</h3>
+                <h3 className={styles.cardTitle}>
+                  {isVi ? 'Lượt dùng mã giảm giá (30 ngày qua)' : 'Confirmed Redemptions (Last 30 Days)'}
+                </h3>
               </div>
               <LineAreaChart
                 data={analytics.dailyTrend.map((d) => ({
-                  label: formatBucketLabel(d.date),
+                  label: formatBucketLabel(d.date, i18n.language),
                   value: Number(d.redemptions || 0),
                 }))}
                 color="#5FD7A5"
-                ariaLabel="Confirmed discount redemptions over time"
+                ariaLabel={isVi ? 'Lượt dùng mã giảm giá theo thời gian' : 'Confirmed discount redemptions over time'}
               />
             </section>
           )}
 
           <section className={styles.card}>
             <div className={styles.cardHeader} style={{ flexWrap: 'wrap', gap: 12 }}>
-              <h3 className={styles.cardTitle}>Discount Codes ({total})</h3>
+              <h3 className={styles.cardTitle}>
+                {isVi ? `Danh sách mã giảm giá (${total})` : `Discount Codes (${total})`}
+              </h3>
               <div className={styles.toolbar}>
                 <input
                   type="search"
                   className={styles.input}
-                  placeholder="Search code or description..."
-                  aria-label="Search discount codes"
+                  placeholder={isVi ? 'Tìm mã hoặc mô tả...' : 'Search code or description...'}
+                  aria-label={isVi ? 'Tìm mã giảm giá' : 'Search discount codes'}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   style={{ minWidth: 210 }}
                 />
                 <select
                   className={styles.input}
-                  aria-label="Filter by status"
+                  aria-label={isVi ? 'Lọc theo trạng thái' : 'Filter by status'}
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
                 >
-                  <option value="all">All Active/Current</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                  <option value="scheduled">Scheduled</option>
-                  <option value="expired">Expired</option>
-                  <option value="archived">Archived</option>
+                  <option value="all">{isVi ? 'Tất cả hiện hành' : 'All Active/Current'}</option>
+                  <option value="active">{isVi ? 'Đang hoạt động' : 'Active'}</option>
+                  <option value="inactive">{isVi ? 'Tạm ngưng' : 'Inactive'}</option>
+                  <option value="scheduled">{isVi ? 'Đã lên lịch' : 'Scheduled'}</option>
+                  <option value="expired">{isVi ? 'Hết hạn' : 'Expired'}</option>
+                  <option value="archived">{isVi ? 'Đã lưu trữ' : 'Archived'}</option>
                 </select>
                 <select
                   className={styles.input}
-                  aria-label="Filter by discount type"
+                  aria-label={isVi ? 'Lọc theo loại giảm giá' : 'Filter by discount type'}
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value)}
                 >
-                  <option value="all">All Types</option>
-                  <option value="percentage">Percentage (%)</option>
-                  <option value="fixed">Fixed Amount (VND)</option>
+                  <option value="all">{isVi ? 'Tất cả loại' : 'All Types'}</option>
+                  <option value="percentage">{isVi ? 'Phần trăm (%)' : 'Percentage (%)'}</option>
+                  <option value="fixed">{isVi ? 'Số tiền cố định (VND)' : 'Fixed Amount (VND)'}</option>
                 </select>
               </div>
             </div>
@@ -519,8 +561,12 @@ const AdminDiscountsPage: React.FC = () => {
               <AdminLoadingSkeleton rows={5} />
             ) : discounts.length === 0 ? (
               <AdminEmptyState
-                title="No discount codes found"
-                description="Create a promotional code or adjust your search filters."
+                title={isVi ? 'Không tìm thấy mã giảm giá' : 'No discount codes found'}
+                description={
+                  isVi
+                    ? 'Hãy tạo mã khuyến mãi mới hoặc điều chỉnh bộ lọc.'
+                    : 'Create a promotional code or adjust your search filters.'
+                }
               />
             ) : (
               <>
@@ -528,13 +574,13 @@ const AdminDiscountsPage: React.FC = () => {
                   <table className={styles.table}>
                     <thead>
                       <tr>
-                        <th>Code</th>
-                        <th>Value</th>
-                        <th>Usage</th>
-                        <th>Granted</th>
-                        <th>Validity</th>
-                        <th>Status</th>
-                        <th style={{ textAlign: 'right' }}>Actions</th>
+                        <th>{isVi ? 'Mã' : 'Code'}</th>
+                        <th>{isVi ? 'Giá trị' : 'Value'}</th>
+                        <th>{isVi ? 'Lượt dùng' : 'Usage'}</th>
+                        <th>{isVi ? 'Đã giảm' : 'Granted'}</th>
+                        <th>{isVi ? 'Hiệu lực' : 'Validity'}</th>
+                        <th>{isVi ? 'Trạng thái' : 'Status'}</th>
+                        <th style={{ textAlign: 'right' }}>{isVi ? 'Thao tác' : 'Actions'}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -550,11 +596,13 @@ const AdminDiscountsPage: React.FC = () => {
                               </span>
                               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                                 {d.firstTimeOnly && (
-                                  <span className={badgeClassForTone(styles, 'purple')}>First-time</span>
+                                  <span className={badgeClassForTone(styles, 'purple')}>
+                                    {isVi ? 'Lần đầu' : 'First-time'}
+                                  </span>
                                 )}
                                 {d.minPurchaseAmount > 0 && (
                                   <span className={badgeClassForTone(styles, 'neutral')}>
-                                    Min {formatVnd(d.minPurchaseAmount)}
+                                    {isVi ? 'Tối thiểu' : 'Min'} {formatVnd(d.minPurchaseAmount)}
                                   </span>
                                 )}
                               </div>
@@ -568,7 +616,7 @@ const AdminDiscountsPage: React.FC = () => {
                             </strong>
                             {d.discountType === 'percentage' && d.maxDiscountAmount !== null && (
                               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                Cap {formatVnd(d.maxDiscountAmount)}
+                                {isVi ? 'Tối đa' : 'Cap'} {formatVnd(d.maxDiscountAmount)}
                               </div>
                             )}
                           </td>
@@ -582,20 +630,31 @@ const AdminDiscountsPage: React.FC = () => {
                             </div>
                             {d.reservedCount > 0 && (
                               <div style={{ fontSize: 11, color: 'var(--status-info)' }}>
-                                +{d.reservedCount} reserved
+                                +{d.reservedCount} {isVi ? 'đang giữ chỗ' : 'reserved'}
                               </div>
                             )}
                           </td>
                           <td>{formatVnd(d.totalDiscountGranted)}</td>
                           <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                            <div>{d.startsAt ? new Date(d.startsAt).toLocaleDateString() : 'Immediate'}</div>
+                            <div>
+                              {d.startsAt
+                                ? new Date(d.startsAt).toLocaleDateString(locale)
+                                : isVi
+                                  ? 'Ngay lập tức'
+                                  : 'Immediate'}
+                            </div>
                             <div style={{ color: 'var(--text-muted)' }}>
-                              → {d.expiresAt ? new Date(d.expiresAt).toLocaleDateString() : 'No expiry'}
+                              →{' '}
+                              {d.expiresAt
+                                ? new Date(d.expiresAt).toLocaleDateString(locale)
+                                : isVi
+                                  ? 'Không hết hạn'
+                                  : 'No expiry'}
                             </div>
                           </td>
                           <td>
                             <span className={badgeClassForTone(styles, statusBadgeTone(d.status))}>
-                              {d.status}
+                              {statusLabel(d.status)}
                             </span>
                           </td>
                           <td>
@@ -612,7 +671,7 @@ const AdminDiscountsPage: React.FC = () => {
                                 className={styles.btn}
                                 onClick={() => loadRedemptionHistory(d, 1, '')}
                               >
-                                History
+                                {isVi ? 'Lịch sử' : 'History'}
                               </button>
                               {!d.isArchived && (
                                 <>
@@ -621,7 +680,7 @@ const AdminDiscountsPage: React.FC = () => {
                                     className={styles.btn}
                                     onClick={() => openEditModal(d)}
                                   >
-                                    Edit
+                                    {isVi ? 'Sửa' : 'Edit'}
                                   </button>
                                   <button
                                     type="button"
@@ -629,7 +688,13 @@ const AdminDiscountsPage: React.FC = () => {
                                     disabled={busyId === d.id}
                                     onClick={() => handleToggleActive(d)}
                                   >
-                                    {d.isActive ? 'Deactivate' : 'Activate'}
+                                    {d.isActive
+                                      ? isVi
+                                        ? 'Tạm ngưng'
+                                        : 'Deactivate'
+                                      : isVi
+                                        ? 'Kích hoạt'
+                                        : 'Activate'}
                                   </button>
                                   <button
                                     type="button"
@@ -637,7 +702,13 @@ const AdminDiscountsPage: React.FC = () => {
                                     disabled={busyId === d.id}
                                     onClick={() => handleDeleteOrArchive(d)}
                                   >
-                                    {d.usageCount > 0 ? 'Archive' : 'Delete'}
+                                    {d.usageCount > 0
+                                      ? isVi
+                                        ? 'Lưu trữ'
+                                        : 'Archive'
+                                      : isVi
+                                        ? 'Xóa'
+                                        : 'Delete'}
                                   </button>
                                 </>
                               )}
@@ -664,8 +735,20 @@ const AdminDiscountsPage: React.FC = () => {
       {/* Create / Edit Discount Modal */}
       <AdminDialog
         open={formModal.open}
-        title={formModal.form.id ? `Edit ${formModal.form.code}` : 'Create Discount Code'}
-        description="Configure discount rules, eligibility limits, and validity window."
+        title={
+          formModal.form.id
+            ? isVi
+              ? `Chỉnh sửa ${formModal.form.code}`
+              : `Edit ${formModal.form.code}`
+            : isVi
+              ? 'Tạo mã giảm giá'
+              : 'Create Discount Code'
+        }
+        description={
+          isVi
+            ? 'Cấu hình quy tắc giảm giá, giới hạn lượt dùng và thời gian hiệu lực.'
+            : 'Configure discount rules, eligibility limits, and validity window.'
+        }
         onClose={() => setFormModal((prev) => ({ ...prev, open: false }))}
       >
         <form onSubmit={handleSaveForm} style={{ display: 'grid', gap: 12 }}>
@@ -675,7 +758,7 @@ const AdminDiscountsPage: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Code *</span>
+              <span>{isVi ? 'Mã giảm giá *' : 'Code *'}</span>
               <input
                 type="text"
                 className={styles.input}
@@ -691,7 +774,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Discount Type *</span>
+              <span>{isVi ? 'Loại giảm giá *' : 'Discount Type *'}</span>
               <select
                 className={styles.input}
                 value={formModal.form.discountType}
@@ -702,18 +785,18 @@ const AdminDiscountsPage: React.FC = () => {
                   }))
                 }
               >
-                <option value="percentage">Percentage (%)</option>
-                <option value="fixed">Fixed Amount (VND)</option>
+                <option value="percentage">{isVi ? 'Phần trăm (%)' : 'Percentage (%)'}</option>
+                <option value="fixed">{isVi ? 'Số tiền cố định (VND)' : 'Fixed Amount (VND)'}</option>
               </select>
             </label>
           </div>
 
           <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-            <span>Description</span>
+            <span>{isVi ? 'Mô tả' : 'Description'}</span>
             <input
               type="text"
               className={styles.input}
-              placeholder="20% off first Premium subscription"
+              placeholder={isVi ? 'Giảm 20% cho gói Premium đầu tiên' : '20% off first Premium subscription'}
               value={formModal.form.description}
               onChange={(e) =>
                 setFormModal((prev) => ({
@@ -726,7 +809,7 @@ const AdminDiscountsPage: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Value ({formModal.form.discountType === 'percentage' ? '%' : 'VND'}) *</span>
+              <span>{isVi ? 'Giá trị' : 'Value'} ({formModal.form.discountType === 'percentage' ? '%' : 'VND'}) *</span>
               <input
                 type="number"
                 className={styles.input}
@@ -743,7 +826,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Min Purchase (VND)</span>
+              <span>{isVi ? 'Đơn tối thiểu (VND)' : 'Min Purchase (VND)'}</span>
               <input
                 type="number"
                 className={styles.input}
@@ -758,12 +841,12 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Max Discount Cap (VND)</span>
+              <span>{isVi ? 'Giảm tối đa (VND)' : 'Max Discount Cap (VND)'}</span>
               <input
                 type="number"
                 className={styles.input}
                 min="0"
-                placeholder="Optional"
+                placeholder={isVi ? 'Tùy chọn' : 'Optional'}
                 disabled={formModal.form.discountType !== 'percentage'}
                 value={formModal.form.maxDiscountAmount}
                 onChange={(e) =>
@@ -778,12 +861,12 @@ const AdminDiscountsPage: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Max Total Redemptions</span>
+              <span>{isVi ? 'Tổng lượt dùng tối đa' : 'Max Total Redemptions'}</span>
               <input
                 type="number"
                 className={styles.input}
                 min="1"
-                placeholder="Unlimited"
+                placeholder={isVi ? 'Không giới hạn' : 'Unlimited'}
                 value={formModal.form.maxTotalRedemptions}
                 onChange={(e) =>
                   setFormModal((prev) => ({
@@ -794,7 +877,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Max Per User</span>
+              <span>{isVi ? 'Tối đa mỗi người dùng' : 'Max Per User'}</span>
               <input
                 type="number"
                 className={styles.input}
@@ -813,7 +896,7 @@ const AdminDiscountsPage: React.FC = () => {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Starts At (UTC)</span>
+              <span>{isVi ? 'Bắt đầu lúc (UTC)' : 'Starts At (UTC)'}</span>
               <input
                 type="datetime-local"
                 className={styles.input}
@@ -827,7 +910,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Expires At (UTC)</span>
+              <span>{isVi ? 'Hết hạn lúc (UTC)' : 'Expires At (UTC)'}</span>
               <input
                 type="datetime-local"
                 className={styles.input}
@@ -856,7 +939,7 @@ const AdminDiscountsPage: React.FC = () => {
                   )
                 }
               />
-              Premium Monthly
+              {isVi ? 'Premium Tháng' : 'Premium Monthly'}
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input
@@ -871,7 +954,7 @@ const AdminDiscountsPage: React.FC = () => {
                   )
                 }
               />
-              Premium Yearly
+              {isVi ? 'Premium Năm' : 'Premium Yearly'}
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input
@@ -884,7 +967,7 @@ const AdminDiscountsPage: React.FC = () => {
                   }))
                 }
               />
-              First-time subscribers only
+              {isVi ? 'Chỉ người đăng ký lần đầu' : 'First-time subscribers only'}
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input
@@ -897,7 +980,7 @@ const AdminDiscountsPage: React.FC = () => {
                   }))
                 }
               />
-              Active
+              {isVi ? 'Đang hoạt động' : 'Active'}
             </label>
           </div>
 
@@ -907,14 +990,24 @@ const AdminDiscountsPage: React.FC = () => {
               className={styles.btn}
               onClick={() => setFormModal((prev) => ({ ...prev, open: false }))}
             >
-              Cancel
+              {isVi ? 'Hủy' : 'Cancel'}
             </button>
             <button
               type="submit"
               className={`${styles.btn} ${styles.btnPrimary}`}
               disabled={savingForm}
             >
-              {savingForm ? 'Saving...' : formModal.form.id ? 'Save Changes' : 'Create Code'}
+              {savingForm
+                ? isVi
+                  ? 'Đang lưu...'
+                  : 'Saving...'
+                : formModal.form.id
+                  ? isVi
+                    ? 'Lưu thay đổi'
+                    : 'Save Changes'
+                  : isVi
+                    ? 'Tạo mã'
+                    : 'Create Code'}
             </button>
           </div>
         </form>
@@ -923,8 +1016,12 @@ const AdminDiscountsPage: React.FC = () => {
       {/* Bulk Generate Codes Modal */}
       <AdminDialog
         open={bulkModal.open}
-        title="Bulk Generate Discount Codes"
-        description="Generate up to 100 unique random promotional codes sharing the same configuration."
+        title={isVi ? 'Tạo mã giảm giá hàng loạt' : 'Bulk Generate Discount Codes'}
+        description={
+          isVi
+            ? 'Tạo tối đa 100 mã khuyến mãi ngẫu nhiên dùng chung một cấu hình.'
+            : 'Generate up to 100 unique random promotional codes sharing the same configuration.'
+        }
         onClose={() => setBulkModal((prev) => ({ ...prev, open: false }))}
       >
         <form onSubmit={handleBulkGenerate} style={{ display: 'grid', gap: 12 }}>
@@ -933,7 +1030,7 @@ const AdminDiscountsPage: React.FC = () => {
           )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Prefix</span>
+              <span>{isVi ? 'Tiền tố' : 'Prefix'}</span>
               <input
                 type="text"
                 className={styles.input}
@@ -944,7 +1041,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Count (1–100)</span>
+              <span>{isVi ? 'Số lượng (1–100)' : 'Count (1–100)'}</span>
               <input
                 type="number"
                 className={styles.input}
@@ -956,7 +1053,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Suffix Length</span>
+              <span>{isVi ? 'Độ dài hậu tố' : 'Suffix Length'}</span>
               <input
                 type="number"
                 className={styles.input}
@@ -969,7 +1066,7 @@ const AdminDiscountsPage: React.FC = () => {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Type</span>
+              <span>{isVi ? 'Loại' : 'Type'}</span>
               <select
                 className={styles.input}
                 value={bulkModal.discountType}
@@ -977,12 +1074,12 @@ const AdminDiscountsPage: React.FC = () => {
                   setBulkModal((prev) => ({ ...prev, discountType: e.target.value as DiscountType }))
                 }
               >
-                <option value="percentage">Percentage (%)</option>
-                <option value="fixed">Fixed Amount (VND)</option>
+                <option value="percentage">{isVi ? 'Phần trăm (%)' : 'Percentage (%)'}</option>
+                <option value="fixed">{isVi ? 'Số tiền cố định (VND)' : 'Fixed Amount (VND)'}</option>
               </select>
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Value</span>
+              <span>{isVi ? 'Giá trị' : 'Value'}</span>
               <input
                 type="number"
                 className={styles.input}
@@ -997,7 +1094,7 @@ const AdminDiscountsPage: React.FC = () => {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Uses per Code</span>
+              <span>{isVi ? 'Số lượt mỗi mã' : 'Uses per Code'}</span>
               <input
                 type="number"
                 className={styles.input}
@@ -1009,7 +1106,7 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
             <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              <span>Expires At (UTC)</span>
+              <span>{isVi ? 'Hết hạn lúc (UTC)' : 'Expires At (UTC)'}</span>
               <input
                 type="datetime-local"
                 className={styles.input}
@@ -1025,14 +1122,20 @@ const AdminDiscountsPage: React.FC = () => {
               className={styles.btn}
               onClick={() => setBulkModal((prev) => ({ ...prev, open: false }))}
             >
-              Cancel
+              {isVi ? 'Hủy' : 'Cancel'}
             </button>
             <button
               type="submit"
               className={`${styles.btn} ${styles.btnPrimary}`}
               disabled={savingBulk}
             >
-              {savingBulk ? 'Generating...' : 'Generate Codes'}
+              {savingBulk
+                ? isVi
+                  ? 'Đang tạo...'
+                  : 'Generating...'
+                : isVi
+                  ? 'Tạo mã'
+                  : 'Generate Codes'}
             </button>
           </div>
         </form>
@@ -1041,18 +1144,26 @@ const AdminDiscountsPage: React.FC = () => {
       {/* Redemption History Modal */}
       <AdminDialog
         open={historyModal.open}
-        title={`Redemption History — ${historyModal.discount?.code || ''}`}
-        description="Every checkout reservation, confirmed redemption, and released/expired hold."
+        title={
+          isVi
+            ? `Lịch sử sử dụng — ${historyModal.discount?.code || ''}`
+            : `Redemption History — ${historyModal.discount?.code || ''}`
+        }
+        description={
+          isVi
+            ? 'Mọi lượt giữ chỗ khi thanh toán, xác nhận sử dụng và lượt hủy/hết hạn.'
+            : 'Every checkout reservation, confirmed redemption, and released/expired hold.'
+        }
         onClose={() => setHistoryModal((prev) => ({ ...prev, open: false }))}
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              {historyModal.total} record(s)
+              {isVi ? `${historyModal.total} bản ghi` : `${historyModal.total} record(s)`}
             </span>
             <select
               className={styles.input}
-              aria-label="Filter redemptions by status"
+              aria-label={isVi ? 'Lọc lịch sử theo trạng thái' : 'Filter redemptions by status'}
               value={historyModal.status}
               onChange={(e) => {
                 if (historyModal.discount) {
@@ -1060,11 +1171,11 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               }}
             >
-              <option value="">All Statuses</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="reserved">Reserved</option>
-              <option value="released">Released</option>
-              <option value="expired">Expired</option>
+              <option value="">{isVi ? 'Tất cả trạng thái' : 'All Statuses'}</option>
+              <option value="confirmed">{isVi ? 'Đã xác nhận' : 'Confirmed'}</option>
+              <option value="reserved">{isVi ? 'Đang giữ chỗ' : 'Reserved'}</option>
+              <option value="released">{isVi ? 'Đã hủy giữ' : 'Released'}</option>
+              <option value="expired">{isVi ? 'Hết hạn' : 'Expired'}</option>
             </select>
           </div>
 
@@ -1072,19 +1183,23 @@ const AdminDiscountsPage: React.FC = () => {
             <AdminLoadingSkeleton rows={4} />
           ) : historyModal.items.length === 0 ? (
             <AdminEmptyState
-              title="No redemptions yet"
-              description="Redemptions will appear here once users apply this code at checkout."
+              title={isVi ? 'Chưa có lượt sử dụng nào' : 'No redemptions yet'}
+              description={
+                isVi
+                  ? 'Lịch sử sẽ hiển thị tại đây khi người dùng áp dụng mã này lúc thanh toán.'
+                  : 'Redemptions will appear here once users apply this code at checkout.'
+              }
             />
           ) : (
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>User</th>
-                    <th>Payment</th>
-                    <th>Savings</th>
-                    <th>Status</th>
-                    <th>Date</th>
+                    <th>{isVi ? 'Người dùng' : 'User'}</th>
+                    <th>{isVi ? 'Thanh toán' : 'Payment'}</th>
+                    <th>{isVi ? 'Tiết kiệm' : 'Savings'}</th>
+                    <th>{isVi ? 'Trạng thái' : 'Status'}</th>
+                    <th>{isVi ? 'Thời gian' : 'Date'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1103,16 +1218,23 @@ const AdminDiscountsPage: React.FC = () => {
                       <td style={{ fontSize: 12 }}>
                         <div>-{formatVnd(r.discountAmount)}</div>
                         <div style={{ color: 'var(--text-muted)' }}>
-                          Final: {formatVnd(r.finalAmount)}
+                          {isVi ? 'Thành tiền:' : 'Final:'} {formatVnd(r.finalAmount)}
                         </div>
                       </td>
                       <td>
                         <span className={badgeClassForTone(styles, statusBadgeTone(r.status))}>
-                          {r.status}
+                          {isVi
+                            ? ({
+                                confirmed: 'Đã xác nhận',
+                                reserved: 'Đang giữ chỗ',
+                                released: 'Đã hủy giữ',
+                                expired: 'Hết hạn',
+                              }[r.status] || r.status)
+                            : r.status}
                         </span>
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {new Date(r.confirmedAt || r.createdAt).toLocaleString()}
+                        {new Date(r.confirmedAt || r.createdAt).toLocaleString(isVi ? 'vi-VN' : 'en-US')}
                       </td>
                     </tr>
                   ))}

@@ -151,9 +151,9 @@ const Sidebar = () => {
           )}
           {profile?.role === 'moderator' && (
             <li>
-              <NavLink to="/admin/artist-applications" className={navItemClass}>
+              <NavLink to="/moderator" className={navItemClass}>
                 <Icon name="AlertTriangle" size={20} />
-                <span>Moderation Panel</span>
+                <span>{t('common.moderationCenter', { defaultValue: 'Moderation Center' })}</span>
               </NavLink>
             </li>
           )}

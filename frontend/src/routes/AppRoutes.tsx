@@ -16,6 +16,7 @@ import AdminLayout from '@/pages/Admin/AdminLayout';
 import AdminDashboardPage from '@/pages/Admin/AdminDashboardPage';
 import AdminAnalyticsPage from '@/pages/Admin/AdminAnalyticsPage';
 import AdminUsersPage from '@/pages/Admin/AdminUsersPage';
+import AdminModeratorsPage from '@/pages/Admin/AdminModeratorsPage';
 import AdminArtistsPage from '@/pages/Admin/AdminArtistsPage';
 import AdminMusicPage from '@/pages/Admin/AdminMusicPage';
 import AdminTrackDetailPage from '@/pages/Admin/AdminTrackDetailPage';
@@ -36,6 +37,9 @@ import MessagesPage from '@/pages/Messages/MessagesPage';
 import ArtistAnalyticsPage from '@/pages/Artist/ArtistAnalyticsPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
+import { ModeratorProtectedRoute } from './guards/ModeratorProtectedRoute';
+import ModeratorLayout from '@/pages/Moderator/ModeratorLayout';
+import ModeratorViews from '@/pages/Moderator/ModeratorViews';
 import { ArtistProtectedRoute } from './guards/ArtistProtectedRoute';
 import { ListenerProtectedRoute } from './guards/ListenerProtectedRoute';
 
@@ -85,32 +89,44 @@ export const AppRoutes: React.FC = () => {
           </Route>
         </Route>
 
-        {/* Protected administrator & moderator routes */}
-        <Route element={<AdminProtectedRoute allowedRoles={['admin', 'moderator']} />}>
+        {/* Dedicated Moderator Trust & Safety Workspace (separate from Admin) */}
+        <Route element={<ModeratorProtectedRoute />}>
+          <Route path="/moderator" element={<ModeratorLayout />}>
+            <Route index element={<ModeratorViews section="overview" />} />
+            <Route path="tasks" element={<ModeratorViews section="tasks" />} />
+            <Route path="pending" element={<ModeratorViews section="pending" />} />
+            <Route path="tracks" element={<ModeratorViews section="tracks" />} />
+            <Route path="tracks/:id" element={<ModeratorViews section="track-detail" />} />
+            <Route path="reports" element={<ModeratorViews section="reports" />} />
+            <Route path="reports/:id" element={<ModeratorViews section="report-detail" />} />
+            <Route path="playlists" element={<ModeratorViews section="playlists" />} />
+            <Route path="copyright" element={<ModeratorViews section="copyright" />} />
+            <Route path="artist-verification" element={<ModeratorViews section="artist-verification" />} />
+            <Route path="users" element={<ModeratorViews section="users" />} />
+            <Route path="suspended" element={<ModeratorViews section="suspended" />} />
+            <Route path="history" element={<ModeratorViews section="history" />} />
+            <Route path="analytics" element={<ModeratorViews section="analytics" />} />
+          </Route>
+        </Route>
+
+        {/* Protected administrator-only routes (Moderators cannot enter /admin) */}
+        <Route element={<AdminProtectedRoute allowedRoles={['admin']} redirectTo="/moderator" />}>
           <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminDashboardPage />} />
+            <Route path="analytics" element={<AdminAnalyticsPage />} />
+            <Route path="users" element={<AdminUsersPage />} />
+            <Route path="moderators" element={<AdminModeratorsPage />} />
+            <Route path="artists" element={<AdminArtistsPage />} />
             <Route path="artist-applications" element={<AdminArtistApplicationsPage />} />
             <Route path="music-reports" element={<AdminMusicReportsPage />} />
-            <Route
-              element={
-                <AdminProtectedRoute
-                  allowedRoles={['admin']}
-                  redirectTo="/admin/artist-applications"
-                />
-              }
-            >
-              <Route index element={<AdminDashboardPage />} />
-              <Route path="analytics" element={<AdminAnalyticsPage />} />
-              <Route path="users" element={<AdminUsersPage />} />
-              <Route path="artists" element={<AdminArtistsPage />} />
-              <Route path="music" element={<AdminMusicPage />} />
-              <Route path="tracks/:id" element={<AdminTrackDetailPage />} />
-              <Route path="playlists" element={<AdminPlaylistsPage />} />
-              <Route path="playlists/:id" element={<AdminPlaylistDetailPage />} />
-              <Route path="premium" element={<AdminPremiumSection />} />
-              <Route path="discounts" element={<AdminDiscountsPage />} />
-              <Route path="backups" element={<AdminBackupsPage />} />
-              <Route path="audit-logs" element={<AdminAuditLogsPage />} />
-            </Route>
+            <Route path="music" element={<AdminMusicPage />} />
+            <Route path="tracks/:id" element={<AdminTrackDetailPage />} />
+            <Route path="playlists" element={<AdminPlaylistsPage />} />
+            <Route path="playlists/:id" element={<AdminPlaylistDetailPage />} />
+            <Route path="premium" element={<AdminPremiumSection />} />
+            <Route path="discounts" element={<AdminDiscountsPage />} />
+            <Route path="backups" element={<AdminBackupsPage />} />
+            <Route path="audit-logs" element={<AdminAuditLogsPage />} />
           </Route>
         </Route>
       </Route>

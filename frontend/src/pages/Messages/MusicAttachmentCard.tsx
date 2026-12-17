@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { setCurrentTrack, setIsPlaying, togglePlay } from '../../store/playerSlice';
 import { openPremiumGate } from '../../store/uiSlice';
@@ -30,6 +31,8 @@ export const MusicAttachmentCard: React.FC<MusicAttachmentCardProps> = ({
   metadata,
   isOwn,
 }) => {
+  const { i18n } = useTranslation();
+  const isVi = (i18n.resolvedLanguage || i18n.language || '').startsWith('vi');
   const dispatch = useDispatch();
   const { profile } = useAuth();
   const currentTrack = useSelector((state: RootState) => state.player.currentTrack);
@@ -72,7 +75,7 @@ export const MusicAttachmentCard: React.FC<MusicAttachmentCardProps> = ({
         id: meta.trackId,
         title: meta.title,
         artistId: meta.artistId || '',
-        artistName: meta.artistName || 'Unknown Artist',
+        artistName: meta.artistName || (isVi ? 'Nghệ sĩ chưa rõ' : 'Unknown Artist'),
         audioUrl: meta.audioUrl || '',
         coverUrl: meta.coverUrl || undefined,
         duration: meta.duration || 0,
@@ -101,7 +104,7 @@ export const MusicAttachmentCard: React.FC<MusicAttachmentCardProps> = ({
         </div>
         <div className={styles.musicCardMeta}>
           <span className={styles.musicCardBadge}>
-            TRACK
+            {isVi ? 'BÀI HÁT' : 'TRACK'}
             {meta.duration ? ` · ${formatDuration(meta.duration)}` : ''}
           </span>
           <strong className={styles.musicCardTitle}>{meta.title}</strong>
@@ -140,11 +143,14 @@ export const MusicAttachmentCard: React.FC<MusicAttachmentCardProps> = ({
         </div>
         <div className={styles.musicCardMeta}>
           <span className={styles.musicCardBadge}>
-            PLAYLIST · {meta.trackCount ?? 0} tracks
+            {isVi
+              ? `DANH SÁCH PHÁT · ${meta.trackCount ?? 0} bài hát`
+              : `PLAYLIST · ${meta.trackCount ?? 0} tracks`}
           </span>
           <strong className={styles.musicCardTitle}>{meta.name}</strong>
           <span className={styles.musicCardSub}>
-            by {meta.ownerName || meta.ownerUsername || 'Resonance user'}
+            {isVi ? 'bởi ' : 'by '}
+            {meta.ownerName || meta.ownerUsername || (isVi ? 'Người dùng Resonance' : 'Resonance user')}
           </span>
         </div>
         <span className={styles.musicCardArrow} aria-hidden="true">
@@ -176,11 +182,12 @@ export const MusicAttachmentCard: React.FC<MusicAttachmentCardProps> = ({
         </div>
         <div className={styles.musicCardMeta}>
           <span className={styles.musicCardBadge}>
-            ARTIST{meta.isVerified ? ' · VERIFIED' : ''}
+            {isVi ? 'NGHỆ SĨ' : 'ARTIST'}
+            {meta.isVerified ? (isVi ? ' · ĐÃ XÁC MINH' : ' · VERIFIED') : ''}
           </span>
           <strong className={styles.musicCardTitle}>{meta.name}</strong>
           <span className={styles.musicCardSub}>
-            {meta.genre || (meta.username ? `@${meta.username}` : 'Resonance Artist')}
+            {meta.genre || (meta.username ? `@${meta.username}` : isVi ? 'Nghệ sĩ Resonance' : 'Resonance Artist')}
           </span>
         </div>
         <span className={styles.musicCardArrow} aria-hidden="true">

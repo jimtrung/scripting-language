@@ -198,6 +198,17 @@ export class AdminController {
       newRole: body?.role,
       ip: getClientIp(req),
     });
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: 'user_updated',
+        targetType: 'user',
+        targetId: id,
+        details: { role: body?.role, isVerified: body?.isVerified ?? body?.is_verified },
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
     return result;
   }
 
@@ -211,6 +222,17 @@ export class AdminController {
       targetUserId: id,
       ip: getClientIp(req),
     });
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: 'user_status_updated',
+        targetType: 'user',
+        targetId: id,
+        details: body || {},
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
     return result;
   }
 
@@ -284,6 +306,17 @@ export class AdminController {
       newRole: body?.role,
       ip: getClientIp(req),
     });
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: 'user_role_updated',
+        targetType: 'user',
+        targetId: id,
+        details: { role: body?.role },
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
     return result;
   }
 
@@ -341,6 +374,7 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   async handleModerationAction(body, req) {
     const actor = await requireRole(req, ['admin', 'moderator']);
+    const result = await this.adminService.handleModerationAction(body || {});
     logSecurityEvent('admin_moderation_action', {
       actorId: actor.userId,
       actorRole: actor.role,
@@ -348,7 +382,18 @@ export class AdminController {
       targetId: body?.id,
       ip: getClientIp(req),
     });
-    return this.adminService.handleModerationAction(body || {});
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: `moderation_${String(body?.action || 'action').toLowerCase()}`,
+        targetType: body?.targetType || 'moderation',
+        targetId: body?.id || null,
+        details: { action: body?.action, reason: body?.reason || null },
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
+    return result;
   }
 
   @Get('artist-applications')
@@ -375,6 +420,17 @@ export class AdminController {
       action: body?.action,
       ip: getClientIp(req),
     });
+    await this.analyticsService
+      .recordAuditLog({
+        actorId: actor.userId,
+        actorRole: actor.role,
+        action: `artist_application_${String(body?.action || 'reviewed').toLowerCase()}`,
+        targetType: 'artist_application',
+        targetId: id,
+        details: { action: body?.action, notes: body?.notes || null },
+        ipAddress: getClientIp(req),
+      })
+      .catch(() => {});
     return result;
   }
 

@@ -22,7 +22,9 @@ type PerfTab =
   | 'losingPopularity';
 
 const AdminMusicPage = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
+  const locale = isVi ? 'vi-VN' : 'en-US';
   const { notify } = useAdminToast();
   const [rangeQuery, setRangeQuery] = useState<AnalyticsRangeQuery>({ range: '30d' });
   const [data, setData] = useState<any>(null);
@@ -39,6 +41,27 @@ const AdminMusicPage = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const statusLabel = (raw?: string) => {
+    const k = String(raw || 'published').toLowerCase();
+    if (isVi) {
+      if (k === 'published') return 'Đã phát hành';
+      if (k === 'hidden') return 'Đã ẩn';
+      if (k === 'removed') return 'Đã gỡ';
+    } else {
+      if (k === 'published') return 'Published';
+      if (k === 'hidden') return 'Hidden';
+      if (k === 'removed') return 'Removed';
+    }
+    return raw || '';
+  };
+
+  const formatGenre = (genre?: string) =>
+    !genre || genre === 'Uncategorized'
+      ? isVi
+        ? 'Chưa phân loại'
+        : 'Uncategorized'
+      : genre;
+
   const load = useCallback(async () => {
     try {
       setLoading(true);
@@ -54,11 +77,14 @@ const AdminMusicPage = () => {
       });
       setData(res);
     } catch (err: any) {
-      setError(err?.response?.data?.message || t('admin.music.loadError'));
+      setError(
+        err?.response?.data?.message ||
+          (isVi ? 'Không thể tải thống kê bài hát' : 'Failed to load track analytics'),
+      );
     } finally {
       setLoading(false);
     }
-  }, [rangeQuery, page, search, statusFilter, sortBy, sortDir, t]);
+  }, [rangeQuery, page, search, statusFilter, sortBy, sortDir, isVi]);
 
   useEffect(() => {
     load();
@@ -79,11 +105,19 @@ const AdminMusicPage = () => {
     setBusy(true);
     try {
       await adminApi.deleteTrack(deleteTarget.id);
-      notify(`Deleted track "${deleteTarget.title}"`, 'success');
+      notify(
+        isVi
+          ? `Đã xóa bài hát "${deleteTarget.title}"`
+          : `Deleted track "${deleteTarget.title}"`,
+        'success',
+      );
       setDeleteTarget(null);
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to delete track', 'error');
+      notify(
+        err?.response?.data?.message || (isVi ? 'Không thể xóa bài hát' : 'Failed to delete track'),
+        'error',
+      );
     } finally {
       setBusy(false);
     }
@@ -99,11 +133,17 @@ const AdminMusicPage = () => {
         status: editForm.status,
         isPremiumOnly: editForm.isPremiumOnly,
       });
-      notify(`Updated "${editForm.title}"`, 'success');
+      notify(
+        isVi ? `Đã cập nhật "${editForm.title}"` : `Updated "${editForm.title}"`,
+        'success',
+      );
       setEditTarget(null);
       await load();
     } catch (err: any) {
-      notify(err?.response?.data?.message || 'Failed to update track', 'error');
+      notify(
+        err?.response?.data?.message || (isVi ? 'Không thể cập nhật bài hát' : 'Failed to update track'),
+        'error',
+      );
     } finally {
       setBusy(false);
     }
@@ -127,20 +167,44 @@ const AdminMusicPage = () => {
               : Number(r.totalStreams || 0),
   }));
 
+  const perfTabs: Array<[PerfTab, string]> = isVi
+    ? [
+        ['mostStreamed', 'Nghe nhiều nhất'],
+        ['leastStreamed', 'Nghe ít nhất'],
+        ['mostLiked', 'Yêu thích nhất'],
+        ['mostSkipped', 'Bỏ qua nhiều nhất'],
+        ['highestCompletion', 'Hoàn thành cao nhất'],
+        ['gainingPopularity', 'Đang tăng mạnh'],
+        ['losingPopularity', 'Đang giảm'],
+      ]
+    : [
+        ['mostStreamed', 'Most Streamed'],
+        ['leastStreamed', 'Least Streamed'],
+        ['mostLiked', 'Most Liked'],
+        ['mostSkipped', 'Most Skipped'],
+        ['highestCompletion', 'Top Completion'],
+        ['gainingPopularity', 'Trending Up'],
+        ['losingPopularity', 'Trending Down'],
+      ];
+
   return (
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>TRACK ANALYTICS &amp; CATALOG</span>
+          <span className={styles.pageOverline}>
+            {isVi ? 'THỐNG KÊ BÀI HÁT & KHO NHẠC' : 'TRACK ANALYTICS & CATALOG'}
+          </span>
           <h2 className={styles.pageTitle}>{t('common.manageMusic')}</h2>
           <p className={styles.pageSub}>
-            Inspect track streams, completion/skip rates, likes, playlist adds, and moderate metadata.
+            {isVi
+              ? 'Theo dõi lượt phát, tỷ lệ nghe hết/bỏ qua, lượt thích, lượt thêm vào danh sách phát và quản lý thông tin bài hát.'
+              : 'Inspect track streams, completion/skip rates, likes, playlist adds, and moderate metadata.'}
           </p>
         </div>
         <div className={styles.toolbar}>
           <DateRangeFilter value={rangeQuery} onChange={(q) => { setRangeQuery(q); setPage(1); }} />
           <button type="button" className={styles.btn} onClick={load} disabled={loading}>
-            Refresh
+            {isVi ? 'Làm mới' : 'Refresh'}
           </button>
         </div>
       </header>
@@ -151,19 +215,11 @@ const AdminMusicPage = () => {
       {!loading && data?.performance && (
         <section className={styles.card} style={{ marginBottom: 16 }}>
           <div className={styles.cardHeader}>
-            <h3 className={styles.cardTitle}>Track Performance Rankings</h3>
+            <h3 className={styles.cardTitle}>
+              {isVi ? 'Bảng xếp hạng hiệu suất bài hát' : 'Track Performance Rankings'}
+            </h3>
             <div className={styles.toolbar}>
-              {(
-                [
-                  ['mostStreamed', 'Most Streamed'],
-                  ['leastStreamed', 'Least Streamed'],
-                  ['mostLiked', 'Most Liked'],
-                  ['mostSkipped', 'Most Skipped'],
-                  ['highestCompletion', 'Top Completion'],
-                  ['gainingPopularity', 'Trending Up'],
-                  ['losingPopularity', 'Trending Down'],
-                ] as Array<[PerfTab, string]>
-              ).map(([key, label]) => (
+              {perfTabs.map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
@@ -181,8 +237,8 @@ const AdminMusicPage = () => {
               perfTab === 'mostSkipped' || perfTab === 'highestCompletion'
                 ? `${v}%`
                 : perfTab === 'mostLiked'
-                  ? `${v} likes`
-                  : `${v.toLocaleString()} streams`
+                  ? `${v.toLocaleString(locale)} ${isVi ? 'lượt thích' : 'likes'}`
+                  : `${v.toLocaleString(locale)} ${isVi ? 'lượt phát' : 'streams'}`
             }
           />
         </section>
@@ -195,7 +251,7 @@ const AdminMusicPage = () => {
             <input
               type="search"
               className={styles.input}
-              placeholder="Search title, artist..."
+              placeholder={isVi ? 'Tìm tên bài hát, nghệ sĩ...' : 'Search title, artist...'}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -204,43 +260,64 @@ const AdminMusicPage = () => {
             />
             <select
               className={styles.select}
-              aria-label="Filter by status"
+              aria-label={isVi ? 'Lọc theo trạng thái' : 'Filter by status'}
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
                 setPage(1);
               }}
             >
-              <option value="all">All Statuses</option>
-              <option value="published">Published</option>
-              <option value="hidden">Hidden</option>
-              <option value="removed">Removed</option>
+              <option value="all">{isVi ? 'Tất cả trạng thái' : 'All Statuses'}</option>
+              <option value="published">{isVi ? 'Đã phát hành' : 'Published'}</option>
+              <option value="hidden">{isVi ? 'Đã ẩn' : 'Hidden'}</option>
+              <option value="removed">{isVi ? 'Đã gỡ' : 'Removed'}</option>
             </select>
           </div>
-          <span className={styles.monoCell}>{pagination.total.toLocaleString()} tracks</span>
+          <span className={styles.monoCell}>
+            {pagination.total.toLocaleString(locale)} {isVi ? 'bài hát' : 'tracks'}
+          </span>
         </div>
 
         {loading ? (
           <AdminLoadingSkeleton rows={6} />
         ) : items.length === 0 ? (
-          <AdminEmptyState title="No tracks found" description="Adjust your search or filter criteria." />
+          <AdminEmptyState
+            title={isVi ? 'Không tìm thấy bài hát nào' : 'No tracks found'}
+            description={isVi ? 'Hãy thử thay đổi từ khóa hoặc bộ lọc.' : 'Adjust your search or filter criteria.'}
+          />
         ) : (
           <>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th onClick={() => toggleSort('title')} style={{ cursor: 'pointer' }}>Track</th>
-                    <th>Genre</th>
-                    <th onClick={() => toggleSort('total_streams')} style={{ cursor: 'pointer' }}>Streams</th>
-                    <th onClick={() => toggleSort('unique_listeners')} style={{ cursor: 'pointer' }}>Listeners</th>
-                    <th onClick={() => toggleSort('duration')} style={{ cursor: 'pointer' }}>Listen Time</th>
-                    <th onClick={() => toggleSort('completion_rate')} style={{ cursor: 'pointer' }}>Complete %</th>
-                    <th onClick={() => toggleSort('skip_rate')} style={{ cursor: 'pointer' }}>Skip %</th>
-                    <th onClick={() => toggleSort('likes')} style={{ cursor: 'pointer' }}>Likes</th>
-                    <th onClick={() => toggleSort('playlists')} style={{ cursor: 'pointer' }}>Playlists</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th onClick={() => toggleSort('title')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Bài hát' : 'Track'}
+                    </th>
+                    <th>{isVi ? 'Thể loại' : 'Genre'}</th>
+                    <th onClick={() => toggleSort('total_streams')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Lượt phát' : 'Streams'}
+                    </th>
+                    <th onClick={() => toggleSort('unique_listeners')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Người nghe' : 'Listeners'}
+                    </th>
+                    <th onClick={() => toggleSort('duration')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Thời gian nghe' : 'Listen Time'}
+                    </th>
+                    <th onClick={() => toggleSort('completion_rate')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Nghe hết %' : 'Complete %'}
+                    </th>
+                    <th onClick={() => toggleSort('skip_rate')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Bỏ qua %' : 'Skip %'}
+                    </th>
+                    <th onClick={() => toggleSort('likes')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Yêu thích' : 'Likes'}
+                    </th>
+                    <th onClick={() => toggleSort('playlists')} style={{ cursor: 'pointer' }}>
+                      {isVi ? 'Danh sách phát' : 'Playlists'}
+                    </th>
+                    <th>{isVi ? 'Trạng thái' : 'Status'}</th>
+                    <th>{isVi ? 'Thao tác' : 'Actions'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -257,17 +334,17 @@ const AdminMusicPage = () => {
                           {tr.artistName}
                         </div>
                       </td>
-                      <td>{tr.genre}</td>
-                      <td className={styles.monoCell}>{Number(tr.totalStreams || 0).toLocaleString()}</td>
-                      <td className={styles.monoCell}>{Number(tr.uniqueListeners || 0).toLocaleString()}</td>
-                      <td className={styles.monoCell}>{formatDurationCompact(tr.totalListenDuration)}</td>
+                      <td>{formatGenre(tr.genre)}</td>
+                      <td className={styles.monoCell}>{Number(tr.totalStreams || 0).toLocaleString(locale)}</td>
+                      <td className={styles.monoCell}>{Number(tr.uniqueListeners || 0).toLocaleString(locale)}</td>
+                      <td className={styles.monoCell}>{formatDurationCompact(tr.totalListenDuration, i18n.language)}</td>
                       <td className={styles.monoCell}>{tr.completionRate}%</td>
                       <td className={styles.monoCell}>{tr.skipRate}%</td>
                       <td className={styles.monoCell}>{tr.likeCount}</td>
                       <td className={styles.monoCell}>{tr.playlistAdditions}</td>
                       <td>
                         <span className={badgeClassForTone(styles, getStatusBadgeTone(tr.status))}>
-                          {tr.status}
+                          {statusLabel(tr.status)}
                         </span>
                       </td>
                       <td>
@@ -285,14 +362,14 @@ const AdminMusicPage = () => {
                               });
                             }}
                           >
-                            Edit
+                            {isVi ? 'Sửa' : 'Edit'}
                           </button>
                           <button
                             type="button"
                             className={`${styles.btn} ${styles.btnDanger}`}
                             onClick={() => setDeleteTarget(tr)}
                           >
-                            Delete
+                            {isVi ? 'Xóa' : 'Delete'}
                           </button>
                         </div>
                       </td>
@@ -314,20 +391,20 @@ const AdminMusicPage = () => {
       {editTarget && (
         <AdminDialog
           open
-          title={`Edit Track: ${editTarget.title}`}
-          description="Update track metadata or publication status."
+          title={isVi ? `Chỉnh sửa bài hát: ${editTarget.title}` : `Edit Track: ${editTarget.title}`}
+          description={isVi ? 'Cập nhật thông tin bài hát hoặc trạng thái phát hành.' : 'Update track metadata or publication status.'}
           onClose={() => setEditTarget(null)}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
             <input
               className={styles.input}
-              placeholder="Title"
+              placeholder={isVi ? 'Tiêu đề bài hát' : 'Title'}
               value={editForm.title}
               onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
             />
             <input
               className={styles.input}
-              placeholder="Genre"
+              placeholder={isVi ? 'Thể loại' : 'Genre'}
               value={editForm.genre}
               onChange={(e) => setEditForm((f) => ({ ...f, genre: e.target.value }))}
             />
@@ -336,9 +413,9 @@ const AdminMusicPage = () => {
               value={editForm.status}
               onChange={(e) => setEditForm((f) => ({ ...f, status: e.target.value }))}
             >
-              <option value="published">Published</option>
-              <option value="hidden">Hidden</option>
-              <option value="removed">Removed</option>
+              <option value="published">{isVi ? 'Đã phát hành' : 'Published'}</option>
+              <option value="hidden">{isVi ? 'Đã ẩn' : 'Hidden'}</option>
+              <option value="removed">{isVi ? 'Đã gỡ' : 'Removed'}</option>
             </select>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem' }}>
               <input
@@ -346,14 +423,14 @@ const AdminMusicPage = () => {
                 checked={editForm.isPremiumOnly}
                 onChange={(e) => setEditForm((f) => ({ ...f, isPremiumOnly: e.target.checked }))}
               />
-              Premium exclusive track
+              {isVi ? 'Bài hát độc quyền cho Premium' : 'Premium exclusive track'}
             </label>
             <div className={styles.toolbar} style={{ justifyContent: 'flex-end', marginTop: 8 }}>
               <button type="button" className={styles.btn} onClick={() => setEditTarget(null)} disabled={busy}>
-                Cancel
+                {isVi ? 'Hủy' : 'Cancel'}
               </button>
               <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleSaveEdit} disabled={busy}>
-                {busy ? 'Saving...' : 'Save Changes'}
+                {busy ? (isVi ? 'Đang lưu...' : 'Saving...') : (isVi ? 'Lưu thay đổi' : 'Save Changes')}
               </button>
             </div>
           </div>
@@ -363,9 +440,13 @@ const AdminMusicPage = () => {
       {deleteTarget && (
         <ConfirmDialog
           open
-          title="Delete Track"
-          description={`Permanently remove "${deleteTarget.title}"? This action is audited and cannot be undone.`}
-          confirmLabel={busy ? 'Deleting...' : 'Delete'}
+          title={isVi ? 'Xóa bài hát' : 'Delete Track'}
+          description={
+            isVi
+              ? `Xóa vĩnh viễn "${deleteTarget.title}"? Hành động này sẽ được ghi vào nhật ký kiểm tra và không thể hoàn tác.`
+              : `Permanently remove "${deleteTarget.title}"? This action is audited and cannot be undone.`
+          }
+          confirmLabel={busy ? (isVi ? 'Đang xóa...' : 'Deleting...') : (isVi ? 'Xóa' : 'Delete')}
           danger
           busy={busy}
           onCancel={() => setDeleteTarget(null)}

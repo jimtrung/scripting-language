@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { messagingApi } from '../../api/messaging.api';
 import { getMessagingSocket } from '../../services/messagingSocket';
@@ -45,32 +46,38 @@ function formatMessageTime(iso: string | null | undefined): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function formatRelativeTime(iso: string | null | undefined): string {
+function formatRelativeTime(iso: string | null | undefined, isVi = false): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const diffMs = Date.now() - d.getTime();
   const diffMin = Math.floor(diffMs / 60_000);
-  if (diffMin < 1) return 'now';
-  if (diffMin < 60) return `${diffMin}m`;
+  if (diffMin < 1) return isVi ? 'vừa xong' : 'now';
+  if (diffMin < 60) return isVi ? `${diffMin} phút` : `${diffMin}m`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h`;
+  if (diffHr < 24) return isVi ? `${diffHr} giờ` : `${diffHr}h`;
   const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 7) return `${diffDay}d`;
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  if (diffDay < 7) return isVi ? `${diffDay} ngày` : `${diffDay}d`;
+  return d.toLocaleDateString(isVi ? 'vi-VN' : 'en-US', { month: 'short', day: 'numeric' });
 }
 
-function formatDateHeading(iso: string): string {
+function formatDateHeading(iso: string, isVi = false): string {
   const d = new Date(iso);
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return 'Today';
-  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  if (d.toDateString() === today.toDateString()) return isVi ? 'Hôm nay' : 'Today';
+  if (d.toDateString() === yesterday.toDateString()) return isVi ? 'Hôm qua' : 'Yesterday';
+  return d.toLocaleDateString(isVi ? 'vi-VN' : 'en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 const MessagesPage: React.FC = () => {
+  const { i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
   const { conversationId: routeConversationId } = useParams<{ conversationId?: string }>();
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -476,12 +483,12 @@ const MessagesPage: React.FC = () => {
       data-testid="messages-page"
     >
       {/* Left Sidebar: Conversation List */}
-      <section className={styles.sidebarPane} aria-label="Conversations">
+      <section className={styles.sidebarPane} aria-label={isVi ? 'Cuộc trò chuyện' : 'Conversations'}>
         <header className={styles.sidebarHeader}>
           <div className={styles.sidebarTitleGroup}>
-            <span className={styles.overline}>DIRECT</span>
+            <span className={styles.overline}>{isVi ? 'TRỰC TIẾP' : 'DIRECT'}</span>
             <div className={styles.titleRow}>
-              <h1 className={styles.pageTitle}>Messages</h1>
+              <h1 className={styles.pageTitle}>{isVi ? 'Tin nhắn' : 'Messages'}</h1>
               {totalUnreadCount > 0 && (
                 <span className={styles.totalUnreadPill} aria-label={`${totalUnreadCount} unread`}>
                   {totalUnreadCount}
@@ -495,9 +502,13 @@ const MessagesPage: React.FC = () => {
               type="button"
               className={styles.iconBtn}
               onClick={() => dispatch(setSoundEnabled(!soundEnabled))}
-              aria-label={soundEnabled ? 'Mute notification sound' : 'Enable notification sound'}
+              aria-label={
+                soundEnabled
+                  ? isVi ? 'Tắt âm thông báo' : 'Mute notification sound'
+                  : isVi ? 'Bật âm thông báo' : 'Enable notification sound'
+              }
               aria-pressed={soundEnabled}
-              title={soundEnabled ? 'Sound on' : 'Sound off'}
+              title={soundEnabled ? (isVi ? 'Đang bật âm' : 'Sound on') : (isVi ? 'Đang tắt âm' : 'Sound off')}
             >
               <Icon name={soundEnabled ? 'Bell' : 'BellOff'} size={18} />
             </button>
@@ -505,8 +516,8 @@ const MessagesPage: React.FC = () => {
               type="button"
               className={`${styles.iconBtn} ${styles.iconBtnPrimary}`}
               onClick={() => setShowNewChatModal(true)}
-              aria-label="New message"
-              title="New message"
+              aria-label={isVi ? 'Tin nhắn mới' : 'New message'}
+              title={isVi ? 'Tin nhắn mới' : 'New message'}
             >
               <Icon name="Plus" size={18} />
             </button>
@@ -518,17 +529,17 @@ const MessagesPage: React.FC = () => {
           <input
             type="search"
             className={styles.searchInput}
-            placeholder="Search by username..."
+            placeholder={isVi ? 'Tìm theo tên đăng nhập...' : 'Search by username...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Search conversations by username"
+            aria-label={isVi ? 'Tìm cuộc trò chuyện theo tên đăng nhập' : 'Search conversations by username'}
           />
           {searchQuery && (
             <button
               type="button"
               className={styles.clearSearchBtn}
               onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
+              aria-label={isVi ? 'Xóa tìm kiếm' : 'Clear search'}
             >
               <Icon name="Close" size={14} />
             </button>
@@ -537,13 +548,13 @@ const MessagesPage: React.FC = () => {
 
         {connectionStatus === 'reconnecting' && (
           <div className={styles.connectionBanner} role="status">
-            Reconnecting to live messaging…
+            {isVi ? 'Đang kết nối lại hệ thống tin nhắn trực tiếp…' : 'Reconnecting to live messaging…'}
           </div>
         )}
 
         <div className={styles.conversationList} role="list">
           {conversationsLoading && conversations.length === 0 ? (
-            <div className={styles.skeletonList} aria-busy="true" aria-label="Loading conversations">
+            <div className={styles.skeletonList} aria-busy="true" aria-label={isVi ? 'Đang tải cuộc trò chuyện' : 'Loading conversations'}>
               {[0, 1, 2, 3, 4].map((i) => (
                 <div key={i} className={styles.skeletonRow}>
                   <div className={styles.skeletonAvatar} />
@@ -559,21 +570,25 @@ const MessagesPage: React.FC = () => {
               <Icon name="AlertTriangle" size={32} />
               <p>{conversationsError}</p>
               <Button size="sm" onClick={reloadConversations}>
-                Retry
+                {isVi ? 'Thử lại' : 'Retry'}
               </Button>
             </div>
           ) : filteredConversations.length === 0 ? (
             <div className={styles.emptyInbox}>
               <Icon name="Message" size={36} />
-              <h2>{searchQuery ? 'No matching conversations' : 'No messages yet'}</h2>
+              <h2>
+                {searchQuery
+                  ? isVi ? 'Không có cuộc trò chuyện phù hợp' : 'No matching conversations'
+                  : isVi ? 'Chưa có tin nhắn nào' : 'No messages yet'}
+              </h2>
               <p>
                 {searchQuery
-                  ? 'Try a different username or start a new chat.'
-                  : 'Message listeners and artists, and share tracks right in chat.'}
+                  ? isVi ? 'Thử tên đăng nhập khác hoặc bắt đầu cuộc trò chuyện mới.' : 'Try a different username or start a new chat.'
+                  : isVi ? 'Nhắn tin với người nghe và nghệ sĩ, chia sẻ bài hát ngay trong cuộc trò chuyện.' : 'Message listeners and artists, and share tracks right in chat.'}
               </p>
               <Button size="sm" onClick={() => setShowNewChatModal(true)}>
                 <Icon name="Plus" size={16} />
-                Start a conversation
+                {isVi ? 'Bắt đầu cuộc trò chuyện' : 'Start a conversation'}
               </Button>
             </div>
           ) : (
@@ -617,10 +632,10 @@ const MessagesPage: React.FC = () => {
                     <div className={styles.convBody}>
                       <div className={styles.convTopLine}>
                         <span className={styles.convName}>
-                          {p?.name || p?.username || 'Unknown user'}
+                          {p?.name || p?.username || (isVi ? 'Người dùng ẩn danh' : 'Unknown user')}
                         </span>
                         <span className={styles.convTime}>
-                          {formatRelativeTime(conv.lastMessageAt)}
+                          {formatRelativeTime(conv.lastMessageAt, isVi)}
                         </span>
                       </div>
 
@@ -630,10 +645,10 @@ const MessagesPage: React.FC = () => {
                             conv.unreadCount > 0 ? styles.convPreviewUnread : ''
                           }`}
                         >
-                          {conv.lastMessage?.senderId === currentUserId ? 'You: ' : ''}
+                          {conv.lastMessage?.senderId === currentUserId ? (isVi ? 'Bạn: ' : 'You: ') : ''}
                           {conv.lastMessage?.previewText ||
                             conv.lastMessage?.content ||
-                            'Start the conversation'}
+                            (isVi ? 'Bắt đầu cuộc trò chuyện' : 'Start the conversation')}
                         </span>
 
                         <span className={styles.convIndicators}>
@@ -671,14 +686,15 @@ const MessagesPage: React.FC = () => {
               <Icon name="Message" size={40} />
             </div>
             <p className={styles.overline}>RESONANCE DIRECT</p>
-            <h2>Select a conversation</h2>
+            <h2>{isVi ? 'Chọn một cuộc trò chuyện' : 'Select a conversation'}</h2>
             <p className={styles.emptyChatSub}>
-              Send direct messages, share tracks straight to the player, or swap playlists with
-              friends and artists.
+              {isVi
+                ? 'Gửi tin nhắn trực tiếp, chia sẻ bài hát phát ngay trên trình phát hoặc trao đổi danh sách phát với bạn bè và nghệ sĩ.'
+                : 'Send direct messages, share tracks straight to the player, or swap playlists with friends and artists.'}
             </p>
             <Button onClick={() => setShowNewChatModal(true)}>
               <Icon name="Plus" size={16} />
-              New Message
+              {isVi ? 'Tin nhắn mới' : 'New Message'}
             </Button>
           </div>
         ) : (
@@ -734,13 +750,17 @@ const MessagesPage: React.FC = () => {
                     </div>
                     <p className={styles.chatUserStatus}>
                       {activePresence?.online ? (
-                        <span className={styles.statusOnline}>Online</span>
+                        <span className={styles.statusOnline}>
+                          {isVi ? 'Đang hoạt động' : 'Online'}
+                        </span>
                       ) : activePresence?.lastSeenAt ? (
-                        `Last seen ${formatRelativeTime(activePresence.lastSeenAt)}`
+                        isVi
+                          ? `Hoạt động ${formatRelativeTime(activePresence.lastSeenAt, true)} trước`
+                          : `Last seen ${formatRelativeTime(activePresence.lastSeenAt, false)}`
                       ) : activeParticipant?.username ? (
                         `@${activeParticipant.username}`
                       ) : (
-                        'Offline'
+                        isVi ? 'Ngoại tuyến' : 'Offline'
                       )}
                     </p>
                   </div>
@@ -796,7 +816,7 @@ const MessagesPage: React.FC = () => {
                             onClick={() => setConvMenuOpen(false)}
                           >
                             <Icon name="User" size={15} />
-                            View profile
+                            {isVi ? 'Xem hồ sơ' : 'View profile'}
                           </Link>
                         )}
                         <button
@@ -806,7 +826,7 @@ const MessagesPage: React.FC = () => {
                           onClick={() => handleMarkUnread(activeConversation)}
                         >
                           <Icon name="Mail" size={15} />
-                          Mark as unread
+                          {isVi ? 'Đánh dấu chưa đọc' : 'Mark as unread'}
                         </button>
                         <button
                           type="button"
@@ -818,7 +838,7 @@ const MessagesPage: React.FC = () => {
                           }}
                         >
                           <Icon name="Trash" size={15} />
-                          Delete conversation
+                          {isVi ? 'Xóa cuộc trò chuyện' : 'Delete conversation'}
                         </button>
                       </div>
                     )}
@@ -850,7 +870,9 @@ const MessagesPage: React.FC = () => {
                     onClick={handleLoadOlder}
                     disabled={loadingOlder}
                   >
-                    {loadingOlder ? 'Loading…' : 'Load older messages'}
+                    {loadingOlder
+                      ? isVi ? 'Đang tải…' : 'Loading…'
+                      : isVi ? 'Tải tin nhắn cũ hơn' : 'Load older messages'}
                   </Button>
                 </div>
               )}
@@ -864,7 +886,11 @@ const MessagesPage: React.FC = () => {
               ) : activeMessages.length === 0 ? (
                 <div className={styles.emptyConversation}>
                   <Icon name="Music" size={32} />
-                  <p>Say hello or share a track to get the conversation started.</p>
+                  <p>
+                    {isVi
+                      ? 'Gửi lời chào hoặc chia sẻ một bài hát để bắt đầu cuộc trò chuyện.'
+                      : 'Say hello or share a track to get the conversation started.'}
+                  </p>
                 </div>
               ) : (
                 activeMessages.map((msg, idx) => {
@@ -885,7 +911,7 @@ const MessagesPage: React.FC = () => {
                     <React.Fragment key={msg.id}>
                       {showDateSep && (
                         <div className={styles.dateSeparator}>
-                          <span>{formatDateHeading(msg.createdAt)}</span>
+                          <span>{formatDateHeading(msg.createdAt, isVi)}</span>
                         </div>
                       )}
 
@@ -943,7 +969,9 @@ const MessagesPage: React.FC = () => {
                             )}
 
                             {msg.isDeleted ? (
-                              <p className={styles.deletedText}>This message was deleted.</p>
+                              <p className={styles.deletedText}>
+                                {isVi ? 'Tin nhắn này đã bị xóa.' : 'This message was deleted.'}
+                              </p>
                             ) : (
                               <>
                                 {msg.messageType !== 'TEXT' && (
@@ -959,7 +987,9 @@ const MessagesPage: React.FC = () => {
 
                             <div className={styles.bubbleFooter}>
                               {msg.isEdited && !msg.isDeleted && (
-                                <span className={styles.editedTag}>edited</span>
+                                <span className={styles.editedTag}>
+                                  {isVi ? 'đã chỉnh sửa' : 'edited'}
+                                </span>
                               )}
                               <time className={styles.timestamp} dateTime={msg.createdAt}>
                                 {formatMessageTime(msg.createdAt)}
@@ -1043,7 +1073,8 @@ const MessagesPage: React.FC = () => {
                     <span />
                   </span>
                   <span>
-                    {typingUsers.map((u) => u.username || 'Someone').join(', ')} is typing…
+                    {typingUsers.map((u) => u.username || (isVi ? 'Ai đó' : 'Someone')).join(', ')}{' '}
+                    {isVi ? 'đang nhập…' : 'is typing…'}
                   </span>
                 </div>
               )}
@@ -1057,8 +1088,10 @@ const MessagesPage: React.FC = () => {
                 <div className={styles.contextBarInfo}>
                   <span className={styles.contextBarLabel}>
                     {editingMessage
-                      ? 'Editing message'
-                      : `Replying to ${replyingTo?.sender?.name || replyingTo?.sender?.username || 'message'}`}
+                      ? isVi ? 'Đang chỉnh sửa tin nhắn' : 'Editing message'
+                      : isVi
+                        ? `Đang trả lời ${replyingTo?.sender?.name || replyingTo?.sender?.username || 'tin nhắn'}`
+                        : `Replying to ${replyingTo?.sender?.name || replyingTo?.sender?.username || 'message'}`}
                   </span>
                   <span className={styles.contextBarPreview}>
                     {editingMessage
@@ -1100,7 +1133,9 @@ const MessagesPage: React.FC = () => {
                 rows={1}
                 maxLength={2000}
                 placeholder={
-                  editingMessage ? 'Edit your message…' : 'Write a message…'
+                  editingMessage
+                    ? isVi ? 'Chỉnh sửa tin nhắn…' : 'Edit your message…'
+                    : isVi ? 'Nhập tin nhắn…' : 'Write a message…'
                 }
                 value={composerText}
                 onChange={(e) => handleComposerChange(e.target.value)}
@@ -1147,17 +1182,17 @@ const MessagesPage: React.FC = () => {
       <Modal
         isOpen={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="Delete message"
+        title={isVi ? 'Xóa tin nhắn' : 'Delete message'}
       >
         <div className={styles.deleteModalBody}>
-          <p>Choose how you want to remove this message.</p>
+          <p>{isVi ? 'Chọn cách bạn muốn xóa tin nhắn này.' : 'Choose how you want to remove this message.'}</p>
           <div className={styles.deleteModalActions}>
             <Button variant="outline" onClick={() => handleConfirmDelete('self')}>
-              Delete for me
+              {isVi ? 'Xóa ở phía tôi' : 'Delete for me'}
             </Button>
             {deleteTarget?.senderId === currentUserId && (
               <Button variant="danger" onClick={() => handleConfirmDelete('everyone')}>
-                Delete for everyone
+                {isVi ? 'Xóa với mọi người' : 'Delete for everyone'}
               </Button>
             )}
           </div>
@@ -1168,21 +1203,22 @@ const MessagesPage: React.FC = () => {
       <Modal
         isOpen={Boolean(hideConvConfirm)}
         onClose={() => setHideConvConfirm(null)}
-        title="Delete conversation"
+        title={isVi ? 'Xóa cuộc trò chuyện' : 'Delete conversation'}
         footer={
           <>
             <Button variant="ghost" onClick={() => setHideConvConfirm(null)}>
-              Cancel
+              {isVi ? 'Hủy' : 'Cancel'}
             </Button>
             <Button variant="danger" onClick={handleHideConversation}>
-              Delete
+              {isVi ? 'Xóa' : 'Delete'}
             </Button>
           </>
         }
       >
         <p>
-          This removes the conversation and its history from your inbox. The other person will still
-          keep their copy.
+          {isVi
+            ? 'Thao tác này sẽ xóa cuộc trò chuyện và lịch sử tin nhắn khỏi hộp thư của bạn. Người kia vẫn giữ bản sao của họ.'
+            : 'This removes the conversation and its history from your inbox. The other person will still keep their copy.'}
         </p>
       </Modal>
     </div>

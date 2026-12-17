@@ -20,6 +20,10 @@ export const User = sequelize.define(
     token: { type: DataTypes.TEXT, allowNull: true },
     is_verified: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     is_premium: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    is_suspended: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    suspended_at: { type: DataTypes.DATE, allowNull: true },
+    suspension_reason: { type: DataTypes.TEXT, allowNull: true },
+    suspended_by: { type: DataTypes.UUID, allowNull: true },
     password_changed_at: { type: DataTypes.DATE, allowNull: true },
   },
   { tableName: 'users', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -384,6 +388,7 @@ export const AdminAuditLog = sequelize.define(
     target_id: { type: DataTypes.TEXT, allowNull: true },
     details_json: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
     ip_address: { type: DataTypes.TEXT, allowNull: true },
+    request_id: { type: DataTypes.TEXT, allowNull: true },
     created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },
   { tableName: 'admin_audit_logs', timestamps: false },
@@ -582,6 +587,11 @@ export const MusicReport = sequelize.define(
     resolution_summary: { type: DataTypes.TEXT, allowNull: true },
     resolved_at: { type: DataTypes.DATE, allowNull: true },
     resolved_by: { type: DataTypes.UUID, allowNull: true },
+    assigned_moderator_id: { type: DataTypes.UUID, allowNull: true },
+    priority: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'normal' },
+    escalated_to_admin: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    escalated_at: { type: DataTypes.DATE, allowNull: true },
+    escalation_reason: { type: DataTypes.TEXT, allowNull: true },
   },
   { tableName: 'music_reports', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
 );
@@ -632,6 +642,56 @@ export const ArtistNotification = sequelize.define(
     created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },
   { tableName: 'artist_notifications', timestamps: false },
+);
+
+export const RolePermission = sequelize.define(
+  'RolePermission',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    role: { type: DataTypes.TEXT, allowNull: false },
+    permission_code: { type: DataTypes.TEXT, allowNull: false },
+    granted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    updated_by: { type: DataTypes.UUID, allowNull: true },
+  },
+  {
+    tableName: 'role_permissions',
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+);
+
+export const UserPermission = sequelize.define(
+  'UserPermission',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    permission_code: { type: DataTypes.TEXT, allowNull: false },
+    effect: { type: DataTypes.TEXT, allowNull: false },
+    granted_by: { type: DataTypes.UUID, allowNull: true },
+  },
+  {
+    tableName: 'user_permissions',
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+);
+
+export const UserViolation = sequelize.define(
+  'UserViolation',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    actor_id: { type: DataTypes.UUID, allowNull: true },
+    actor_role: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'moderator' },
+    action_type: { type: DataTypes.TEXT, allowNull: false },
+    reason: { type: DataTypes.TEXT, allowNull: false },
+    report_id: { type: DataTypes.UUID, allowNull: true },
+    expires_at: { type: DataTypes.DATE, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'user_violations', timestamps: false },
 );
 
 // ---------------------------------------------------------------------------
@@ -751,6 +811,15 @@ Track.hasMany(MusicReport, { foreignKey: 'track_id', as: 'reports' });
 MusicReport.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
 MusicReport.belongsTo(User, { foreignKey: 'reporter_id', as: 'reporter' });
 MusicReport.belongsTo(User, { foreignKey: 'resolved_by', as: 'resolver' });
+MusicReport.belongsTo(User, { foreignKey: 'assigned_moderator_id', as: 'assignedModerator' });
+
+User.hasMany(UserPermission, { foreignKey: 'user_id', as: 'permissionOverrides' });
+UserPermission.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+UserPermission.belongsTo(User, { foreignKey: 'granted_by', as: 'granter' });
+
+User.hasMany(UserViolation, { foreignKey: 'user_id', as: 'violations' });
+UserViolation.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+UserViolation.belongsTo(User, { foreignKey: 'actor_id', as: 'actor' });
 
 MusicReport.hasMany(MusicReportAction, { foreignKey: 'report_id', as: 'actions' });
 MusicReportAction.belongsTo(MusicReport, { foreignKey: 'report_id', as: 'report' });
@@ -802,4 +871,7 @@ export const models = {
   MusicReportAction,
   TrackModeration,
   ArtistNotification,
+  RolePermission,
+  UserPermission,
+  UserViolation,
 };

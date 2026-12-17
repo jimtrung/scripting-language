@@ -226,14 +226,24 @@ const AdminAnalyticsPage = () => {
                         </td>
                       </tr>
                     ) : (
-                      (listeners?.retentionCohorts || []).map((c: any) => (
-                        <tr key={c.cohortWeek}>
-                          <td className={styles.monoCell}>{formatBucketLabel(c.cohortWeek, lang)}</td>
-                          <td className={styles.monoCell}>{c.cohortSize}</td>
-                          <td className={styles.monoCell}>{c.retained7d} ({c.retained7dPercent}%)</td>
-                          <td className={styles.monoCell}>{c.retained28d} ({c.retained28dPercent}%)</td>
-                        </tr>
-                      ))
+                      (listeners?.retentionCohorts || []).map((c: any) => {
+                        const r7 = Number(c.retained7d ?? c.retained_7d ?? 0);
+                        const r7Pct = Number(
+                          c.retained7dPercent ?? c.retained_7dPercent ?? c.retained_7d_percent ?? 0,
+                        );
+                        const r28 = Number(c.retained28d ?? c.retained_28d ?? 0);
+                        const r28Pct = Number(
+                          c.retained28dPercent ?? c.retained_28dPercent ?? c.retained_28d_percent ?? 0,
+                        );
+                        return (
+                          <tr key={c.cohortWeek}>
+                            <td className={styles.monoCell}>{formatBucketLabel(c.cohortWeek, lang)}</td>
+                            <td className={styles.monoCell}>{Number(c.cohortSize ?? 0)}</td>
+                            <td className={styles.monoCell}>{r7} ({r7Pct}%)</td>
+                            <td className={styles.monoCell}>{r28} ({r28Pct}%)</td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

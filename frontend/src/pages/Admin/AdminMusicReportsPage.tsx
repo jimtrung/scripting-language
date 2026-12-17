@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   REPORT_CATEGORY_OPTIONS,
   reportingApi,
@@ -17,6 +18,38 @@ const STATUS_OPTIONS: ReportStatus[] = [
   'DISMISSED',
 ];
 
+const CATEGORY_LABELS_VI: Record<string, string> = {
+  COPYRIGHT_INFRINGEMENT: 'Vi phạm bản quyền',
+  UNAUTHORIZED_UPLOAD: 'Tải lên trái phép',
+  INCORRECT_ARTIST_ATTRIBUTION: 'Sai tên nghệ sĩ',
+  INCORRECT_METADATA: 'Sai thông tin bài hát',
+  DUPLICATE_TRACK: 'Bài hát trùng lặp',
+  BROKEN_AUDIO: 'Âm thanh lỗi / hỏng',
+  INAPPROPRIATE_CONTENT: 'Nội dung không phù hợp',
+  SPAM_MISLEADING: 'Spam hoặc gây hiểu nhầm',
+  OTHER: 'Khác',
+};
+
+const STATUS_LABELS_VI: Record<string, string> = {
+  PENDING: 'Chờ xử lý',
+  UNDER_REVIEW: 'Đang xem xét',
+  RESOLVED: 'Đã giải quyết',
+  REJECTED: 'Đã từ chối',
+  DISMISSED: 'Đã bỏ qua',
+};
+
+const ACTION_LABELS_VI: Record<string, string> = {
+  STATUS_CHANGE: 'Đổi trạng thái',
+  INTERNAL_NOTE: 'Ghi chú nội bộ',
+  REQUEST_INFO: 'Yêu cầu bổ sung thông tin',
+  DISABLE_TRACK: 'Tạm vô hiệu hóa bài hát',
+  RESTORE_TRACK: 'Khôi phục bài hát',
+  REMOVE_TRACK: 'Gỡ bài hát',
+  DISMISS_DUPLICATE: 'Bỏ qua báo cáo trùng lặp',
+  RESOLVE: 'Đánh dấu đã giải quyết',
+  REJECT: 'Từ chối báo cáo',
+};
+
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -29,27 +62,11 @@ function formatBytes(bytes: number): string {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
-function formatCategory(cat: string): string {
-  return (
-    REPORT_CATEGORY_OPTIONS.find((c) => c.value === cat)?.label ||
-    cat.replace(/_/g, ' ')
-  );
-}
-
-function formatDate(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 const AdminMusicReportsPage: React.FC = () => {
+  const { i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
+  const locale = isVi ? 'vi-VN' : 'en-US';
+
   const [analytics, setAnalytics] = useState<any>(null);
   const [cdnMetrics, setCdnMetrics] = useState<MediaDeliveryMetrics | null>(null);
   const [reports, setReports] = useState<any[]>([]);
@@ -74,6 +91,39 @@ const AdminMusicReportsPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const formatCategory = (cat: string) =>
+    isVi
+      ? CATEGORY_LABELS_VI[cat] || cat.replace(/_/g, ' ')
+      : REPORT_CATEGORY_OPTIONS.find((c) => c.value === cat)?.label || cat.replace(/_/g, ' ');
+
+  const formatStatus = (st: string) =>
+    isVi ? STATUS_LABELS_VI[st] || st : st.replace(/_/g, ' ');
+
+  const formatAction = (act: string) =>
+    isVi ? ACTION_LABELS_VI[act] || act.replace(/_/g, ' ') : act.replace(/_/g, ' ');
+
+  const formatTrackState = (st?: string) => {
+    const k = String(st || 'ACTIVE').toUpperCase();
+    if (!isVi) return k;
+    if (k === 'ACTIVE') return 'Hoạt động';
+    if (k === 'DISABLED') return 'Đã vô hiệu hóa';
+    if (k === 'REMOVED') return 'Đã gỡ';
+    return k;
+  };
+
+  const formatDate = (iso?: string | null) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString(locale, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -95,11 +145,14 @@ const AdminMusicReportsPage: React.FC = () => {
       setReports(listRes?.reports || []);
       if (mediaRes) setCdnMetrics(mediaRes);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load music reports');
+      setError(
+        err?.response?.data?.message ||
+          (isVi ? 'Không thể tải danh sách báo cáo âm nhạc' : 'Failed to load music reports'),
+      );
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter, categoryFilter, dateFrom, dateTo, sortDir]);
+  }, [search, statusFilter, categoryFilter, dateFrom, dateTo, sortDir, isVi]);
 
   useEffect(() => {
     loadDashboard();
@@ -112,11 +165,14 @@ const AdminMusicReportsPage: React.FC = () => {
       const res = await reportingApi.getAdminReportDetail(id);
       setDetail(res);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load report details');
+      setError(
+        err?.response?.data?.message ||
+          (isVi ? 'Không thể tải chi tiết báo cáo' : 'Failed to load report details'),
+      );
     } finally {
       setDetailLoading(false);
     }
-  }, []);
+  }, [isVi]);
 
   useEffect(() => {
     if (selectedId) {
@@ -133,10 +189,10 @@ const AdminMusicReportsPage: React.FC = () => {
     try {
       await reportingApi.addInternalNote(selectedId, noteInput.trim());
       setNoteInput('');
-      setFeedback('Internal note added.');
+      setFeedback(isVi ? 'Đã thêm ghi chú nội bộ.' : 'Internal note added.');
       await loadDetail(selectedId);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to add note');
+      setError(err?.response?.data?.message || (isVi ? 'Không thể thêm ghi chú' : 'Failed to add note'));
     } finally {
       setSubmitting(false);
     }
@@ -154,10 +210,17 @@ const AdminMusicReportsPage: React.FC = () => {
       });
       setActionReason('');
       setArtistMessage('');
-      setFeedback(`Status updated to ${status}.`);
+      setFeedback(
+        isVi
+          ? `Đã cập nhật trạng thái thành "${formatStatus(status)}".`
+          : `Status updated to ${status}.`,
+      );
       await Promise.all([loadDetail(selectedId), loadDashboard()]);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to update status');
+      setError(
+        err?.response?.data?.message ||
+          (isVi ? 'Không thể cập nhật trạng thái' : 'Failed to update status'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -185,10 +248,17 @@ const AdminMusicReportsPage: React.FC = () => {
       });
       setActionReason('');
       setArtistMessage('');
-      setFeedback(`Action "${actionType.replace(/_/g, ' ')}" applied and audited.`);
+      setFeedback(
+        isVi
+          ? `Đã áp dụng thao tác "${formatAction(actionType)}" và ghi nhật ký kiểm tra.`
+          : `Action "${actionType.replace(/_/g, ' ')}" applied and audited.`,
+      );
       await Promise.all([loadDetail(selectedId), loadDashboard()]);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Moderation action failed');
+      setError(
+        err?.response?.data?.message ||
+          (isVi ? 'Thao tác kiểm duyệt thất bại' : 'Moderation action failed'),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -198,34 +268,38 @@ const AdminMusicReportsPage: React.FC = () => {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <p className={styles.overline}>TRUST &amp; SAFETY</p>
-          <h1 className={styles.title}>Music Reports &amp; Moderation</h1>
+          <p className={styles.overline}>
+            {isVi ? 'TIN CẬY & AN TOÀN NỘI DUNG' : 'TRUST & SAFETY'}
+          </p>
+          <h1 className={styles.title}>
+            {isVi ? 'Báo cáo âm nhạc & Kiểm duyệt' : 'Music Reports & Moderation'}
+          </h1>
         </div>
         <Button variant="outline" onClick={loadDashboard} disabled={loading}>
-          Refresh
+          {isVi ? 'Làm mới' : 'Refresh'}
         </Button>
       </header>
 
       {/* Status Summary Cards */}
-      <section className={styles.kpiGrid} aria-label="Report overview">
+      <section className={styles.kpiGrid} aria-label={isVi ? 'Tổng quan báo cáo' : 'Report overview'}>
         <div className={styles.kpiCard}>
-          <span className={styles.kpiLabel}>TOTAL REPORTS</span>
+          <span className={styles.kpiLabel}>{isVi ? 'TỔNG BÁO CÁO' : 'TOTAL REPORTS'}</span>
           <strong className={styles.kpiValue}>{analytics?.total ?? 0}</strong>
         </div>
         <div className={`${styles.kpiCard} ${styles.kpiWarning}`}>
-          <span className={styles.kpiLabel}>PENDING</span>
+          <span className={styles.kpiLabel}>{isVi ? 'CHỜ XỬ LÝ' : 'PENDING'}</span>
           <strong className={styles.kpiValue}>{analytics?.pending ?? 0}</strong>
         </div>
         <div className={`${styles.kpiCard} ${styles.kpiInfo}`}>
-          <span className={styles.kpiLabel}>UNDER REVIEW</span>
+          <span className={styles.kpiLabel}>{isVi ? 'ĐANG XEM XÉT' : 'UNDER REVIEW'}</span>
           <strong className={styles.kpiValue}>{analytics?.underReview ?? 0}</strong>
         </div>
         <div className={`${styles.kpiCard} ${styles.kpiSuccess}`}>
-          <span className={styles.kpiLabel}>RESOLVED</span>
+          <span className={styles.kpiLabel}>{isVi ? 'ĐÃ GIẢI QUYẾT' : 'RESOLVED'}</span>
           <strong className={styles.kpiValue}>{analytics?.resolved ?? 0}</strong>
         </div>
         <div className={`${styles.kpiCard} ${styles.kpiMuted}`}>
-          <span className={styles.kpiLabel}>REJECTED / DISMISSED</span>
+          <span className={styles.kpiLabel}>{isVi ? 'TỪ CHỐI / BỎ QUA' : 'REJECTED / DISMISSED'}</span>
           <strong className={styles.kpiValue}>
             {(analytics?.rejected ?? 0) + (analytics?.dismissed ?? 0)}
           </strong>
@@ -234,49 +308,57 @@ const AdminMusicReportsPage: React.FC = () => {
 
       {/* Media CDN Health Strip */}
       {cdnMetrics && (
-        <section className={styles.cdnStrip} aria-label="Media CDN delivery metrics">
+        <section className={styles.cdnStrip} aria-label={isVi ? 'Chỉ số phân phối Media CDN' : 'Media CDN delivery metrics'}>
           <div>
             <span className={styles.kpiLabel}>MEDIA CDN</span>
             <p className={styles.cdnDomain}>
-              {cdnMetrics.cdnBaseUrl || 'Local /storage origin'} ·{' '}
+              {cdnMetrics.cdnBaseUrl || (isVi ? 'Nguồn /storage nội bộ' : 'Local /storage origin')} ·{' '}
               <span>
                 {cdnMetrics.cloudflarePurgeEnabled
-                  ? 'Cloudflare Purge Active'
-                  : 'Cloudflare Purge Unconfigured'}
+                  ? isVi
+                    ? 'Cloudflare Purge đang bật'
+                    : 'Cloudflare Purge Active'
+                  : isVi
+                    ? 'Chưa cấu hình Cloudflare Purge'
+                    : 'Cloudflare Purge Unconfigured'}
               </span>
             </p>
           </div>
           <div className={styles.cdnStats}>
-            <span>Tracks: <strong>{cdnMetrics.storage.totalTracks}</strong></span>
-            <span>Audio Storage: <strong>{formatBytes(cdnMetrics.storage.totalAudioBytes)}</strong></span>
-            <span>Purged URLs: <strong>{cdnMetrics.counters.cachePurgeUrlsCount}</strong></span>
-            <span>Upload Failures: <strong>{cdnMetrics.counters.uploadFailureCount}</strong></span>
-            <span>Delivery Errors: <strong>{cdnMetrics.counters.audioDeliveryErrors + cdnMetrics.counters.imageDeliveryErrors}</strong></span>
+            <span>{isVi ? 'Bài hát' : 'Tracks'}: <strong>{cdnMetrics.storage.totalTracks}</strong></span>
+            <span>{isVi ? 'Dung lượng âm thanh' : 'Audio Storage'}: <strong>{formatBytes(cdnMetrics.storage.totalAudioBytes)}</strong></span>
+            <span>{isVi ? 'URL đã xóa cache' : 'Purged URLs'}: <strong>{cdnMetrics.counters.cachePurgeUrlsCount}</strong></span>
+            <span>{isVi ? 'Lỗi tải lên' : 'Upload Failures'}: <strong>{cdnMetrics.counters.uploadFailureCount}</strong></span>
+            <span>{isVi ? 'Lỗi phân phối' : 'Delivery Errors'}: <strong>{cdnMetrics.counters.audioDeliveryErrors + cdnMetrics.counters.imageDeliveryErrors}</strong></span>
           </div>
         </section>
       )}
 
       {/* Filters */}
-      <section className={styles.filterBar} aria-label="Filter reports">
+      <section className={styles.filterBar} aria-label={isVi ? 'Lọc báo cáo' : 'Filter reports'}>
         <input
           type="search"
           className={styles.filterInput}
-          placeholder="Search by track title, artist, or reporter…"
+          placeholder={
+            isVi
+              ? 'Tìm theo tên bài hát, nghệ sĩ hoặc người báo cáo…'
+              : 'Search by track title, artist, or reporter…'
+          }
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          aria-label="Search reports"
+          aria-label={isVi ? 'Tìm kiếm báo cáo' : 'Search reports'}
         />
 
         <select
           className={styles.filterSelect}
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Filter by status"
+          aria-label={isVi ? 'Lọc theo trạng thái' : 'Filter by status'}
         >
-          <option value="">All statuses</option>
+          <option value="">{isVi ? 'Tất cả trạng thái' : 'All statuses'}</option>
           {STATUS_OPTIONS.map((st) => (
             <option key={st} value={st}>
-              {st.replace(/_/g, ' ')}
+              {formatStatus(st)}
             </option>
           ))}
         </select>
@@ -285,12 +367,12 @@ const AdminMusicReportsPage: React.FC = () => {
           className={styles.filterSelect}
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          aria-label="Filter by category"
+          aria-label={isVi ? 'Lọc theo danh mục' : 'Filter by category'}
         >
-          <option value="">All categories</option>
+          <option value="">{isVi ? 'Tất cả danh mục' : 'All categories'}</option>
           {REPORT_CATEGORY_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
-              {opt.label}
+              {formatCategory(opt.value)}
             </option>
           ))}
         </select>
@@ -300,14 +382,14 @@ const AdminMusicReportsPage: React.FC = () => {
           className={styles.filterDate}
           value={dateFrom}
           onChange={(e) => setDateFrom(e.target.value)}
-          aria-label="From date"
+          aria-label={isVi ? 'Từ ngày' : 'From date'}
         />
         <input
           type="date"
           className={styles.filterDate}
           value={dateTo}
           onChange={(e) => setDateTo(e.target.value)}
-          aria-label="To date"
+          aria-label={isVi ? 'Đến ngày' : 'To date'}
         />
 
         <button
@@ -315,7 +397,7 @@ const AdminMusicReportsPage: React.FC = () => {
           className={styles.sortBtn}
           onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
         >
-          Date: {sortDir === 'desc' ? 'Newest' : 'Oldest'}
+          {isVi ? 'Ngày gửi' : 'Date'}: {sortDir === 'desc' ? (isVi ? 'Mới nhất' : 'Newest') : (isVi ? 'Cũ nhất' : 'Oldest')}
         </button>
       </section>
 
@@ -329,21 +411,27 @@ const AdminMusicReportsPage: React.FC = () => {
       <div className={styles.splitGrid}>
         <div className={styles.tableWrap}>
           {loading ? (
-            <p className={styles.placeholder}>Loading music reports…</p>
+            <p className={styles.placeholder}>
+              {isVi ? 'Đang tải danh sách báo cáo…' : 'Loading music reports…'}
+            </p>
           ) : reports.length === 0 ? (
             <div className={styles.placeholder}>
               <Icon name="Check" size={28} />
-              <p>No reports match the current filters.</p>
+              <p>
+                {isVi
+                  ? 'Không có báo cáo nào phù hợp với bộ lọc hiện tại.'
+                  : 'No reports match the current filters.'}
+              </p>
             </div>
           ) : (
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Track / Artist</th>
-                  <th>Category</th>
-                  <th>Status</th>
-                  <th>Track State</th>
-                  <th>Submitted</th>
+                  <th>{isVi ? 'Bài hát / Nghệ sĩ' : 'Track / Artist'}</th>
+                  <th>{isVi ? 'Danh mục' : 'Category'}</th>
+                  <th>{isVi ? 'Trạng thái' : 'Status'}</th>
+                  <th>{isVi ? 'Tình trạng bài hát' : 'Track State'}</th>
+                  <th>{isVi ? 'Ngày gửi' : 'Submitted'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -355,21 +443,21 @@ const AdminMusicReportsPage: React.FC = () => {
                   >
                     <td>
                       <strong className={styles.trackTitle}>
-                        {rep.track?.title || 'Deleted track'}
+                        {rep.track?.title || (isVi ? 'Bài hát đã xóa' : 'Deleted track')}
                       </strong>
                       <div className={styles.subText}>
-                        {rep.track?.artistName || 'Unknown Artist'}
+                        {rep.track?.artistName || (isVi ? 'Nghệ sĩ không rõ' : 'Unknown Artist')}
                       </div>
                     </td>
                     <td>{formatCategory(rep.category)}</td>
                     <td>
                       <span className={`${styles.badge} ${styles[`status_${rep.status}`] || ''}`}>
-                        {rep.status.replace(/_/g, ' ')}
+                        {formatStatus(rep.status)}
                       </span>
                     </td>
                     <td>
                       <span className={styles.trackState}>
-                        {rep.track?.moderationStatus || 'ACTIVE'}
+                        {formatTrackState(rep.track?.moderationStatus)}
                       </span>
                     </td>
                     <td className={styles.monoCell}>{formatDate(rep.createdAt)}</td>
@@ -381,33 +469,42 @@ const AdminMusicReportsPage: React.FC = () => {
         </div>
 
         {/* Report Detail & Moderation Actions Panel */}
-        <aside className={styles.detailPane} aria-label="Report details">
+        <aside className={styles.detailPane} aria-label={isVi ? 'Chi tiết báo cáo' : 'Report details'}>
           {!selectedId ? (
             <div className={styles.placeholder}>
               <Icon name="AlertTriangle" size={28} />
-              <p>Select a report to inspect details and take moderation actions.</p>
+              <p>
+                {isVi
+                  ? 'Chọn một báo cáo để xem chi tiết và thực hiện kiểm duyệt.'
+                  : 'Select a report to inspect details and take moderation actions.'}
+              </p>
             </div>
           ) : detailLoading || !detail ? (
-            <p className={styles.placeholder}>Loading report details…</p>
+            <p className={styles.placeholder}>
+              {isVi ? 'Đang tải chi tiết báo cáo…' : 'Loading report details…'}
+            </p>
           ) : (
             <div className={styles.detailContent}>
               <div className={styles.detailHeader}>
                 <div>
                   <span className={`${styles.badge} ${styles[`status_${detail.status}`] || ''}`}>
-                    {detail.status.replace(/_/g, ' ')}
+                    {formatStatus(detail.status)}
                   </span>
-                  <h2 className={styles.detailTitle}>{detail.track?.title || 'Track'}</h2>
+                  <h2 className={styles.detailTitle}>
+                    {detail.track?.title || (isVi ? 'Bài hát' : 'Track')}
+                  </h2>
                   <p className={styles.subText}>
-                    Artist: {detail.track?.artistName} · Track status:{' '}
-                    <strong>{detail.track?.moderationStatus || 'ACTIVE'}</strong> ·{' '}
-                    {detail.relatedReportCount} total report(s) on this track
+                    {isVi ? 'Nghệ sĩ' : 'Artist'}: {detail.track?.artistName} ·{' '}
+                    {isVi ? 'Trạng thái bài hát' : 'Track status'}:{' '}
+                    <strong>{formatTrackState(detail.track?.moderationStatus)}</strong> ·{' '}
+                    {detail.relatedReportCount} {isVi ? 'báo cáo liên quan' : 'total report(s)'}
                   </p>
                 </div>
                 <button
                   type="button"
                   className={styles.closeBtn}
                   onClick={() => setSelectedId(null)}
-                  aria-label="Close detail panel"
+                  aria-label={isVi ? 'Đóng bảng chi tiết' : 'Close detail panel'}
                 >
                   <Icon name="Close" size={16} />
                 </button>
@@ -421,32 +518,32 @@ const AdminMusicReportsPage: React.FC = () => {
 
               <div className={styles.infoBlock}>
                 <p>
-                  <strong>Category:</strong> {formatCategory(detail.category)}
+                  <strong>{isVi ? 'Danh mục' : 'Category'}:</strong> {formatCategory(detail.category)}
                 </p>
                 <p>
-                  <strong>Reporter:</strong>{' '}
-                  {detail.reporter ? `@${detail.reporter.username}` : 'Unknown'}
+                  <strong>{isVi ? 'Người báo cáo' : 'Reporter'}:</strong>{' '}
+                  {detail.reporter ? `@${detail.reporter.username}` : isVi ? 'Không rõ' : 'Unknown'}
                 </p>
                 <p>
-                  <strong>Submitted:</strong> {formatDate(detail.createdAt)}
+                  <strong>{isVi ? 'Thời gian gửi' : 'Submitted'}:</strong> {formatDate(detail.createdAt)}
                 </p>
                 {detail.description && (
                   <p>
-                    <strong>Description:</strong> {detail.description}
+                    <strong>{isVi ? 'Mô tả' : 'Description'}:</strong> {detail.description}
                   </p>
                 )}
                 {detail.rightsClaimInfo &&
                   Object.keys(detail.rightsClaimInfo).length > 0 && (
                     <div className={styles.rightsSummary}>
-                      <strong>Rights Claim Details</strong>
+                      <strong>{isVi ? 'Thông tin khiếu nại bản quyền' : 'Rights Claim Details'}</strong>
                       {detail.rightsClaimInfo.relationship && (
-                        <div>Relationship: {detail.rightsClaimInfo.relationship}</div>
+                        <div>{isVi ? 'Quan hệ quyền' : 'Relationship'}: {detail.rightsClaimInfo.relationship}</div>
                       )}
                       {detail.rightsClaimInfo.originalWorkRef && (
-                        <div>Original work: {detail.rightsClaimInfo.originalWorkRef}</div>
+                        <div>{isVi ? 'Tác phẩm gốc' : 'Original work'}: {detail.rightsClaimInfo.originalWorkRef}</div>
                       )}
                       {detail.rightsClaimInfo.statement && (
-                        <div>Statement: {detail.rightsClaimInfo.statement}</div>
+                        <div>{isVi ? 'Tuyên bố' : 'Statement'}: {detail.rightsClaimInfo.statement}</div>
                       )}
                     </div>
                   )}
@@ -454,18 +551,22 @@ const AdminMusicReportsPage: React.FC = () => {
 
               {/* Moderation Controls */}
               <div className={styles.actionsBox}>
-                <h3>Moderation Actions</h3>
+                <h3>{isVi ? 'Thao tác kiểm duyệt' : 'Moderation Actions'}</h3>
                 <input
                   type="text"
                   className={styles.detailInput}
-                  placeholder="Reason / internal note for this action…"
+                  placeholder={isVi ? 'Lý do / ghi chú nội bộ cho thao tác này…' : 'Reason / internal note for this action…'}
                   value={actionReason}
                   onChange={(e) => setActionReason(e.target.value)}
                 />
                 <input
                   type="text"
                   className={styles.detailInput}
-                  placeholder="Optional message to artist (never includes reporter identity)…"
+                  placeholder={
+                    isVi
+                      ? 'Thông báo gửi nghệ sĩ (không bao gồm danh tính người báo cáo)…'
+                      : 'Optional message to artist (never includes reporter identity)…'
+                  }
                   value={artistMessage}
                   onChange={(e) => setArtistMessage(e.target.value)}
                 />
@@ -477,7 +578,7 @@ const AdminMusicReportsPage: React.FC = () => {
                     disabled={submitting}
                     onClick={() => handleStatusChange('UNDER_REVIEW')}
                   >
-                    Under Review
+                    {isVi ? 'Đang xem xét' : 'Under Review'}
                   </Button>
                   <Button
                     size="sm"
@@ -485,7 +586,7 @@ const AdminMusicReportsPage: React.FC = () => {
                     disabled={submitting}
                     onClick={() => handleModerationAction('REQUEST_INFO')}
                   >
-                    Request Info
+                    {isVi ? 'Yêu cầu thông tin' : 'Request Info'}
                   </Button>
                   {detail.track?.status === 'published' ? (
                     <Button
@@ -494,7 +595,7 @@ const AdminMusicReportsPage: React.FC = () => {
                       disabled={submitting}
                       onClick={() => handleModerationAction('DISABLE_TRACK')}
                     >
-                      Disable Track
+                      {isVi ? 'Tạm ẩn bài hát' : 'Disable Track'}
                     </Button>
                   ) : (
                     <Button
@@ -502,7 +603,7 @@ const AdminMusicReportsPage: React.FC = () => {
                       disabled={submitting}
                       onClick={() => handleModerationAction('RESTORE_TRACK')}
                     >
-                      Restore Track
+                      {isVi ? 'Khôi phục bài hát' : 'Restore Track'}
                     </Button>
                   )}
                   <Button
@@ -510,7 +611,7 @@ const AdminMusicReportsPage: React.FC = () => {
                     disabled={submitting}
                     onClick={() => handleModerationAction('RESOLVE')}
                   >
-                    Resolve
+                    {isVi ? 'Giải quyết' : 'Resolve'}
                   </Button>
                   <Button
                     size="sm"
@@ -518,7 +619,7 @@ const AdminMusicReportsPage: React.FC = () => {
                     disabled={submitting}
                     onClick={() => handleModerationAction('REJECT')}
                   >
-                    Reject
+                    {isVi ? 'Từ chối' : 'Reject'}
                   </Button>
                   <Button
                     size="sm"
@@ -526,7 +627,7 @@ const AdminMusicReportsPage: React.FC = () => {
                     disabled={submitting}
                     onClick={() => handleModerationAction('DISMISS_DUPLICATE')}
                   >
-                    Dismiss Duplicate
+                    {isVi ? 'Bỏ qua trùng lặp' : 'Dismiss Duplicate'}
                   </Button>
                   <Button
                     size="sm"
@@ -534,7 +635,7 @@ const AdminMusicReportsPage: React.FC = () => {
                     disabled={submitting}
                     onClick={() => handleModerationAction('REMOVE_TRACK')}
                   >
-                    Remove Track
+                    {isVi ? 'Gỡ bài hát' : 'Remove Track'}
                   </Button>
                 </div>
               </div>
@@ -544,38 +645,44 @@ const AdminMusicReportsPage: React.FC = () => {
                 <input
                   type="text"
                   className={styles.detailInput}
-                  placeholder="Add internal moderation note…"
+                  placeholder={isVi ? 'Thêm ghi chú kiểm duyệt nội bộ…' : 'Add internal moderation note…'}
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
                 />
                 <Button type="submit" size="sm" variant="outline" disabled={submitting || !noteInput.trim()}>
-                  Add Note
+                  {isVi ? 'Thêm ghi chú' : 'Add Note'}
                 </Button>
               </form>
 
               {/* Audit History */}
               <div className={styles.historyBox}>
-                <h3>Moderation History</h3>
+                <h3>{isVi ? 'Lịch sử kiểm duyệt' : 'Moderation History'}</h3>
                 {(!detail.actions || detail.actions.length === 0) ? (
-                  <p className={styles.subText}>No moderation actions recorded yet.</p>
+                  <p className={styles.subText}>
+                    {isVi ? 'Chưa có hành động kiểm duyệt nào được ghi nhận.' : 'No moderation actions recorded yet.'}
+                  </p>
                 ) : (
                   <ul className={styles.historyList}>
                     {detail.actions.map((act: any) => (
                       <li key={act.id} className={styles.historyItem}>
                         <div className={styles.historyTop}>
-                          <strong>{act.actionType.replace(/_/g, ' ')}</strong>
+                          <strong>{formatAction(act.actionType)}</strong>
                           <span className={styles.monoCell}>{formatDate(act.createdAt)}</span>
                         </div>
                         {act.previousStatus && act.newStatus && act.previousStatus !== act.newStatus && (
                           <div className={styles.subText}>
-                            {act.previousStatus} → {act.newStatus}
+                            {formatStatus(act.previousStatus)} → {formatStatus(act.newStatus)}
                           </div>
                         )}
                         {act.internalNote && (
-                          <div className={styles.noteText}>Note: {act.internalNote}</div>
+                          <div className={styles.noteText}>
+                            {isVi ? 'Ghi chú' : 'Note'}: {act.internalNote}
+                          </div>
                         )}
                         {act.admin?.username && (
-                          <div className={styles.subText}>by @{act.admin.username}</div>
+                          <div className={styles.subText}>
+                            {isVi ? 'bởi' : 'by'} @{act.admin.username}
+                          </div>
                         )}
                       </li>
                     ))}

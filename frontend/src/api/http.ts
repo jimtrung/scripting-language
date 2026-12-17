@@ -115,7 +115,7 @@ function camilizeKeys(data: any): any {
   if (data !== null && typeof data === 'object') {
     return Object.keys(data).reduce(
       (acc, key) => {
-        const camelKey = key.replace(/_([a-z])/g, (_, char) =>
+        const camelKey = key.replace(/_([a-z0-9])/g, (_, char) =>
           char.toUpperCase(),
         );
         acc[camelKey] = camilizeKeys(data[key]);

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import {
   clearNotifications,
@@ -11,6 +12,8 @@ import { Icon } from '../Icons/Icons';
 import styles from './MessageNotificationsMenu.module.css';
 
 export const MessageNotificationsMenu: React.FC = () => {
+  const { i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const [open, setOpen] = useState(false);
@@ -58,14 +61,14 @@ export const MessageNotificationsMenu: React.FC = () => {
       {open && (
         <div className={styles.popover} role="dialog" aria-label="Message notifications">
           <div className={styles.header}>
-            <span className={styles.title}>Notifications</span>
+            <span className={styles.title}>{isVi ? 'Thông báo' : 'Notifications'}</span>
             <div className={styles.headerActions}>
               <button
                 type="button"
                 className={styles.smallAction}
                 onClick={() => dispatch(setSoundEnabled(!soundEnabled))}
                 aria-pressed={soundEnabled}
-                title={soundEnabled ? 'Mute sound' : 'Enable sound'}
+                title={soundEnabled ? (isVi ? 'Tắt âm thanh' : 'Mute sound') : (isVi ? 'Bật âm thanh' : 'Enable sound')}
               >
                 <Icon name={soundEnabled ? 'VolumeHigh' : 'VolumeMute'} size={14} />
               </button>
@@ -75,7 +78,7 @@ export const MessageNotificationsMenu: React.FC = () => {
                   className={styles.smallAction}
                   onClick={() => dispatch(clearNotifications())}
                 >
-                  Clear
+                  {isVi ? 'Xóa' : 'Clear'}
                 </button>
               )}
             </div>
@@ -83,7 +86,9 @@ export const MessageNotificationsMenu: React.FC = () => {
 
           <div className={styles.list}>
             {notifications.length === 0 ? (
-              <p className={styles.empty}>No new message notifications.</p>
+              <p className={styles.empty}>
+                {isVi ? 'Không có thông báo tin nhắn mới.' : 'No new message notifications.'}
+              </p>
             ) : (
               notifications.map((item) => {
                 const preview =
@@ -120,7 +125,7 @@ export const MessageNotificationsMenu: React.FC = () => {
               navigate('/messages');
             }}
           >
-            Open Messages
+            {isVi ? 'Mở tin nhắn' : 'Open Messages'}
           </button>
         </div>
       )}

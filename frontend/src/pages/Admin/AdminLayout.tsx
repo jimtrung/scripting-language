@@ -29,6 +29,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin': 'Dashboard Overview',
   '/admin/analytics': 'Platform Analytics',
   '/admin/users': 'Users & Administrators',
+  '/admin/moderators': 'Moderators & RBAC',
   '/admin/artists': 'Artists Directory',
   '/admin/artist-applications': 'Artist Applications',
   '/admin/music': 'Tracks & Analytics',
@@ -60,8 +61,10 @@ const AdminLayoutShell = () => {
     '/admin/artists': 'admin.routes.artists',
     '/admin/artist-applications': 'admin.routes.artistApplications',
     '/admin/music': 'admin.routes.music',
+    '/admin/music-reports': 'admin.routes.musicReports',
     '/admin/playlists': 'admin.routes.playlists',
     '/admin/premium': 'admin.routes.premium',
+    '/admin/discounts': 'admin.routes.discounts',
     '/admin/backups': 'admin.routes.backups',
     '/admin/audit-logs': 'admin.routes.auditLogs',
   };
@@ -72,7 +75,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/artist-applications', label: t('admin.nav.applications'), icon: 'Mic' },
-            { to: '/admin/music-reports', label: 'Music Reports', icon: 'AlertTriangle' },
+            { to: '/admin/music-reports', label: t('admin.nav.musicReports'), icon: 'AlertTriangle' },
           ],
         },
       ]
@@ -88,6 +91,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.directory'),
           items: [
             { to: '/admin/users', label: t('common.manageUsers'), icon: 'Users' },
+            { to: '/admin/moderators', label: t('admin.nav.moderators', { defaultValue: 'Moderators & RBAC' }), icon: 'Lock' },
             { to: '/admin/artists', label: t('common.manageArtists'), icon: 'Mic' },
             { to: '/admin/artist-applications', label: t('admin.nav.applications'), icon: 'Check' },
           ],
@@ -96,7 +100,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
-            { to: '/admin/music-reports', label: 'Music Reports', icon: 'AlertTriangle' },
+            { to: '/admin/music-reports', label: t('admin.nav.musicReports'), icon: 'AlertTriangle' },
             { to: '/admin/playlists', label: t('admin.nav.playlists'), icon: 'Playlist' },
           ],
         },

@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS users (
   token TEXT,
   is_verified BOOLEAN NOT NULL DEFAULT FALSE,
   is_premium BOOLEAN NOT NULL DEFAULT FALSE,
+  is_suspended BOOLEAN NOT NULL DEFAULT FALSE,
+  suspended_at TIMESTAMPTZ,
+  suspension_reason TEXT,
+  suspended_by UUID,
   password_changed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -269,6 +273,7 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
   target_id TEXT,
   details_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   ip_address TEXT,
+  request_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -484,6 +489,49 @@ CREATE INDEX IF NOT EXISTS idx_artist_applications_status
 CREATE UNIQUE INDEX IF NOT EXISTS idx_artist_applications_one_pending_per_user
   ON artist_applications (user_id)
   WHERE status = 'pending';
+
+-- -----------------------------------------------------------------------------
+-- 5c. Fine-Grained RBAC Permissions & User Moderation Violations
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS role_permissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  role TEXT NOT NULL,
+  permission_code TEXT NOT NULL,
+  granted BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (role, permission_code)
+);
+
+CREATE TABLE IF NOT EXISTS user_permissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  permission_code TEXT NOT NULL,
+  effect TEXT NOT NULL CHECK (effect IN ('allow', 'deny')),
+  granted_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, permission_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_permissions_user
+  ON user_permissions (user_id);
+
+CREATE TABLE IF NOT EXISTS user_violations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  actor_role TEXT NOT NULL DEFAULT 'moderator',
+  action_type TEXT NOT NULL CHECK (action_type IN ('warning', 'suspend', 'restore')),
+  reason TEXT NOT NULL,
+  report_id UUID,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_violations_user
+  ON user_violations (user_id, created_at DESC);
 
 -- -----------------------------------------------------------------------------
 -- 5c. Real-time Messaging System (Conversations, Participants, Messages)

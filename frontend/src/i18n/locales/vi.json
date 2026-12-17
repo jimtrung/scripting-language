@@ -544,17 +544,21 @@
       "artists": "Danh sách nghệ sĩ",
       "artistApplications": "Đơn đăng ký nghệ sĩ",
       "music": "Kho nhạc",
+      "musicReports": "Báo cáo âm nhạc & Kiểm duyệt",
       "playlists": "Danh sách phát & Thống kê",
       "moderation": "Kiểm duyệt nội dung",
       "premium": "Premium & Thanh toán",
+      "discounts": "Mã giảm giá",
       "backups": "Sao lưu cơ sở dữ liệu",
       "auditLogs": "Nhật ký kiểm tra"
     },
     "nav": {
       "analytics": "Phân tích",
+      "musicReports": "Báo cáo âm nhạc",
       "playlists": "Danh sách phát",
       "moderation": "Kiểm duyệt",
       "premium": "Premium & Thanh toán",
+      "discounts": "Mã giảm giá",
       "backups": "Sao lưu CSDL",
       "applications": "Đơn nghệ sĩ",
       "auditLogs": "Nhật ký kiểm tra"

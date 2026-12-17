@@ -544,17 +544,21 @@
       "artists": "Artists Directory",
       "artistApplications": "Artist Applications",
       "music": "Music Catalog",
+      "musicReports": "Music Reports & Moderation",
       "playlists": "Playlists & Analytics",
       "moderation": "Content Moderation",
       "premium": "Premium & Payments",
+      "discounts": "Discount Codes",
       "backups": "Database Backups",
       "auditLogs": "Audit Logs"
     },
     "nav": {
       "analytics": "Analytics",
+      "musicReports": "Music Reports",
       "playlists": "Playlists",
       "moderation": "Moderation",
       "premium": "Premium & Payments",
+      "discounts": "Discounts",
       "backups": "Database Backups",
       "applications": "Artist Applications",
       "auditLogs": "Audit Logs"

@@ -11,6 +11,9 @@ import {
 } from '@nestjs/common';
 import { BackupService } from './backup.service';
 import { requireRole } from '../auth/jwt-auth.guard';
+import { getClientIp } from './security-logger';
+import { AdminAuditLog } from '../database/models';
+import { isUuid } from '../database/orm';
 
 @Controller(['api/admin/backups', 'admin/backups'])
 @Dependencies(BackupService)
@@ -36,6 +39,15 @@ export class BackupController {
   async createBackup(req) {
     const actor = await requireRole(req, ['admin']);
     const backup = await this.backupService.createBackup({ triggeredBy: actor.userId });
+    await AdminAuditLog.create({
+      actor_id: isUuid(actor.userId) ? actor.userId : null,
+      actor_role: actor.role || 'admin',
+      action: 'backup_created',
+      target_type: 'backup',
+      target_id: backup?.id ? String(backup.id) : null,
+      details_json: { fileName: backup?.file_name || null },
+      ip_address: getClientIp(req),
+    }).catch(() => {});
     return { backup };
   }
 
@@ -43,7 +55,17 @@ export class BackupController {
   @Bind(Param('id'), Req())
   @HttpCode(HttpStatus.OK)
   async verifyBackup(id, req) {
-    await requireRole(req, ['admin']);
-    return this.backupService.verifyBackup(id);
+    const actor = await requireRole(req, ['admin']);
+    const result = await this.backupService.verifyBackup(id);
+    await AdminAuditLog.create({
+      actor_id: isUuid(actor.userId) ? actor.userId : null,
+      actor_role: actor.role || 'admin',
+      action: 'backup_verified',
+      target_type: 'backup',
+      target_id: id ? String(id) : null,
+      details_json: { verified: Boolean(result?.verified ?? true) },
+      ip_address: getClientIp(req),
+    }).catch(() => {});
+    return result;
   }
 }

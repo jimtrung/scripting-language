@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Modal from '../../components/Shared/Modal';
 import Button from '../../components/Shared/Button';
 import CachedImage from '../../components/Shared/CachedImage';
@@ -19,6 +20,8 @@ export const NewConversationModal: React.FC<NewConversationModalProps> = ({
   onClose,
   onStartConversation,
 }) => {
+  const { i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState<MessagingUser[]>([]);
   const [loading, setLoading] = useState(false);
@@ -66,25 +69,29 @@ export const NewConversationModal: React.FC<NewConversationModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="New Message">
+    <Modal isOpen={isOpen} onClose={onClose} title={isVi ? 'Tin nhắn mới' : 'New Message'}>
       <div className={styles.shareModalBody}>
         <input
           type="search"
           className={styles.modalInput}
-          placeholder="Search listeners or artists by username..."
+          placeholder={
+            isVi
+              ? 'Tìm người nghe hoặc nghệ sĩ theo tên đăng nhập...'
+              : 'Search listeners or artists by username...'
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
-          aria-label="Search users to message"
+          aria-label={isVi ? 'Tìm người dùng để nhắn tin' : 'Search users to message'}
         />
 
         {error && <p className={styles.modalError} role="alert">{error}</p>}
 
         <div className={styles.shareList}>
           {loading ? (
-            <p className={styles.modalEmpty}>Searching…</p>
+            <p className={styles.modalEmpty}>{isVi ? 'Đang tìm kiếm…' : 'Searching…'}</p>
           ) : users.length === 0 ? (
-            <p className={styles.modalEmpty}>No users found.</p>
+            <p className={styles.modalEmpty}>{isVi ? 'Không tìm thấy người dùng nào.' : 'No users found.'}</p>
           ) : (
             users.map((u) => (
               <div key={u.id} className={styles.shareRow}>
@@ -119,7 +126,9 @@ export const NewConversationModal: React.FC<NewConversationModalProps> = ({
                   disabled={startingId !== null}
                   onClick={() => handleStart(u.id)}
                 >
-                  {startingId === u.id ? 'Opening…' : 'Chat'}
+                  {startingId === u.id
+                    ? isVi ? 'Đang mở…' : 'Opening…'
+                    : isVi ? 'Nhắn tin' : 'Chat'}
                 </Button>
               </div>
             ))

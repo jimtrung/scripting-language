@@ -9,6 +9,10 @@ export async function ensureAnalyticsSchema() {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMPTZ`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS suspension_reason TEXT`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_by UUID`,
     `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bio TEXT`,
     `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
     `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
@@ -149,6 +153,47 @@ export async function ensureAnalyticsSchema() {
     `CREATE INDEX IF NOT EXISTS idx_discount_redemptions_discount_status ON discount_redemptions(discount_id, status)`,
     `CREATE INDEX IF NOT EXISTS idx_discount_redemptions_discount_user ON discount_redemptions(discount_id, user_id, status)`,
     `CREATE INDEX IF NOT EXISTS idx_discount_redemptions_reserved_exp ON discount_redemptions(status, reservation_expires_at) WHERE status = 'reserved'`,
+    // RBAC permissions, user violations, audit correlation ID, and report assignment/escalation
+    `ALTER TABLE admin_audit_logs ADD COLUMN IF NOT EXISTS request_id TEXT`,
+    `ALTER TABLE music_reports ADD COLUMN IF NOT EXISTS assigned_moderator_id UUID REFERENCES users(id) ON DELETE SET NULL`,
+    `ALTER TABLE music_reports ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'normal'`,
+    `ALTER TABLE music_reports ADD COLUMN IF NOT EXISTS escalated_to_admin BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE music_reports ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ`,
+    `ALTER TABLE music_reports ADD COLUMN IF NOT EXISTS escalation_reason TEXT`,
+    `CREATE INDEX IF NOT EXISTS idx_music_reports_assigned ON music_reports(assigned_moderator_id, status)`,
+    `CREATE TABLE IF NOT EXISTS role_permissions (
+       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       role TEXT NOT NULL,
+       permission_code TEXT NOT NULL,
+       granted BOOLEAN NOT NULL DEFAULT TRUE,
+       updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       UNIQUE (role, permission_code)
+     )`,
+    `CREATE TABLE IF NOT EXISTS user_permissions (
+       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       permission_code TEXT NOT NULL,
+       effect TEXT NOT NULL CHECK (effect IN ('allow', 'deny')),
+       granted_by UUID REFERENCES users(id) ON DELETE SET NULL,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       UNIQUE (user_id, permission_code)
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_user_permissions_user ON user_permissions(user_id)`,
+    `CREATE TABLE IF NOT EXISTS user_violations (
+       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       actor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+       actor_role TEXT NOT NULL DEFAULT 'moderator',
+       action_type TEXT NOT NULL CHECK (action_type IN ('warning', 'suspend', 'restore')),
+       reason TEXT NOT NULL,
+       report_id UUID,
+       expires_at TIMESTAMPTZ,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_user_violations_user ON user_violations(user_id, created_at DESC)`,
   ];
 
   for (const sql of statements) {

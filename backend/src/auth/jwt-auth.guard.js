@@ -119,7 +119,9 @@ export async function requireRole(request, allowedRoles = []) {
 
   let effectiveRole = payload.role;
   if (isUuid(payload.userId)) {
-    const user = await User.findByPk(payload.userId, { attributes: ['role'] });
+    const user = await User.findByPk(payload.userId, {
+      attributes: ['role', 'is_suspended'],
+    });
     if (!user) {
       logSecurityEvent(
         'authz_user_not_found',
@@ -131,6 +133,19 @@ export async function requireRole(request, allowedRoles = []) {
         'warn',
       );
       throw new UnauthorizedException('User account no longer exists');
+    }
+    if (user.is_suspended) {
+      logSecurityEvent(
+        'authz_suspended_account_denied',
+        {
+          userId: payload.userId,
+          role: user.role,
+          ip: getClientIp(request),
+          path: request?.originalUrl || request?.url,
+        },
+        'warn',
+      );
+      throw new ForbiddenException('Account is suspended');
     }
     effectiveRole = user.role;
   }

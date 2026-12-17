@@ -32,7 +32,7 @@ export const MobileNav: React.FC = () => {
             </span>
           )}
         </span>
-        <span>Messages</span>
+        <span>{t('common.messages', { defaultValue: 'Messages' })}</span>
       </NavLink>
       <NavLink to="/library" className={linkClass}>
         <Icon name="Library" size={20} />

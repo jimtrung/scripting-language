@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Modal from '../../components/Shared/Modal';
 import Button from '../../components/Shared/Button';
 import CachedImage from '../../components/Shared/CachedImage';
@@ -25,6 +26,8 @@ export const ShareMusicModal: React.FC<ShareMusicModalProps> = ({
   onClose,
   onShare,
 }) => {
+  const { i18n } = useTranslation();
+  const isVi = i18n.language?.startsWith('vi');
   const { tracks, playlists, artists } = useCatalogue();
   const [tab, setTab] = useState<'TRACK' | 'PLAYLIST' | 'ARTIST'>('TRACK');
   const [query, setQuery] = useState('');
@@ -90,9 +93,9 @@ export const ShareMusicModal: React.FC<ShareMusicModalProps> = ({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Share Music">
+    <Modal isOpen={isOpen} onClose={onClose} title={isVi ? 'Chia sẻ âm nhạc' : 'Share Music'}>
       <div className={styles.shareModalBody}>
-        <div className={styles.shareTabs} role="tablist" aria-label="Music category">
+        <div className={styles.shareTabs} role="tablist" aria-label={isVi ? 'Danh mục âm nhạc' : 'Music category'}>
           <button
             type="button"
             role="tab"
@@ -101,7 +104,7 @@ export const ShareMusicModal: React.FC<ShareMusicModalProps> = ({
             onClick={() => setTab('TRACK')}
           >
             <Icon name="Music" size={15} />
-            Songs
+            {isVi ? 'Bài hát' : 'Songs'}
           </button>
           <button
             type="button"
@@ -111,7 +114,7 @@ export const ShareMusicModal: React.FC<ShareMusicModalProps> = ({
             onClick={() => setTab('PLAYLIST')}
           >
             <Icon name="Playlist" size={15} />
-            Playlists
+            {isVi ? 'Danh sách phát' : 'Playlists'}
           </button>
           <button
             type="button"
@@ -121,27 +124,35 @@ export const ShareMusicModal: React.FC<ShareMusicModalProps> = ({
             onClick={() => setTab('ARTIST')}
           >
             <Icon name="Users" size={15} />
-            Artists
+            {isVi ? 'Nghệ sĩ' : 'Artists'}
           </button>
         </div>
 
         <input
           type="search"
           className={styles.modalInput}
-          placeholder={`Search ${tab.toLowerCase()}s...`}
+          placeholder={
+            isVi
+              ? tab === 'TRACK'
+                ? 'Tìm bài hát...'
+                : tab === 'PLAYLIST'
+                  ? 'Tìm danh sách phát...'
+                  : 'Tìm nghệ sĩ...'
+              : `Search ${tab.toLowerCase()}s...`
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search music to share"
+          aria-label={isVi ? 'Tìm nhạc để chia sẻ' : 'Search music to share'}
         />
 
         <input
           type="text"
           className={styles.modalInput}
-          placeholder="Add an optional note..."
+          placeholder={isVi ? 'Thêm lời nhắn (tùy chọn)...' : 'Add an optional note...'}
           value={caption}
           maxLength={300}
           onChange={(e) => setCaption(e.target.value)}
-          aria-label="Optional message note"
+          aria-label={isVi ? 'Lời nhắn tùy chọn' : 'Optional message note'}
         />
 
         {error && <p className={styles.modalError} role="alert">{error}</p>}

@@ -49,6 +49,9 @@ describe('Sequelize ORM Layer', () => {
       'MusicReportAction',
       'TrackModeration',
       'ArtistNotification',
+      'RolePermission',
+      'UserPermission',
+      'UserViolation',
     ];
 
     for (const name of expectedModels) {
@@ -76,6 +79,9 @@ describe('Sequelize ORM Layer', () => {
     expect(models.MusicReportAction.getTableName()).toBe('music_report_actions');
     expect(models.TrackModeration.getTableName()).toBe('track_moderations');
     expect(models.ArtistNotification.getTableName()).toBe('artist_notifications');
+    expect(models.RolePermission.getTableName()).toBe('role_permissions');
+    expect(models.UserPermission.getTableName()).toBe('user_permissions');
+    expect(models.UserViolation.getTableName()).toBe('user_violations');
   });
 
   it('configures key ORM associations between entities', () => {

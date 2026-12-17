@@ -14,6 +14,7 @@ import { AdminModule } from './admin/admin.module';
 import { SearchModule } from './search/search.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { ReportingModule } from './reporting/reporting.module';
+import { ModerationModule } from './moderation/moderation.module';
 import { BackupController } from './security/backup.controller';
 import { BackupService } from './security/backup.service';
 
@@ -37,6 +38,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     SearchModule,
     MessagingModule,
     ReportingModule,
+    ModerationModule,
   ],
   controllers: [AppController, BackupController],
   providers: [AppService, BackupService],
