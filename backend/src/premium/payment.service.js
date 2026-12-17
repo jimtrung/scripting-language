@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import {
   Injectable,
   Dependencies,
-  Optional,
   BadRequestException,
   NotFoundException,
   ForbiddenException,
@@ -51,7 +50,7 @@ export function computePeriodEnd(startDate, billingInterval) {
 }
 
 @Injectable()
-@Dependencies([Optional(), DiscountService])
+@Dependencies(DiscountService)
 export class PaymentService {
   constructor(discountService) {
     this.discountService = discountService || new DiscountService();

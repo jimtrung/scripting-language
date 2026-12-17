@@ -29,6 +29,7 @@ export interface PlayerState {
   repeat: 'off' | 'one' | 'all';
   autoplay: boolean;
   isLoading: boolean;
+  activePlaylistId: string | null;
 }
 
 const initialState: PlayerState = {
@@ -44,6 +45,7 @@ const initialState: PlayerState = {
   repeat: 'off',
   autoplay: getInitialAutoplay(),
   isLoading: false,
+  activePlaylistId: null,
 };
 
 export const playerSlice = createSlice({
@@ -53,9 +55,13 @@ export const playerSlice = createSlice({
     setCurrentTrack: (state, action: PayloadAction<Track | null>) => {
       state.currentTrack = action.payload;
       state.progress = 0;
+      state.activePlaylistId = null;
       if (action.payload) {
         state.duration = action.payload.duration || 0;
       }
+    },
+    setActivePlaylistId: (state, action: PayloadAction<string | null>) => {
+      state.activePlaylistId = action.payload;
     },
     togglePlay: (state) => {
       state.isPlaying = !state.isPlaying;
@@ -80,11 +86,12 @@ export const playerSlice = createSlice({
     },
     setQueue: (
       state,
-      action: PayloadAction<{ tracks: Track[]; startIndex?: number }>
+      action: PayloadAction<{ tracks: Track[]; startIndex?: number; playlistId?: string | null }>
     ) => {
       state.queue = action.payload.tracks;
       state.queueIndex = action.payload.startIndex || 0;
       state.currentTrack = action.payload.tracks[state.queueIndex] || null;
+      state.activePlaylistId = action.payload.playlistId ?? null;
       state.progress = 0;
       state.duration = state.currentTrack?.duration || 0;
       state.isPlaying = true;
@@ -161,6 +168,7 @@ export const playerSlice = createSlice({
 
 export const {
   setCurrentTrack,
+  setActivePlaylistId,
   togglePlay,
   setIsPlaying,
   toggleExpanded,

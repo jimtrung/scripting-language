@@ -50,14 +50,14 @@ const HomePage = () => {
     month: 'long',
   }).format(new Date());
 
-  const playAlbum = (tracks: Track[], startIndex = 0) => {
+  const playAlbum = (tracks: Track[], startIndex = 0, playlistId: string | null = null) => {
     if (tracks.length === 0) return;
     const first = tracks[startIndex] || tracks[0];
     if (first && Boolean(first.isPremiumOnly || (first as any).is_premium_only) && !isUserPremium) {
       dispatch(openPremiumGate(first));
       return;
     }
-    dispatch(setQueue({ tracks, startIndex }));
+    dispatch(setQueue({ tracks, startIndex, playlistId }));
   };
 
   const playTrack = (track: Track) => {
@@ -71,7 +71,7 @@ const HomePage = () => {
   };
 
   const playPlaylist = (playlist: PlaylistWithTracks) => {
-    playAlbum(playlist.tracksData ?? []);
+    playAlbum(playlist.tracksData ?? [], 0, playlist.id);
   };
 
   const openFilteredSearch = (filter: string) => {

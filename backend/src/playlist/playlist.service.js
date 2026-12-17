@@ -133,9 +133,12 @@ export class PlaylistService {
       throw new NotFoundException(`Playlist with id "${playlistId}" not found`);
     }
 
-    const track = await Track.findByPk(trackId, { attributes: ['id'] });
+    const track = await Track.findByPk(trackId, { attributes: ['id', 'status'] });
     if (!track) {
       throw new NotFoundException(`Track with id "${trackId}" not found`);
+    }
+    if (track.status && track.status !== 'published') {
+      throw new BadRequestException('This track is currently unavailable and cannot be added to playlists');
     }
 
     let resolvedPosition = toPosition(position);

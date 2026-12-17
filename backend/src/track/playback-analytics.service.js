@@ -208,6 +208,7 @@ export class PlaybackAnalyticsService {
 
           eventRecord = await existing.update(
             {
+              playlist_id: existing.playlist_id || cleanPlaylistId,
               listen_duration: nextListen,
               playback_position: safePos,
               track_duration: nextDuration,

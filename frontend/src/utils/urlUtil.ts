@@ -1,7 +1,9 @@
-import { STORAGE_BASE_URL } from '../constants/env';
+import { MEDIA_CDN_BASE_URL, STORAGE_BASE_URL } from '../constants/env';
 
 /**
- * Utility functions for constructing full URLs from relative or internal-storage paths
+ * Centralized Media URL resolver.
+ * Routes public media (audio, covers, avatars) through MEDIA_CDN_BASE_URL
+ * (e.g. https://media.jimtrung.xyz) in production, or STORAGE_BASE_URL in development.
  */
 
 const INTERNAL_STORAGE_RE = /^https?:\/\/(rustfs|127\.0\.0\.1|localhost):9000\/([^/]+)\/(.+)$/i;
@@ -9,28 +11,36 @@ const INTERNAL_STORAGE_RE = /^https?:\/\/(rustfs|127\.0\.0\.1|localhost):9000\/(
 const normalizeRelativePath = (value: string): string =>
   value.startsWith('/') ? value : `/${value}`;
 
-const resolveMediaUrl = (raw?: string): string | undefined => {
+const ACTIVE_MEDIA_BASE = MEDIA_CDN_BASE_URL || STORAGE_BASE_URL;
+
+export const resolveMediaUrl = (raw?: string): string | undefined => {
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
 
   // Rewrite internal Docker/local RustFS URLs (e.g. http://rustfs:9000/<bucket>/...)
-  // to the browser-accessible STORAGE_BASE_URL (e.g. /storage/...).
-  // In local dev where STORAGE_BASE_URL points directly to localhost:9000,
-  // preserve already-accessible localhost/127.0.0.1 bucket URLs as-is.
+  // to the configured public CDN / storage base URL.
   const internalMatch = trimmed.match(INTERNAL_STORAGE_RE);
   if (internalMatch) {
     const [, host, , objectKey] = internalMatch;
     const isDirectLocalStorage = /^https?:\/\/(127\.0\.0\.1|localhost):9000(\/|$)/i.test(
-      STORAGE_BASE_URL,
+      ACTIVE_MEDIA_BASE,
     );
     if (isDirectLocalStorage && host.toLowerCase() !== 'rustfs') {
       return trimmed;
     }
-    return `${STORAGE_BASE_URL}/${objectKey.replace(/^\/+/, '')}`;
+    return `${ACTIVE_MEDIA_BASE}/${objectKey.replace(/^\/+/, '')}`;
   }
 
-  // Already a full external URL (e.g. https://images.unsplash.com/...)
+  // Rewrite legacy /storage/<key> paths onto the dedicated CDN domain when configured
+  if (
+    trimmed.startsWith('/storage/') &&
+    /^https?:\/\//i.test(ACTIVE_MEDIA_BASE)
+  ) {
+    return `${ACTIVE_MEDIA_BASE}/${trimmed.slice('/storage/'.length).replace(/^\/+/, '')}`;
+  }
+
+  // Already a full external URL (e.g. https://media.jimtrung.xyz/... or https://images.unsplash.com/...)
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     if (
       typeof window !== 'undefined' &&
@@ -42,12 +52,12 @@ const resolveMediaUrl = (raw?: string): string | undefined => {
     return trimmed;
   }
 
-  // Already prefixed with STORAGE_BASE_URL (e.g. /storage/audio/...)
-  if (STORAGE_BASE_URL.startsWith('/') && trimmed.startsWith(`${STORAGE_BASE_URL}/`)) {
+  // Already prefixed with relative STORAGE_BASE_URL (e.g. /storage/audio/...)
+  if (ACTIVE_MEDIA_BASE.startsWith('/') && trimmed.startsWith(`${ACTIVE_MEDIA_BASE}/`)) {
     return trimmed;
   }
 
-  return `${STORAGE_BASE_URL}${normalizeRelativePath(trimmed)}`;
+  return `${ACTIVE_MEDIA_BASE}${normalizeRelativePath(trimmed)}`;
 };
 
 /**

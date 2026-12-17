@@ -35,7 +35,7 @@ const PlaylistCard = ({ playlist }: PlaylistCardProps) => {
         dispatch(openPremiumGate(first));
         return;
       }
-      dispatch(setQueue({ tracks, startIndex: 0 }));
+      dispatch(setQueue({ tracks, startIndex: 0, playlistId: playlist.id }));
       dispatch(setIsPlaying(true));
     }
   };

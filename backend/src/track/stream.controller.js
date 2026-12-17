@@ -15,13 +15,15 @@ import { extractUserId } from '../auth/jwt-auth.guard';
 import { isSafeMediaUrl } from '../security/file-validation';
 import { isUuid, withOrmTransaction } from '../database/orm';
 import { ListeningEvent, TrackStat } from '../database/models';
+import { MediaCdnService } from '../storage/media-cdn.service';
 
 @Controller('stream')
-@Dependencies(TrackService, EntitlementService)
+@Dependencies(TrackService, EntitlementService, MediaCdnService)
 export class StreamController {
-  constructor(trackService, entitlementService) {
+  constructor(trackService, entitlementService, mediaCdnService) {
     this.trackService = trackService;
     this.entitlementService = entitlementService || null;
+    this.mediaCdnService = mediaCdnService || new MediaCdnService();
   }
 
   @Get(':trackId')
@@ -39,6 +41,13 @@ export class StreamController {
 
     try {
       const track = await this.trackService.findById(trackId);
+      if (track && track.status && track.status !== 'published') {
+        return actualRes.status(HttpStatus.FORBIDDEN).json({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: 'TRACK_DISABLED',
+          message: 'This track is currently unavailable for playback.',
+        });
+      }
       if (track && track.audio_url) {
         if (!isSafeMediaUrl(track.audio_url)) {
           return actualRes
@@ -69,34 +78,10 @@ export class StreamController {
           }
         }
 
-        // Record play count & listening event asynchronously without blocking playback
-        if (isUuid(track.id)) {
-          const listenerId = extractUserId(actualReq);
-          withOrmTransaction(async (transaction) => {
-            const [stat, created] = await TrackStat.findOrCreate({
-              where: { track_id: track.id },
-              defaults: {
-                track_id: track.id,
-                play_count: 1,
-                last_played_at: new Date(),
-              },
-              transaction,
-            });
-            if (!created) {
-              await stat.increment('play_count', { by: 1, transaction });
-              await stat.update({ last_played_at: new Date() }, { transaction });
-            }
-          }).catch(() => {});
-          if (isUuid(listenerId)) {
-            ListeningEvent.create({
-              user_id: listenerId,
-              track_id: track.id,
-              listen_duration: Number(track.duration) || 30,
-            }).catch(() => {});
-          }
-        }
-
-        return actualRes.redirect(track.audio_url);
+        // Actual listen duration & qualified streams are recorded via POST /api/tracks/:trackId/play-events
+        // (never fabricate full-track listen_duration on raw HTTP redirects).
+        const publicAudioUrl = this.mediaCdnService.toPublicMediaUrl(track.audio_url);
+        return actualRes.redirect(publicAudioUrl || track.audio_url);
       }
       return actualRes
         .status(HttpStatus.NOT_FOUND)

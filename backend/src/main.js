@@ -11,6 +11,7 @@ import { MAX_AUDIO_BYTES } from './security/file-validation';
 import { ensurePublicReadBucket } from './storage/rustfs';
 import { ensureAnalyticsSchema } from './database/analytics-schema';
 import { ensureMessagingSchema } from './database/messaging-schema';
+import { ensureReportingSchema } from './database/reporting-schema';
 import { MessagingGateway } from './messaging/messaging.gateway';
 
 function buildAllowedOrigins() {
@@ -205,6 +206,12 @@ async function bootstrap() {
     max: envInt('RATE_LIMIT_MESSAGING_MAX', 60),
     message: 'You are sending messages too quickly. Please slow down.',
   });
+  const reportSubmitLimiter = createRateLimiter({
+    name: 'api-music-reports',
+    windowMs: envInt('RATE_LIMIT_REPORTS_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_REPORTS_MAX', 10),
+    message: 'Too many track reports submitted. Please wait before submitting another report.',
+  });
   const generalApiLimiter = createRateLimiter({
     name: 'api-general',
     windowMs: envInt('RATE_LIMIT_GENERAL_WINDOW_MS', 60 * 1000),
@@ -230,6 +237,11 @@ async function bootstrap() {
   );
   app.use('/api/conversations', (req, res, next) =>
     req.method === 'POST' ? messagingSendLimiter(req, res, next) : next(),
+  );
+  app.use('/api/tracks', (req, res, next) =>
+    req.method === 'POST' && req.url.includes('/reports')
+      ? reportSubmitLimiter(req, res, next)
+      : next(),
   );
   app.use(generalApiLimiter);
 
@@ -260,6 +272,9 @@ async function bootstrap() {
   });
   await ensureMessagingSchema().catch((err) => {
     console.warn('[DB] Startup messaging schema check skipped:', err?.message || err);
+  });
+  await ensureReportingSchema().catch((err) => {
+    console.warn('[DB] Startup reporting schema check skipped:', err?.message || err);
   });
 
   // Attach Socket.IO real-time messaging gateway to the HTTP server

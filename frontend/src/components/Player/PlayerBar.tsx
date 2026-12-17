@@ -12,6 +12,7 @@ import {
   toggleRepeat,
   toggleExpanded,
 } from '../../store/playerSlice';
+import { openReportTrackModal } from '../../store/uiSlice';
 import { formatDuration } from '../../utils/format';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { fallbackArtwork } from '../../utils/artwork';
@@ -329,6 +330,18 @@ const PlayerBar = () => {
             <span className={styles.thumb} style={{ left: `${volume}%` }} aria-hidden="true" />
           </div>
         </div>
+
+        {currentTrack && (
+          <button
+            type="button"
+            className={styles.expandBtn}
+            onClick={() => dispatch(openReportTrackModal(currentTrack))}
+            title="Report Track"
+            aria-label={`Report ${currentTrack.title}`}
+          >
+            <Icon name="AlertTriangle" size={17} />
+          </button>
+        )}
 
         <button
           type="button"

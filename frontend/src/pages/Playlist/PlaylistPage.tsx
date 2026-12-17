@@ -164,7 +164,7 @@ const PlaylistPage = () => {
         dispatch(openPremiumGate(first));
         return;
       }
-      dispatch(setQueue({ tracks, startIndex: 0 }));
+      dispatch(setQueue({ tracks, startIndex: 0, playlistId: playlist.id }));
       dispatch(setIsPlaying(true));
     }
   };
@@ -241,7 +241,7 @@ const PlaylistPage = () => {
           </span>
         </div>
         {tracks.map((track, index) => (
-          <TrackRow key={track.id} track={track} index={index + 1} />
+          <TrackRow key={track.id} track={track} index={index + 1} playlistId={playlist.id} />
         ))}
       </div>
 

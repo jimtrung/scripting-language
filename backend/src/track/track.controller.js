@@ -19,6 +19,7 @@ import { TrackService } from './track.service';
 import { PlaybackAnalyticsService } from './playback-analytics.service';
 import { uploadToRustFS } from '../storage/rustfs';
 import { ImageOptimizationService } from '../storage/image-optimization.service';
+import { MediaCdnService, AUDIO_CACHE_CONTROL } from '../storage/media-cdn.service';
 import { requireAuth, extractUserId } from '../auth/jwt-auth.guard';
 import { isUuid } from '../database/orm';
 import { Track, Artist } from '../database/models';
@@ -54,12 +55,13 @@ async function assertArtistOwnerOrAdmin(artistId, actor) {
 }
 
 @Controller('track')
-@Dependencies(TrackService, ImageOptimizationService)
+@Dependencies(TrackService, ImageOptimizationService, MediaCdnService)
 export class TrackController {
-  constructor(trackService, imageOptimizationService) {
+  constructor(trackService, imageOptimizationService, mediaCdnService) {
     this.trackService = trackService;
     this.imageOptimizationService =
       imageOptimizationService || new ImageOptimizationService();
+    this.mediaCdnService = mediaCdnService || new MediaCdnService();
   }
 
   /**
@@ -96,9 +98,14 @@ export class TrackController {
               audioFile.buffer,
               audioKey,
               contentType,
+              undefined,
+              { cacheControl: AUDIO_CACHE_CONTROL },
             );
-            data.audio_url = res.url;
+            data.audio_url = this.mediaCdnService.toPublicMediaUrl(res.url);
+            data.file_size_bytes = audioFile.buffer.length;
+            this.mediaCdnService.recordUploadResult(true);
           } catch (err) {
+            this.mediaCdnService.recordUploadResult(false);
             console.warn('[RustFS] Audio upload fallback:', err.message);
             if (!data.audio_url) {
               data.audio_url = `/audio/${trackId}${fileExt}`;
@@ -200,15 +207,25 @@ export class TrackController {
     const actor = requireAuth(req);
     await assertTrackOwnerOrAdmin(id, actor);
     let existingCoverUrl = null;
+    let existingAudioUrl = null;
     try {
       const existing = await this.trackService.findById(id);
       existingCoverUrl = existing?.cover_url || null;
+      existingAudioUrl = existing?.audio_url || null;
     } catch (_) {}
     await this.trackService.delete(id);
     if (existingCoverUrl) {
       this.imageOptimizationService
         .deleteVariantsByUrl(existingCoverUrl)
+        .then((deletedKeys) => {
+          if (deletedKeys.length > 0) {
+            this.mediaCdnService.purgeCdnUrls(deletedKeys).catch(() => {});
+          }
+        })
         .catch(() => {});
+    }
+    if (existingAudioUrl) {
+      this.mediaCdnService.purgeCdnUrls([existingAudioUrl]).catch(() => {});
     }
     return { message: 'deleted' };
   }

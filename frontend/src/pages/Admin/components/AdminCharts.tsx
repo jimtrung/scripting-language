@@ -326,15 +326,36 @@ export const DonutChart = ({
   slices: Array<{ label: string; value: number; sharePercent?: number }>;
   ariaLabel?: string;
 }) => {
-  const { t } = useTranslation();
-  const total = slices.reduce((sum, s) => sum + s.value, 0);
-  if (!slices.length || total === 0) {
+  const { t, i18n } = useTranslation();
+  const validSlices = slices.filter((s) => Number(s.value || 0) > 0);
+  const total = validSlices.reduce((sum, s) => sum + Number(s.value || 0), 0);
+  if (!validSlices.length || total === 0) {
     return (
       <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', padding: '12px 0' }}>
         {t('admin.charts.noGenreStreams')}
       </p>
     );
   }
+
+  // Group slices beyond top 6 into an "Other" slice so the donut always closes 100% with no black gap
+  const topSlices = validSlices.slice(0, 6);
+  const restValue = validSlices.slice(6).reduce((sum, s) => sum + Number(s.value || 0), 0);
+  const displaySlices =
+    restValue > 0
+      ? [
+          ...topSlices,
+          {
+            label: t('admin.charts.other', {
+              defaultValue: i18n.language?.startsWith('vi') ? 'Khác' : 'Other',
+            }),
+            value: restValue,
+            sharePercent: Number(((restValue / total) * 100).toFixed(1)),
+          },
+        ]
+      : topSlices;
+
+  const sliceColor = (idx: number) =>
+    idx < CHART_PALETTE.length ? CHART_PALETTE[idx] : '#8E92A4';
 
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
@@ -343,19 +364,20 @@ export const DonutChart = ({
   return (
     <div className={styles.donutLayout}>
       <svg width="148" height="148" viewBox="0 0 148 148" role="img" aria-label={ariaLabel}>
-        {slices.slice(0, 6).map((s, idx) => {
+        {displaySlices.map((s, idx) => {
+          const isLast = idx === displaySlices.length - 1;
           const frac = s.value / total;
-          const dash = frac * circumference;
+          const dash = isLast ? Math.max(0, circumference - offset) : frac * circumference;
           const el = (
             <circle
-              key={s.label}
+              key={`${s.label}-${idx}`}
               cx="74"
               cy="74"
               r={radius}
               fill="none"
-              stroke={CHART_PALETTE[idx % CHART_PALETTE.length]}
+              stroke={sliceColor(idx)}
               strokeWidth="18"
-              strokeDasharray={`${dash} ${circumference - dash}`}
+              strokeDasharray={`${dash} ${Math.max(0, circumference - dash)}`}
               strokeDashoffset={-offset}
               transform="rotate(-90 74 74)"
             >
@@ -383,17 +405,17 @@ export const DonutChart = ({
       </svg>
 
       <div className={styles.legendList}>
-        {slices.slice(0, 6).map((s, idx) => (
-          <div key={s.label} className={styles.legendItem}>
+        {displaySlices.map((s, idx) => (
+          <div key={`${s.label}-${idx}`} className={styles.legendItem}>
             <span className={styles.legendLeft}>
               <span
                 className={styles.legendDot}
-                style={{ background: CHART_PALETTE[idx % CHART_PALETTE.length] }}
+                style={{ background: sliceColor(idx) }}
               />
               <span>{s.label}</span>
             </span>
             <span className={styles.legendVal}>
-              {s.value.toLocaleString()} ({s.sharePercent ?? Math.round((s.value / total) * 100)}%)
+              {s.value.toLocaleString()} ({s.sharePercent ?? Number(((s.value / total) * 100).toFixed(1))}%)
             </span>
           </div>
         ))}

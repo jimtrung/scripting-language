@@ -1,0 +1,124 @@
+import {
+  Controller,
+  Dependencies,
+  Bind,
+  Get,
+  Post,
+  Patch,
+  Req,
+  Param,
+  Query,
+  Body,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { requireAuth, requireRole } from '../auth/jwt-auth.guard';
+import { getClientIp } from '../security/security-logger';
+import { ReportingService } from './reporting.service';
+
+@Controller('api')
+@Dependencies(ReportingService)
+export class ReportingController {
+  constructor(reportingService) {
+    this.reportingService = reportingService;
+  }
+
+  // ---- User APIs ----
+
+  @Post('tracks/:trackId/reports')
+  @Bind(Req(), Param('trackId'), Body())
+  @HttpCode(HttpStatus.CREATED)
+  async submitTrackReport(req, trackId, body) {
+    const { userId } = requireAuth(req);
+    return this.reportingService.submitReport(userId, trackId, body || {});
+  }
+
+  @Get('users/me/reports')
+  @Bind(Req())
+  async getMyReports(req) {
+    const { userId } = requireAuth(req);
+    return this.reportingService.listUserReports(userId);
+  }
+
+  // ---- Admin APIs ----
+
+  @Get('admin/music-reports/analytics')
+  @Bind(Req())
+  async getAdminAnalytics(req) {
+    await requireRole(req, ['admin', 'moderator']);
+    return this.reportingService.getAdminAnalytics();
+  }
+
+  @Get('admin/music-reports')
+  @Bind(Req(), Query())
+  async listAdminReports(req, query) {
+    await requireRole(req, ['admin', 'moderator']);
+    return this.reportingService.listAdminReports(query || {});
+  }
+
+  @Get('admin/music-reports/:id')
+  @Bind(Req(), Param('id'))
+  async getAdminReportDetail(req, id) {
+    await requireRole(req, ['admin', 'moderator']);
+    return this.reportingService.getAdminReportDetail(id);
+  }
+
+  @Patch('admin/music-reports/:id/status')
+  @Bind(Req(), Param('id'), Body())
+  async updateReportStatus(req, id, body) {
+    const actor = await requireRole(req, ['admin', 'moderator']);
+    return this.reportingService.updateReportStatus(
+      actor,
+      id,
+      body || {},
+      getClientIp(req),
+    );
+  }
+
+  @Post('admin/music-reports/:id/notes')
+  @Bind(Req(), Param('id'), Body())
+  async addInternalNote(req, id, body) {
+    const actor = await requireRole(req, ['admin', 'moderator']);
+    return this.reportingService.addInternalNote(
+      actor,
+      id,
+      body?.note || body?.internalNote,
+      getClientIp(req),
+    );
+  }
+
+  @Post('admin/music-reports/:id/actions')
+  @Bind(Req(), Param('id'), Body())
+  async executeModerationAction(req, id, body) {
+    const actor = await requireRole(req, ['admin', 'moderator']);
+    return this.reportingService.executeModerationAction(
+      actor,
+      id,
+      body || {},
+      getClientIp(req),
+    );
+  }
+
+  // ---- Artist APIs ----
+
+  @Get('artist/reports')
+  @Bind(Req())
+  async listArtistReports(req) {
+    const { userId } = requireAuth(req);
+    return this.reportingService.listArtistReports(userId);
+  }
+
+  @Get('artist/reports/:id')
+  @Bind(Req(), Param('id'))
+  async getArtistReportDetail(req, id) {
+    const { userId } = requireAuth(req);
+    return this.reportingService.getArtistReportDetail(userId, id);
+  }
+
+  @Post('artist/reports/notifications/:id/read')
+  @Bind(Req(), Param('id'))
+  async markArtistNotificationRead(req, id) {
+    const { userId } = requireAuth(req);
+    return this.reportingService.markArtistNotificationRead(userId, id);
+  }
+}

@@ -25,6 +25,7 @@ export interface UIState {
   searchQuery: string;
   activeSearchFilter: string;
   premiumGateTrack: Track | null;
+  reportTrackTarget: Track | null;
 }
 
 const THEME_STORAGE_KEY = 'resonance_theme';
@@ -82,6 +83,7 @@ const initialState: UIState = {
   searchQuery: '',
   activeSearchFilter: 'all',
   premiumGateTrack: null,
+  reportTrackTarget: null,
 };
 
 export const uiSlice = createSlice({
@@ -153,6 +155,12 @@ export const uiSlice = createSlice({
     closePremiumGate: (state) => {
       state.premiumGateTrack = null;
     },
+    openReportTrackModal: (state, action: PayloadAction<Track>) => {
+      state.reportTrackTarget = action.payload;
+    },
+    closeReportTrackModal: (state) => {
+      state.reportTrackTarget = null;
+    },
   },
 });
 
@@ -170,6 +178,8 @@ export const {
   setActiveSearchFilter,
   openPremiumGate,
   closePremiumGate,
+  openReportTrackModal,
+  closeReportTrackModal,
 } = uiSlice.actions;
 
 export default uiSlice.reducer;

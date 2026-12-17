@@ -32,6 +32,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin/artists': 'Artists Directory',
   '/admin/artist-applications': 'Artist Applications',
   '/admin/music': 'Tracks & Analytics',
+  '/admin/music-reports': 'Music Reports & Moderation',
   '/admin/playlists': 'Playlists & Analytics',
   '/admin/premium': 'Premium & Payments',
   '/admin/discounts': 'Discount Codes',
@@ -71,6 +72,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/artist-applications', label: t('admin.nav.applications'), icon: 'Mic' },
+            { to: '/admin/music-reports', label: 'Music Reports', icon: 'AlertTriangle' },
           ],
         },
       ]
@@ -94,6 +96,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.catalogTrust'),
           items: [
             { to: '/admin/music', label: t('common.manageMusic'), icon: 'Music' },
+            { to: '/admin/music-reports', label: 'Music Reports', icon: 'AlertTriangle' },
             { to: '/admin/playlists', label: t('admin.nav.playlists'), icon: 'Playlist' },
           ],
         },
@@ -269,7 +272,11 @@ const AdminLayoutShell = () => {
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
             >
-              <Icon name="MoreHorizontal" size={18} />
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <line x1="4" y1="7" x2="20" y2="7" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="17" x2="20" y2="17" />
+              </svg>
             </button>
             <button
               type="button"

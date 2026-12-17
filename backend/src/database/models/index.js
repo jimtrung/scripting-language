@@ -566,6 +566,75 @@ export const Message = sequelize.define(
 );
 
 // ---------------------------------------------------------------------------
+// Music Reporting, Content Moderation & Artist Notifications Models
+// ---------------------------------------------------------------------------
+
+export const MusicReport = sequelize.define(
+  'MusicReport',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    track_id: { type: DataTypes.UUID, allowNull: false },
+    reporter_id: { type: DataTypes.UUID, allowNull: false },
+    category: { type: DataTypes.TEXT, allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    rights_claim_info: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'PENDING' },
+    resolution_summary: { type: DataTypes.TEXT, allowNull: true },
+    resolved_at: { type: DataTypes.DATE, allowNull: true },
+    resolved_by: { type: DataTypes.UUID, allowNull: true },
+  },
+  { tableName: 'music_reports', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const MusicReportAction = sequelize.define(
+  'MusicReportAction',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    report_id: { type: DataTypes.UUID, allowNull: false },
+    admin_id: { type: DataTypes.UUID, allowNull: true },
+    action_type: { type: DataTypes.TEXT, allowNull: false },
+    previous_status: { type: DataTypes.TEXT, allowNull: true },
+    new_status: { type: DataTypes.TEXT, allowNull: true },
+    internal_note: { type: DataTypes.TEXT, allowNull: true },
+    artist_message: { type: DataTypes.TEXT, allowNull: true },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'music_report_actions', timestamps: false },
+);
+
+export const TrackModeration = sequelize.define(
+  'TrackModeration',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    track_id: { type: DataTypes.UUID, allowNull: false, unique: true },
+    moderation_status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'ACTIVE' },
+    reason: { type: DataTypes.TEXT, allowNull: true },
+    disabled_at: { type: DataTypes.DATE, allowNull: true },
+    disabled_by: { type: DataTypes.UUID, allowNull: true },
+    restored_at: { type: DataTypes.DATE, allowNull: true },
+    restored_by: { type: DataTypes.UUID, allowNull: true },
+  },
+  { tableName: 'track_moderations', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const ArtistNotification = sequelize.define(
+  'ArtistNotification',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    artist_id: { type: DataTypes.UUID, allowNull: false },
+    user_id: { type: DataTypes.UUID, allowNull: true },
+    track_id: { type: DataTypes.UUID, allowNull: true },
+    report_id: { type: DataTypes.UUID, allowNull: true },
+    notification_type: { type: DataTypes.TEXT, allowNull: false },
+    title: { type: DataTypes.TEXT, allowNull: false },
+    message: { type: DataTypes.TEXT, allowNull: false },
+    is_read: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'artist_notifications', timestamps: false },
+);
+
+// ---------------------------------------------------------------------------
 // Associations
 // ---------------------------------------------------------------------------
 
@@ -678,19 +747,22 @@ Payment.hasOne(DiscountRedemption, { foreignKey: 'payment_id', as: 'discountRede
 Track.hasMany(TrackDailyAnalytics, { foreignKey: 'track_id', as: 'dailyAnalytics' });
 TrackDailyAnalytics.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
 
-Conversation.hasMany(ConversationParticipant, { foreignKey: 'conversation_id', as: 'participants' });
-ConversationParticipant.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+Track.hasMany(MusicReport, { foreignKey: 'track_id', as: 'reports' });
+MusicReport.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+MusicReport.belongsTo(User, { foreignKey: 'reporter_id', as: 'reporter' });
+MusicReport.belongsTo(User, { foreignKey: 'resolved_by', as: 'resolver' });
 
-User.hasMany(ConversationParticipant, { foreignKey: 'user_id', as: 'conversationMemberships' });
-ConversationParticipant.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+MusicReport.hasMany(MusicReportAction, { foreignKey: 'report_id', as: 'actions' });
+MusicReportAction.belongsTo(MusicReport, { foreignKey: 'report_id', as: 'report' });
+MusicReportAction.belongsTo(User, { foreignKey: 'admin_id', as: 'admin' });
 
-Conversation.hasMany(Message, { foreignKey: 'conversation_id', as: 'messages' });
-Message.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+Track.hasOne(TrackModeration, { foreignKey: 'track_id', as: 'moderation' });
+TrackModeration.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
 
-User.hasMany(Message, { foreignKey: 'sender_id', as: 'sentMessages' });
-Message.belongsTo(User, { foreignKey: 'sender_id', as: 'sender' });
-
-Message.belongsTo(Message, { foreignKey: 'reply_to_message_id', as: 'replyTo' });
+Artist.hasMany(ArtistNotification, { foreignKey: 'artist_id', as: 'notifications' });
+ArtistNotification.belongsTo(Artist, { foreignKey: 'artist_id', as: 'artist' });
+ArtistNotification.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+ArtistNotification.belongsTo(MusicReport, { foreignKey: 'report_id', as: 'report' });
 
 export const models = {
   User,
@@ -726,7 +798,8 @@ export const models = {
   Conversation,
   ConversationParticipant,
   Message,
-  Conversation,
-  ConversationParticipant,
-  Message,
+  MusicReport,
+  MusicReportAction,
+  TrackModeration,
+  ArtistNotification,
 };

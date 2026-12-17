@@ -6,10 +6,21 @@ import { query } from './pool';
  */
 export async function ensureAnalyticsSchema() {
   const statements = [
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS bio TEXT`,
+    `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+    `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+    `ALTER TABLE artists ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE SET NULL`,
+    `ALTER TABLE artists ADD COLUMN IF NOT EXISTS avatar_url TEXT`,
     `ALTER TABLE artists ADD COLUMN IF NOT EXISTS bio TEXT`,
     `ALTER TABLE artists ADD COLUMN IF NOT EXISTS genre TEXT`,
+    `ALTER TABLE artists ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE artists ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
+    `ALTER TABLE artists ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`,
     `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS genre TEXT`,
+    `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS is_premium_only BOOLEAN NOT NULL DEFAULT FALSE`,
     `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS file_size_bytes BIGINT NOT NULL DEFAULT 0`,
     `ALTER TABLE tracks ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'published'`,
     `ALTER TABLE playlists ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'`,
@@ -42,6 +53,33 @@ export async function ensureAnalyticsSchema() {
     `CREATE INDEX IF NOT EXISTS idx_admin_audit_created_at ON admin_audit_logs(created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_logs(actor_id, created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_admin_audit_action ON admin_audit_logs(action, created_at DESC)`,
+    // Ensure OAuth & session security tables exist on upgraded databases
+    `CREATE TABLE IF NOT EXISTS user_oauth_accounts (
+       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       provider TEXT NOT NULL CHECK (provider IN ('google', 'github')),
+       provider_user_id TEXT NOT NULL,
+       email TEXT,
+       email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       UNIQUE (provider, provider_user_id)
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_user_oauth_accounts_user ON user_oauth_accounts(user_id)`,
+    `CREATE TABLE IF NOT EXISTS user_sessions (
+       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+       user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       family_id UUID NOT NULL,
+       token_hash TEXT NOT NULL UNIQUE,
+       ip_address TEXT,
+       user_agent TEXT,
+       expires_at TIMESTAMPTZ NOT NULL,
+       revoked_at TIMESTAMPTZ,
+       replaced_by UUID,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at)`,
+    `CREATE INDEX IF NOT EXISTS idx_user_sessions_family ON user_sessions(family_id)`,
     // Playback completion percentage & daily summary table for Artist Analytics
     `ALTER TABLE listening_events ADD COLUMN IF NOT EXISTS completion_percentage NUMERIC(5, 2) NOT NULL DEFAULT 0`,
     `CREATE TABLE IF NOT EXISTS track_daily_analytics (

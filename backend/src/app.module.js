@@ -13,6 +13,7 @@ import { ArtistModule } from './artist/artist.module';
 import { AdminModule } from './admin/admin.module';
 import { SearchModule } from './search/search.module';
 import { MessagingModule } from './messaging/messaging.module';
+import { ReportingModule } from './reporting/reporting.module';
 import { BackupController } from './security/backup.controller';
 import { BackupService } from './security/backup.service';
 
@@ -35,6 +36,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AdminModule,
     SearchModule,
     MessagingModule,
+    ReportingModule,
   ],
   controllers: [AppController, BackupController],
   providers: [AppService, BackupService],

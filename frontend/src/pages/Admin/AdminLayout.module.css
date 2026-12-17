@@ -305,11 +305,13 @@
   position: relative;
 }
 
-.mobileToggle {
+.mobileToggle,
+.iconBtn.mobileToggle {
   display: none;
 }
 
-.desktopToggle {
+.desktopToggle,
+.iconBtn.desktopToggle {
   display: inline-flex;
 }
 
@@ -1212,11 +1214,13 @@
 }
 
 @media (max-width: 900px) {
-  .desktopToggle {
+  .desktopToggle,
+  .iconBtn.desktopToggle {
     display: none;
   }
 
-  .mobileToggle {
+  .mobileToggle,
+  .iconBtn.mobileToggle {
     display: inline-flex;
   }
 

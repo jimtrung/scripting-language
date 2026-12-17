@@ -18,6 +18,7 @@
     "db:check": "node src/database/initialize.js --check",
     "db:migrate:2fa": "node scripts/migrate-2fa-schema.js",
     "db:migrate:messaging": "node scripts/migrate-messaging-schema.js",
+    "db:migrate:reporting": "node scripts/migrate-reporting-schema.js",
     "db:migrate:features": "node scripts/migrate-discounts-artist-analytics.js",
     "backup:postgres": "node scripts/backup-postgres.js",
     "restore:postgres": "node scripts/restore-backup.js",

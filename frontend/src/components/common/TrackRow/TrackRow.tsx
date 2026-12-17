@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { RootState } from '@/store/store';
-import { setCurrentTrack, setIsPlaying, togglePlay } from '@/store/playerSlice';
+import { setCurrentTrack, setActivePlaylistId, setIsPlaying, togglePlay } from '@/store/playerSlice';
 import { openContextMenu, openPremiumGate, toggleLike } from '@/store/uiSlice';
 import { useAuth } from '@/hooks/useAuth';
 import { trackApi } from '@/api/track.api';
@@ -20,11 +20,12 @@ interface TrackRowProps {
   track: Track;
   index: number;
   showCover?: boolean;
+  playlistId?: string | null;
 }
 
 const EMPTY_ARTISTS: any[] = [];
 
-const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
+const TrackRow = ({ track, index, showCover = true, playlistId = null }: TrackRowProps) => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -86,6 +87,9 @@ const TrackRow = ({ track, index, showCover = true }: TrackRowProps) => {
       return;
     }
     dispatch(setCurrentTrack(track));
+    if (playlistId) {
+      dispatch(setActivePlaylistId(playlistId));
+    }
     dispatch(setIsPlaying(true));
   };
 

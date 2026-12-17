@@ -27,12 +27,14 @@ function resolveEndpoint(rawEndpoint, useSsl) {
 }
 
 const ENDPOINT = resolveEndpoint(
-  process.env.RUSTFS_ENDPOINT ||
+  process.env.RUSTFS_INTERNAL_ENDPOINT ||
+    process.env.RUSTFS_ENDPOINT ||
     process.env.STORAGE_ENDPOINT ||
     'http://127.0.0.1:9000',
   USE_SSL,
 );
 const PUBLIC_BASE_URL = (
+  process.env.MEDIA_CDN_BASE_URL ||
   process.env.RUSTFS_PUBLIC_URL ||
   process.env.STORAGE_PUBLIC_URL ||
   ''
@@ -177,7 +179,8 @@ export async function ensurePublicReadBucket(bucket = DEFAULT_BUCKET) {
   // 1. Create bucket if missing (200 OK or 409 BucketAlreadyOwnedByYou are both fine)
   await sendSignedBucketReq('PUT', '', Buffer.alloc(0), null);
 
-  // 2. Apply public-read policy for anonymous GET on media objects
+  // 2. Apply scoped public-read policy ONLY for public media prefixes
+  // (never exposes private/*, backups/*, or exports/* objects publicly)
   const policyJson = JSON.stringify({
     Version: '2012-10-17',
     Statement: [
@@ -185,7 +188,12 @@ export async function ensurePublicReadBucket(bucket = DEFAULT_BUCKET) {
         Effect: 'Allow',
         Principal: { AWS: ['*'] },
         Action: ['s3:GetObject'],
-        Resource: [`arn:aws:s3:::${bucket}/*`],
+        Resource: [
+          `arn:aws:s3:::${bucket}/audio/*`,
+          `arn:aws:s3:::${bucket}/images/*`,
+          `arn:aws:s3:::${bucket}/covers/*`,
+          `arn:aws:s3:::${bucket}/avatars/*`,
+        ],
       },
     ],
   });
@@ -452,6 +460,14 @@ export function extractStorageKey(url, bucket = DEFAULT_BUCKET) {
     }
   }
   return null;
+}
+
+export function getInternalEndpoint() {
+  return ENDPOINT;
+}
+
+export function getDefaultBucket() {
+  return DEFAULT_BUCKET;
 }
 
 /**

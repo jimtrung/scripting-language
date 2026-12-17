@@ -34,6 +34,7 @@ function toTrack(row) {
     cover_url: row.cover_url,
     track_number: row.track_number,
     duration: row.duration,
+    status: row.status || 'published',
     is_premium_only: Boolean(row.is_premium_only),
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -106,6 +107,7 @@ export class TrackService {
    */
   async findAll() {
     const rows = await Track.findAll({
+      where: { status: 'published' },
       include: [{ model: Artist, as: 'artist', attributes: ['name'] }],
       order: [
         ['created_at', 'DESC'],

@@ -45,6 +45,10 @@ describe('Sequelize ORM Layer', () => {
       'Conversation',
       'ConversationParticipant',
       'Message',
+      'MusicReport',
+      'MusicReportAction',
+      'TrackModeration',
+      'ArtistNotification',
     ];
 
     for (const name of expectedModels) {
@@ -68,6 +72,10 @@ describe('Sequelize ORM Layer', () => {
     expect(models.Conversation.getTableName()).toBe('conversations');
     expect(models.ConversationParticipant.getTableName()).toBe('conversation_participants');
     expect(models.Message.getTableName()).toBe('messages');
+    expect(models.MusicReport.getTableName()).toBe('music_reports');
+    expect(models.MusicReportAction.getTableName()).toBe('music_report_actions');
+    expect(models.TrackModeration.getTableName()).toBe('track_moderations');
+    expect(models.ArtistNotification.getTableName()).toBe('artist_notifications');
   });
 
   it('configures key ORM associations between entities', () => {

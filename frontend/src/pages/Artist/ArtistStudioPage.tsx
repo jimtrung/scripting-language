@@ -8,6 +8,7 @@ import {
   type ArtistStudioPlaylist,
   type ArtistStudioTrack,
 } from '@/api/artist.api';
+import { reportingApi } from '@/api/reporting.api';
 import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/Icons/Icons';
 import { getCoverUrl } from '@/utils/urlUtil';
@@ -15,7 +16,7 @@ import { setCurrentTrack, setIsPlaying, setQueue } from '@/store/slices/playerSl
 import { clearHomeData } from '@/store/homeDataSlice';
 import styles from './ArtistPages.module.css';
 
-type StudioTab = 'stats' | 'tracks' | 'playlists' | 'profile';
+type StudioTab = 'stats' | 'tracks' | 'playlists' | 'moderation' | 'profile';
 
 function formatDuration(seconds?: number): string {
   const s = Math.max(Number(seconds) || 0, 0);
@@ -72,6 +73,9 @@ const ArtistStudioPage: React.FC = () => {
   const [stats, setStats] = useState<ArtistStats | null>(null);
   const [tracks, setTracks] = useState<ArtistStudioTrack[]>([]);
   const [playlists, setPlaylists] = useState<ArtistStudioPlaylist[]>([]);
+  const [artistReports, setArtistReports] = useState<any[]>([]);
+  const [artistNotifications, setArtistNotifications] = useState<any[]>([]);
+  const [unreadModCount, setUnreadModCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -107,14 +111,20 @@ const ArtistStudioPage: React.FC = () => {
     try {
       setLoading(true);
       setError(null);
-      const [statsRes, tracksRes, playlistsRes] = await Promise.all([
+      const [statsRes, tracksRes, playlistsRes, reportsRes] = await Promise.all([
         artistApi.getStudioStats(),
         artistApi.getStudioTracks(),
         artistApi.getStudioPlaylists(),
+        reportingApi.listArtistReports().catch(() => null),
       ]);
       setStats(statsRes);
       setTracks(tracksRes);
       setPlaylists(playlistsRes);
+      if (reportsRes) {
+        setArtistReports(reportsRes.reports || []);
+        setArtistNotifications(reportsRes.notifications || []);
+        setUnreadModCount(Number(reportsRes.unreadNotificationCount || 0));
+      }
       if (statsRes?.artist) {
         setArtistName(statsRes.artist.name || '');
         setArtistGenre(statsRes.artist.genre || '');
@@ -403,6 +413,16 @@ const ArtistStudioPage: React.FC = () => {
         >
           <Icon name="Playlist" size={16} />
           <span>{t('artistStudio.tabs.playlists', { count: playlists.length })}</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.tab} ${activeTab === 'moderation' ? styles.tabActive : ''}`}
+          onClick={() => setActiveTab('moderation')}
+        >
+          <Icon name="AlertTriangle" size={16} />
+          <span>
+            Moderation{unreadModCount > 0 ? ` (${unreadModCount})` : ''}
+          </span>
         </button>
         <button
           type="button"
@@ -911,6 +931,122 @@ const ArtistStudioPage: React.FC = () => {
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {activeTab === 'moderation' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Moderation Notifications</h2>
+                <p className={styles.cardSub}>
+                  Updates from the Resonance Trust &amp; Safety team regarding your tracks.
+                </p>
+                {artistNotifications.length === 0 ? (
+                  <p className={styles.cardSub} style={{ marginTop: 12 }}>
+                    No moderation notifications. All your tracks are in good standing.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+                    {artistNotifications.map((notif) => (
+                      <div
+                        key={notif.id}
+                        style={{
+                          padding: 12,
+                          borderRadius: 10,
+                          border: '1px solid var(--border-subtle)',
+                          background: notif.isRead ? 'var(--bg-tertiary)' : 'rgba(231, 194, 107, 0.08)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                          gap: 12,
+                        }}
+                      >
+                        <div>
+                          <strong style={{ display: 'block', color: 'var(--text-primary)' }}>
+                            {notif.title}
+                          </strong>
+                          <p style={{ margin: '4px 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                            {notif.message}
+                          </p>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            {notif.trackTitle ? `Track: ${notif.trackTitle} · ` : ''}
+                            {new Date(notif.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        {!notif.isRead && (
+                          <button
+                            type="button"
+                            className={styles.btn}
+                            onClick={async () => {
+                              await reportingApi.markArtistNotificationRead(notif.id).catch(() => {});
+                              setArtistNotifications((prev) =>
+                                prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n)),
+                              );
+                              setUnreadModCount((c) => Math.max(0, c - 1));
+                            }}
+                          >
+                            Mark read
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Track Moderation Status</h2>
+                {artistReports.length === 0 ? (
+                  <p className={styles.cardSub} style={{ marginTop: 12 }}>
+                    No reports filed on your tracks.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+                    {artistReports.map((rep) => (
+                      <div
+                        key={rep.id}
+                        style={{
+                          padding: 12,
+                          borderRadius: 10,
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-tertiary)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                        }}
+                      >
+                        <div>
+                          <strong style={{ color: 'var(--text-primary)' }}>
+                            {rep.track?.title || 'Track'}
+                          </strong>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                            Reason: {String(rep.category || '').replace(/_/g, ' ')} · Track state:{' '}
+                            <strong>{rep.track?.moderationStatus || 'ACTIVE'}</strong>
+                          </div>
+                          {rep.resolutionSummary && (
+                            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                              Outcome: {rep.resolutionSummary}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          style={{
+                            alignSelf: 'center',
+                            padding: '3px 10px',
+                            borderRadius: 999,
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            border: '1px solid var(--border-strong)',
+                          }}
+                        >
+                          {String(rep.status || '').replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           )}
         </>

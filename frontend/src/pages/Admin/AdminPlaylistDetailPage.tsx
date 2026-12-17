@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { adminApi, type AnalyticsRangeQuery } from '../../api/admin.api';
 import { AdminLoadingSkeleton, AdminErrorState } from './components/AdminState';
 import {
@@ -13,11 +14,21 @@ import chartStyles from './components/AdminCharts.module.css';
 import styles from './AdminLayout.module.css';
 
 const AdminPlaylistDetailPage = () => {
+  const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const [rangeQuery, setRangeQuery] = useState<AnalyticsRangeQuery>({ range: '30d' });
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const statusLabel = (raw?: string) => {
+    const key = String(raw || 'active').toLowerCase();
+    if (key === 'active') return t('admin.playlists.statusActive');
+    if (key === 'reported') return t('admin.playlists.statusReported');
+    if (key === 'hidden') return t('admin.playlists.statusHidden');
+    if (key === 'removed') return t('admin.playlists.statusRemoved');
+    return raw || t('admin.playlists.statusActive');
+  };
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -27,11 +38,11 @@ const AdminPlaylistDetailPage = () => {
       const res = await adminApi.getPlaylistDetailAnalytics(id, rangeQuery);
       setData(res);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to load playlist analytics');
+      setError(err?.response?.data?.message || t('admin.playlists.loadError'));
     } finally {
       setLoading(false);
     }
-  }, [id, rangeQuery]);
+  }, [id, rangeQuery, t]);
 
   useEffect(() => {
     load();
@@ -39,21 +50,29 @@ const AdminPlaylistDetailPage = () => {
 
   const pl = data?.playlist;
   const summary = data?.summary;
+  const locale = i18n.language?.startsWith('vi') ? 'vi-VN' : 'en-US';
+  const displayName =
+    pl?.name === '[Private Playlist]'
+      ? t('admin.playlists.privatePlaylistName')
+      : pl?.name || t('admin.playlists.detailTitle');
 
   return (
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>PLAYLIST ANALYTICS</span>
-          <h2 className={styles.pageTitle}>{pl?.name || 'Playlist Details'}</h2>
+          <span className={styles.pageOverline}>{t('admin.playlists.detailOverline')}</span>
+          <h2 className={styles.pageTitle}>{displayName}</h2>
           <p className={styles.pageSub}>
-            Creator: {pl?.creatorUsername || 'Unknown'} · {pl?.isPublic ? 'Public' : 'Private'} ·
-            Status: {pl?.status || 'active'}
+            {t('admin.playlists.creatorLabel')}: {pl?.creatorUsername || t('admin.playlists.unknownCreator')} ·{' '}
+            {pl?.isPublic ? t('admin.playlists.public') : t('admin.playlists.private')} ·{' '}
+            {t('admin.playlists.statusLabel')}: {statusLabel(pl?.status)}
           </p>
         </div>
         <div className={styles.toolbar}>
           <DateRangeFilter value={rangeQuery} onChange={setRangeQuery} showGranularity />
-          <Link to="/admin/playlists" className={styles.btn}>Back to Playlists</Link>
+          <Link to="/admin/playlists" className={styles.btn}>
+            {t('admin.playlists.backToList')}
+          </Link>
         </div>
       </header>
 
@@ -64,19 +83,22 @@ const AdminPlaylistDetailPage = () => {
       ) : data ? (
         <>
           <section className={chartStyles.kpiGrid}>
-            <KpiCard label="Playlist Streams" value={summary?.periodStreams ?? 0} />
-            <KpiCard label="Unique Listeners" value={summary?.uniqueListeners ?? 0} />
-            <KpiCard label="Listening Time" value={formatDurationCompact(summary?.totalListenDuration ?? 0)} />
-            <KpiCard label="Tracks" value={summary?.trackCount ?? 0} />
+            <KpiCard label={t('admin.playlists.kpiStreams')} value={summary?.periodStreams ?? 0} />
+            <KpiCard label={t('admin.playlists.kpiListeners')} value={summary?.uniqueListeners ?? 0} />
+            <KpiCard
+              label={t('admin.playlists.kpiListenTime')}
+              value={formatDurationCompact(summary?.totalListenDuration ?? 0, i18n.language)}
+            />
+            <KpiCard label={t('admin.playlists.kpiTracks')} value={summary?.trackCount ?? 0} />
           </section>
 
           <section className={styles.card} style={{ marginBottom: 16 }}>
             <div className={styles.cardHeader}>
-              <h3 className={styles.cardTitle}>Playlist Engagement Over Time</h3>
+              <h3 className={styles.cardTitle}>{t('admin.playlists.engagementOverTime')}</h3>
             </div>
             <LineAreaChart
               data={(data.engagementOverTime || []).map((r: any) => ({
-                label: formatBucketLabel(r.bucket),
+                label: formatBucketLabel(r.bucket, i18n.language),
                 value: Number(r.streams || 0),
               }))}
               color="#B9A7FF"
@@ -85,11 +107,11 @@ const AdminPlaylistDetailPage = () => {
 
           <section className={styles.card}>
             <div className={styles.cardHeader}>
-              <h3 className={styles.cardTitle}>Tracks &amp; Popularity</h3>
+              <h3 className={styles.cardTitle}>{t('admin.playlists.tracksPopularity')}</h3>
             </div>
             {data.privacyRestricted ? (
               <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>
-                Track list is hidden because this is a private playlist owned by another user.
+                {t('admin.playlists.privacyNotice')}
               </p>
             ) : (
               <div className={styles.tableWrap}>
@@ -97,10 +119,10 @@ const AdminPlaylistDetailPage = () => {
                   <thead>
                     <tr>
                       <th>#</th>
-                      <th>Track</th>
-                      <th>Artist</th>
-                      <th>Playlist Streams</th>
-                      <th>Total Streams</th>
+                      <th>{t('admin.playlists.colTrack')}</th>
+                      <th>{t('admin.playlists.colArtist')}</th>
+                      <th>{t('admin.playlists.colPlaylistStreams')}</th>
+                      <th>{t('admin.playlists.colTotalStreams')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -116,8 +138,12 @@ const AdminPlaylistDetailPage = () => {
                           </Link>
                         </td>
                         <td>{tr.artistName}</td>
-                        <td className={styles.monoCell}>{Number(tr.playlistStreams || 0).toLocaleString()}</td>
-                        <td className={styles.monoCell}>{Number(tr.totalStreams || 0).toLocaleString()}</td>
+                        <td className={styles.monoCell}>
+                          {Number(tr.playlistStreams || 0).toLocaleString(locale)}
+                        </td>
+                        <td className={styles.monoCell}>
+                          {Number(tr.totalStreams || 0).toLocaleString(locale)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

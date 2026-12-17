@@ -23,6 +23,7 @@ import AdminPlaylistsPage from '@/pages/Admin/AdminPlaylistsPage';
 import AdminPlaylistDetailPage from '@/pages/Admin/AdminPlaylistDetailPage';
 import AdminAuditLogsPage from '@/pages/Admin/AdminAuditLogsPage';
 import AdminArtistApplicationsPage from '@/pages/Admin/AdminArtistApplicationsPage';
+import AdminMusicReportsPage from '@/pages/Admin/AdminMusicReportsPage';
 import AdminPremiumSection from '@/pages/Admin/AdminPremiumSection';
 import AdminDiscountsPage from '@/pages/Admin/AdminDiscountsPage';
 import AdminBackupsPage from '@/pages/Admin/AdminBackupsPage';
@@ -88,6 +89,7 @@ export const AppRoutes: React.FC = () => {
         <Route element={<AdminProtectedRoute allowedRoles={['admin', 'moderator']} />}>
           <Route path="/admin" element={<AdminLayout />}>
             <Route path="artist-applications" element={<AdminArtistApplicationsPage />} />
+            <Route path="music-reports" element={<AdminMusicReportsPage />} />
             <Route
               element={
                 <AdminProtectedRoute

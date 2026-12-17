@@ -12,6 +12,7 @@ import PlayerBar from '../Player/PlayerBar';
 import ExpandedPlayer from '../Player/ExpandedPlayer';
 import ContextMenu from '../Shared/ContextMenu';
 import PremiumUpgradeModal from '../Premium/PremiumUpgradeModal';
+import ReportTrackModal from '../Shared/ReportTrackModal';
 import { useMessagingRealtime } from '../../hooks/useMessagingRealtime';
 import styles from './Layout.module.css';
 
@@ -116,6 +117,9 @@ const Layout = () => {
 
       {/* Premium Exclusive Upgrade Gate Modal */}
       <PremiumUpgradeModal />
+
+      {/* Music Track Report Modal */}
+      <ReportTrackModal />
 
       {/* Global Audio Element */}
       <audio ref={audioRef} style={{ display: 'none' }} />

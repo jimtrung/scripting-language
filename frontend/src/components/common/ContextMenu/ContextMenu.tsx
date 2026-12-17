@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '@/store/store';
-import { closeContextMenu, toggleLike } from '@/store/uiSlice';
+import { closeContextMenu, openReportTrackModal, toggleLike } from '@/store/uiSlice';
+import { Icon } from '@/components/Icons/Icons';
 import { upsertPlaylist } from '@/store/homeDataSlice';
 import { setQueue, setIsPlaying } from '@/store/playerSlice';
 import { trackApi } from '@/api/track.api';
@@ -125,6 +126,23 @@ const ContextMenu = () => {
           )}
         </div>
       </div>
+
+      <div className={styles.divider} />
+
+      <button
+        type="button"
+        className={styles.menuItem}
+        onClick={() => {
+          dispatch(closeContextMenu());
+          dispatch(openReportTrackModal(track));
+        }}
+        style={{ color: 'var(--status-error, #ff7a6e)' }}
+      >
+        <span className={styles.menuIcon}>
+          <Icon name="AlertTriangle" size={14} />
+        </span>
+        Report Track
+      </button>
     </div>
   );
 };

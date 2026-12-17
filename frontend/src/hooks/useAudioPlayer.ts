@@ -16,8 +16,18 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   const isSeeking = useRef(false);
   const dispatch = useDispatch();
 
-  const { currentTrack, isPlaying, volume, repeat, shuffle, progress, queue, queueIndex, autoplay } =
-    useSelector((state: RootState) => state.player);
+  const {
+    currentTrack,
+    isPlaying,
+    volume,
+    repeat,
+    shuffle,
+    progress,
+    queue,
+    queueIndex,
+    autoplay,
+    activePlaylistId,
+  } = useSelector((state: RootState) => state.player);
   const catalogueTracks = useSelector((state: RootState) => state.homeData.tracks);
   const { profile, user } = useAuth();
   const isPremium = Boolean(
@@ -36,6 +46,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   const queueIndexRef = useRef(queueIndex);
   const autoplayRef = useRef(autoplay);
   const currentTrackRef = useRef(currentTrack);
+  const activePlaylistIdRef = useRef(activePlaylistId);
   const catalogueTracksRef = useRef(catalogueTracks);
   const lastUpdate = useRef(0);
 
@@ -43,6 +54,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   const playIndexRef = useRef(0);
   const activeListenRef = useRef<{
     trackId: string;
+    playlistId: string | null;
     duration: number;
     accumulatedSec: number;
     lastTickAt: number | null;
@@ -58,6 +70,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
       listenDuration: number,
       playbackPosition: number,
       trackDuration: number,
+      playlistId: string | null = null,
     ) => {
       if (!trackId) return;
       const mappedType =
@@ -74,6 +87,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
           listening_duration: Math.round(listenDuration),
           playback_position: Math.round(playbackPosition),
           track_duration: Math.round(trackDuration),
+          ...(playlistId ? { playlist_id: playlistId } : {}),
         })
         .catch(() => {});
     },
@@ -87,6 +101,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
   useEffect(() => { queueIndexRef.current = queueIndex; }, [queueIndex]);
   useEffect(() => { autoplayRef.current = autoplay; }, [autoplay]);
   useEffect(() => { currentTrackRef.current = currentTrack; }, [currentTrack]);
+  useEffect(() => { activePlaylistIdRef.current = activePlaylistId; }, [activePlaylistId]);
   useEffect(() => { catalogueTracksRef.current = catalogueTracks; }, [catalogueTracks]);
   useEffect(() => { isPremiumRef.current = isPremium; }, [isPremium]);
 
@@ -127,10 +142,11 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
             tracker.accumulatedSec,
             audio.currentTime,
             duration,
+            tracker.playlistId,
           );
         } else if (
           tracker.qualifiedSent &&
-          tracker.accumulatedSec - tracker.lastReportedSec >= 30
+          tracker.accumulatedSec - tracker.lastReportedSec >= 15
         ) {
           tracker.lastReportedSec = tracker.accumulatedSec;
           sendPlaybackEvent(
@@ -139,6 +155,7 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
             tracker.accumulatedSec,
             audio.currentTime,
             duration,
+            tracker.playlistId,
           );
         }
       }
@@ -150,13 +167,18 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     if (tracker && !tracker.completedSent) {
       tracker.completedSent = true;
       const duration = Math.round(audioRef.current?.duration || tracker.duration || 0);
-      sendPlaybackEvent(
-        tracker.trackId,
-        'complete',
-        Math.max(tracker.accumulatedSec, duration),
-        duration,
-        duration,
-      );
+      // Report actual accumulated listen time only (never inflate via seek-to-end)
+      if (tracker.accumulatedSec >= 1) {
+        tracker.lastReportedSec = tracker.accumulatedSec;
+        sendPlaybackEvent(
+          tracker.trackId,
+          'complete',
+          tracker.accumulatedSec,
+          duration,
+          duration,
+          tracker.playlistId,
+        );
+      }
     }
 
     const currentRepeat = repeatRef.current;
@@ -236,8 +258,30 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     // Access-Control-Allow-Origin headers will block <audio> playback otherwise.
     audio.removeAttribute('crossorigin');
 
-    const handleWaiting = () => dispatch(setIsLoading(true));
-    const handlePlaying = () => dispatch(setIsLoading(false));
+    const handleWaiting = () => {
+      if (activeListenRef.current) activeListenRef.current.lastTickAt = null;
+      dispatch(setIsLoading(true));
+    };
+    const handlePlaying = () => {
+      if (activeListenRef.current) activeListenRef.current.lastTickAt = Date.now();
+      dispatch(setIsLoading(false));
+    };
+    const handlePauseOrSeek = () => {
+      const tracker = activeListenRef.current;
+      if (!tracker) return;
+      tracker.lastTickAt = null;
+      if (!tracker.completedSent && tracker.accumulatedSec - tracker.lastReportedSec >= 1) {
+        tracker.lastReportedSec = tracker.accumulatedSec;
+        sendPlaybackEvent(
+          tracker.trackId,
+          'progress',
+          tracker.accumulatedSec,
+          audio.currentTime || 0,
+          Math.round(audio.duration || tracker.duration || 0),
+          tracker.playlistId,
+        );
+      }
+    };
     const handleCanPlay = () => {
       dispatch(setIsLoading(false));
       if (isPlayingRef.current && audio.paused) {
@@ -250,7 +294,10 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
     audio.addEventListener('error', handleAudioError);
     audio.addEventListener('waiting', handleWaiting);
     audio.addEventListener('playing', handlePlaying);
+    audio.addEventListener('pause', handlePauseOrSeek);
+    audio.addEventListener('seeking', handlePauseOrSeek);
     audio.addEventListener('canplay', handleCanPlay);
+    window.addEventListener('pagehide', handlePauseOrSeek);
 
     return () => {
       audio.removeEventListener('timeupdate', handleTimeUpdate);
@@ -258,7 +305,10 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
       audio.removeEventListener('error', handleAudioError);
       audio.removeEventListener('waiting', handleWaiting);
       audio.removeEventListener('playing', handlePlaying);
+      audio.removeEventListener('pause', handlePauseOrSeek);
+      audio.removeEventListener('seeking', handlePauseOrSeek);
       audio.removeEventListener('canplay', handleCanPlay);
+      window.removeEventListener('pagehide', handlePauseOrSeek);
     };
   }, [handleTimeUpdate, handleTrackEnd, handleAudioError, dispatch, audioRef]);
 
@@ -298,11 +348,13 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
           prev.accumulatedSec,
           audio.currentTime || 0,
           prev.duration,
+          prev.playlistId,
         );
       }
       playIndexRef.current += 1;
       activeListenRef.current = {
         trackId: currentTrack.id,
+        playlistId: activePlaylistIdRef.current || null,
         duration: Number(currentTrack.duration || 0),
         accumulatedSec: 0,
         lastTickAt: null,

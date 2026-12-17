@@ -53,6 +53,7 @@ describe('Backend ORM & SQL Injection Static Guard', () => {
     const ALLOWED_POOL_IMPORTERS = new Set([
       'database/analytics-schema.js',
       'database/messaging-schema.js',
+      'database/reporting-schema.js',
     ]);
     const violations = [];
 
