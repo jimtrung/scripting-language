@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../../store/store';
 import { useAudioPlayer } from '../../hooks';
@@ -17,6 +17,8 @@ import { useMessagingRealtime } from '../../hooks/useMessagingRealtime';
 import styles from './Layout.module.css';
 
 const Layout = () => {
+  const location = useLocation();
+  const isFullBleedPage = location.pathname.startsWith('/messages');
   const audioRef = useRef<HTMLAudioElement>(null);
   useAudioPlayer(audioRef);
   useMessagingRealtime();
@@ -92,8 +94,16 @@ const Layout = () => {
       </aside>
 
       {/* Main Content */}
-      <main id="main-content" tabIndex={-1} className={styles.mainArea}>
-        <div className={styles.contentWrapper}>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`${styles.mainArea} ${isFullBleedPage ? styles.mainAreaFull : ''}`}
+      >
+        <div
+          className={
+            isFullBleedPage ? styles.contentWrapperFull : styles.contentWrapper
+          }
+        >
           <Outlet />
         </div>
       </main>

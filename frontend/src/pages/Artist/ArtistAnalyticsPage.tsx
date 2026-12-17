@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   artistAnalyticsApi,
   type ArtistAnalyticsQuery,
@@ -68,7 +69,15 @@ const RangeControls: React.FC<{
   onChange: (next: ArtistAnalyticsQuery) => void;
   showGranularity?: boolean;
 }> = ({ query, onChange, showGranularity = false }) => {
+  const { t } = useTranslation();
   const active = query.range || '30d';
+  const presetLabels: Record<ArtistRangePreset, string> = {
+    '7d': t('admin.charts.7d'),
+    '30d': t('admin.charts.30d'),
+    '90d': t('admin.charts.90d'),
+    '12m': t('admin.charts.12m'),
+    custom: t('admin.charts.custom'),
+  };
   return (
     <div className={styles.rangeGroup} role="group" aria-label="Analytics date range">
       {PRESETS.map((p) => (
@@ -91,7 +100,7 @@ const RangeControls: React.FC<{
             }
           }}
         >
-          {p.label}
+          {presetLabels[p.id] || p.label}
         </button>
       ))}
       {active === 'custom' && (
@@ -124,10 +133,10 @@ const RangeControls: React.FC<{
             })
           }
         >
-          <option value="">Auto interval</option>
-          <option value="day">Daily</option>
-          <option value="week">Weekly</option>
-          <option value="month">Monthly</option>
+          <option value="">{t('admin.charts.autoInterval')}</option>
+          <option value="day">{t('admin.charts.daily')}</option>
+          <option value="week">{t('admin.charts.weekly')}</option>
+          <option value="month">{t('admin.charts.monthly')}</option>
         </select>
       )}
     </div>
@@ -139,6 +148,7 @@ interface Props {
 }
 
 const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
+  const { t } = useTranslation();
   const { trackId } = useParams<{ trackId: string }>();
   const navigate = useNavigate();
 
@@ -226,39 +236,39 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.overline}>Resonance for Artists</span>
+          <span className={styles.overline}>{t('artistAnalytics.overline')}</span>
           <h1 className={styles.title}>
             {section === 'overview'
-              ? 'Artist Dashboard'
+              ? t('artistAnalytics.overviewTitle')
               : section === 'tracks'
-              ? 'My Tracks Performance'
+              ? t('artistAnalytics.tracksTitle')
               : section === 'track-detail'
-              ? trackDetail?.track?.title || 'Track Analytics'
-              : 'Audience Engagement'}
+              ? trackDetail?.track?.title || t('artistAnalytics.trackDetailTitle')
+              : t('artistAnalytics.engagementTitle')}
           </h1>
-          <p className={styles.subtitle}>
-            Real-time and daily aggregated performance metrics for your catalog.
-          </p>
+          <p className={styles.subtitle}>{t('artistAnalytics.subtitle')}</p>
         </div>
         <Link to="/artist/studio" className={styles.studioLink}>
           <Icon name="Mic" size={16} />
-          <span>Manage Studio & Uploads</span>
+          <span>{t('artistAnalytics.manageStudio')}</span>
         </Link>
       </header>
 
       <nav className={styles.subnav} aria-label="Artist Analytics navigation">
         <div className={styles.navTabs}>
           <NavLink to="/artist/analytics" end className={tabClass}>
-            Overview
+            {t('artistAnalytics.navOverview')}
           </NavLink>
           <NavLink to="/artist/analytics/tracks" end className={tabClass}>
-            My Tracks
+            {t('artistAnalytics.navTracks')}
           </NavLink>
           {section === 'track-detail' && trackId && (
-            <span className={`${styles.navTab} ${styles.navTabActive}`}>Track Analytics</span>
+            <span className={`${styles.navTab} ${styles.navTabActive}`}>
+              {t('artistAnalytics.navTrackAnalytics')}
+            </span>
           )}
           <NavLink to="/artist/analytics/engagement" className={tabClass}>
-            Audience Engagement
+            {t('artistAnalytics.navEngagement')}
           </NavLink>
         </div>
         {section !== 'tracks' && (
@@ -290,23 +300,23 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
         <>
           <section className={styles.pulseStrip} aria-label="Recent playback pulse">
             <div className={styles.pulseCard}>
-              <span className={styles.pulseLabel}>Plays Today</span>
+              <span className={styles.pulseLabel}>{t('artistAnalytics.playsToday')}</span>
               <strong className={styles.pulseValue}>{formatNumber(overview.kpis.playsToday)}</strong>
             </div>
             <div className={styles.pulseCard}>
-              <span className={styles.pulseLabel}>Last 7 Days</span>
+              <span className={styles.pulseLabel}>{t('artistAnalytics.last7d')}</span>
               <strong className={styles.pulseValue}>
                 {formatNumber(overview.kpis.playsLast7Days)}
               </strong>
             </div>
             <div className={styles.pulseCard}>
-              <span className={styles.pulseLabel}>Last 30 Days</span>
+              <span className={styles.pulseLabel}>{t('artistAnalytics.last30d')}</span>
               <strong className={styles.pulseValue}>
                 {formatNumber(overview.kpis.playsLast30Days)}
               </strong>
             </div>
             <div className={styles.pulseCard}>
-              <span className={styles.pulseLabel}>Published Tracks</span>
+              <span className={styles.pulseLabel}>{t('artistAnalytics.publishedTracks')}</span>
               <strong className={styles.pulseValue}>
                 {formatNumber(overview.kpis.publishedTracks)}
               </strong>
@@ -315,7 +325,7 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
 
           <section className={styles.kpiGrid}>
             <article className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Qualified Plays</span>
+              <span className={styles.kpiLabel}>{t('artistAnalytics.qualifiedPlays')}</span>
               <div className={styles.kpiValueRow}>
                 <strong className={styles.kpiValue}>
                   {formatNumber(overview.kpis.qualifiedPlays.value)}
@@ -328,7 +338,7 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
             </article>
 
             <article className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Unique Listeners</span>
+              <span className={styles.kpiLabel}>{t('artistAnalytics.uniqueListeners')}</span>
               <div className={styles.kpiValueRow}>
                 <strong className={styles.kpiValue}>
                   {formatNumber(overview.kpis.uniqueListeners.value)}
@@ -341,7 +351,7 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
             </article>
 
             <article className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Likes</span>
+              <span className={styles.kpiLabel}>{t('artistAnalytics.likes')}</span>
               <div className={styles.kpiValueRow}>
                 <strong className={styles.kpiValue}>
                   {formatNumber(overview.kpis.totalLikes.value)}
@@ -354,7 +364,7 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
             </article>
 
             <article className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Playlist Additions</span>
+              <span className={styles.kpiLabel}>{t('artistAnalytics.playlistAdditions')}</span>
               <div className={styles.kpiValueRow}>
                 <strong className={styles.kpiValue}>
                   {formatNumber(overview.kpis.totalPlaylistAdditions.value)}
@@ -371,7 +381,7 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
             </article>
 
             <article className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Avg Listening Duration</span>
+              <span className={styles.kpiLabel}>{t('artistAnalytics.avgListen')}</span>
               <div className={styles.kpiValueRow}>
                 <strong className={styles.kpiValue}>
                   {formatDurationCompact(overview.kpis.averageListeningDuration)}
@@ -381,7 +391,7 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
             </article>
 
             <article className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Completion Rate</span>
+              <span className={styles.kpiLabel}>{t('artistAnalytics.completionRate')}</span>
               <div className={styles.kpiValueRow}>
                 <strong className={styles.kpiValue} style={{ color: 'var(--status-success, #5FD7A5)' }}>
                   {overview.kpis.completionRate}%
@@ -393,9 +403,9 @@ const ArtistAnalyticsPage: React.FC<Props> = ({ section }) => {
 
           <section className={styles.card}>
             <div className={styles.cardHeader}>
-              <h2 className={styles.cardTitle}>Top Performing Tracks</h2>
+              <h2 className={styles.cardTitle}>{t('artistAnalytics.topTracks')}</h2>
               <Link to="/artist/analytics/tracks" className={styles.trackTitleLink}>
-                View all tracks →
+                {t('artistAnalytics.viewAllTracks')}
               </Link>
             </div>
             {!topTracksPreview || topTracksPreview.items.length === 0 ? (

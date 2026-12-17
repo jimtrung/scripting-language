@@ -269,6 +269,9 @@ const messagingSlice = createSlice({
         conv.lastReadAt = lastReadAt;
         conv.unreadCount = 0;
         conv.markedUnread = false;
+        state.notifications = state.notifications.filter(
+          (n) => n.conversationId !== conversationId,
+        );
       } else {
         conv.otherLastReadAt = lastReadAt;
       }
@@ -338,6 +341,12 @@ const messagingSlice = createSlice({
         !conversationId || n.conversationId === conversationId ? { ...n, read: true } : n,
       );
     },
+    clearConversationNotifications: (state, action: PayloadAction<string>) => {
+      const conversationId = action.payload;
+      state.notifications = state.notifications.filter(
+        (n) => n.conversationId !== conversationId,
+      );
+    },
     clearNotifications: (state) => {
       state.notifications = [];
     },
@@ -373,6 +382,7 @@ export const {
   setTypingState,
   pushNotification,
   markNotificationsRead,
+  clearConversationNotifications,
   clearNotifications,
   setSoundEnabled,
   resetMessagingState,

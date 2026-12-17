@@ -7,6 +7,7 @@ interface AdminDialogProps {
   open: boolean;
   title: string;
   description?: string;
+  size?: 'sm' | 'md' | 'lg';
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -15,6 +16,7 @@ export const AdminDialog: React.FC<AdminDialogProps> = ({
   open,
   title,
   description,
+  size = 'sm',
   onClose,
   children,
 }) => {
@@ -29,6 +31,9 @@ export const AdminDialog: React.FC<AdminDialogProps> = ({
 
   if (!open) return null;
 
+  const sizeClass =
+    size === 'lg' ? styles.modalLg : size === 'md' ? styles.modalMd : '';
+
   return (
     <div
       className={styles.modalOverlay}
@@ -38,7 +43,7 @@ export const AdminDialog: React.FC<AdminDialogProps> = ({
       }}
     >
       <div
-        className={styles.modal}
+        className={`${styles.modal} ${sizeClass}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-dialog-title"

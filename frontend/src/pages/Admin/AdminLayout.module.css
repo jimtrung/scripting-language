@@ -510,6 +510,9 @@
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 0.82rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .input::placeholder {
@@ -1095,11 +1098,55 @@
 .modal {
   width: 100%;
   max-width: 440px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   padding: 20px;
   box-shadow: var(--shadow-lg);
+}
+
+.modalMd {
+  max-width: 640px;
+}
+
+.modalLg {
+  max-width: 820px;
+}
+
+.formGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.formGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.formField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+.formField .input,
+.formField .select {
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .formGrid2,
+  .formGrid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .modalHeader {

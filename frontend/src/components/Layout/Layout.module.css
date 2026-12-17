@@ -47,6 +47,20 @@
   min-height: 100%;
 }
 
+.mainAreaFull {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.contentWrapperFull {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
 /* Player */
 .playerArea {
   grid-column: 1 / -1;

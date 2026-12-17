@@ -191,11 +191,14 @@ export class AdminController {
   @Bind(Param('id'), Body(), Req())
   async updateUserRole(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    const result = await this.adminService.updateUserRole(id, body || {});
+    const result = await this.adminService.updateUserRole(id, body || {}, {
+      actorId: actor.userId,
+    });
     logSecurityEvent('admin_user_role_updated', {
       actorId: actor.userId,
       targetUserId: id,
-      newRole: body?.role,
+      previousRole: result?.previous_role,
+      newRole: result?.role ?? body?.role,
       ip: getClientIp(req),
     });
     await this.analyticsService
@@ -205,7 +208,11 @@ export class AdminController {
         action: 'user_updated',
         targetType: 'user',
         targetId: id,
-        details: { role: body?.role, isVerified: body?.isVerified ?? body?.is_verified },
+        details: {
+          previousRole: result?.previous_role,
+          role: result?.role ?? body?.role,
+          isVerified: body?.isVerified ?? body?.is_verified,
+        },
         ipAddress: getClientIp(req),
       })
       .catch(() => {});
@@ -216,7 +223,9 @@ export class AdminController {
   @Bind(Param('id'), Body(), Req())
   async updateUserStatus(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    const result = await this.adminService.updateUserRole(id, body || {});
+    const result = await this.adminService.updateUserRole(id, body || {}, {
+      actorId: actor.userId,
+    });
     logSecurityEvent('admin_user_status_updated', {
       actorId: actor.userId,
       targetUserId: id,
@@ -299,11 +308,19 @@ export class AdminController {
   @Bind(Param('id'), Body(), Req())
   async patchUserRole(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    const result = await this.adminService.updateUserRole(id, body || {});
+    if (!body?.role) {
+      throw new HttpException('Role is required', HttpStatus.BAD_REQUEST);
+    }
+    const result = await this.adminService.updateUserRole(
+      id,
+      { role: body.role },
+      { actorId: actor.userId },
+    );
     logSecurityEvent('admin_user_role_updated', {
       actorId: actor.userId,
       targetUserId: id,
-      newRole: body?.role,
+      previousRole: result?.previous_role,
+      newRole: result?.role ?? body?.role,
       ip: getClientIp(req),
     });
     await this.analyticsService
@@ -313,7 +330,10 @@ export class AdminController {
         action: 'user_role_updated',
         targetType: 'user',
         targetId: id,
-        details: { role: body?.role },
+        details: {
+          previousRole: result?.previous_role,
+          role: result?.role ?? body?.role,
+        },
         ipAddress: getClientIp(req),
       })
       .catch(() => {});

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   moderationApi,
   type AdminModeratorRecord,
@@ -12,6 +13,7 @@ import { badgeClassForTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const AdminModeratorsPage: React.FC = () => {
+  const { t } = useTranslation();
   const { notify } = useAdminToast();
 
   const [moderators, setModerators] = useState<AdminModeratorRecord[]>([]);
@@ -198,21 +200,19 @@ const AdminModeratorsPage: React.FC = () => {
     <div>
       <header className={styles.pageHeader}>
         <div>
-          <span className={styles.pageOverline}>Access Control / RBAC</span>
-          <h2 className={styles.pageTitle}>Moderators & Fine-Grained Permissions</h2>
-          <p className={styles.pageSub}>
-            Assign Moderator roles with least-privilege defaults, customize effective permissions, and audit moderator activity.
-          </p>
+          <span className={styles.pageOverline}>{t('adminModerators.overline')}</span>
+          <h2 className={styles.pageTitle}>{t('adminModerators.title')}</h2>
+          <p className={styles.pageSub}>{t('adminModerators.subtitle')}</p>
         </div>
         <div className={styles.toolbar}>
           <select
             className={styles.input}
-            aria-label="Select user to promote to moderator"
+            aria-label={t('adminModerators.selectUser')}
             value={selectedCandidateId}
             onChange={(e) => setSelectedCandidateId(e.target.value)}
             style={{ minWidth: 220 }}
           >
-            <option value="">Select user to assign Moderator...</option>
+            <option value="">{t('adminModerators.selectUser')}</option>
             {candidates.map((u: any) => (
               <option key={u.id} value={u.id}>
                 {u.username} ({u.role})
@@ -225,7 +225,7 @@ const AdminModeratorsPage: React.FC = () => {
             disabled={!selectedCandidateId || busyId === 'assign'}
             onClick={handleAssign}
           >
-            + Assign Moderator
+            {t('adminModerators.assignBtn')}
           </button>
         </div>
       </header>
@@ -236,8 +236,8 @@ const AdminModeratorsPage: React.FC = () => {
         <AdminLoadingSkeleton rows={5} />
       ) : moderators.length === 0 ? (
         <AdminEmptyState
-          title="No moderators assigned yet"
-          description="Select an existing listener or artist account above to grant least-privilege moderation access."
+          title={t('adminModerators.emptyTitle')}
+          description={t('adminModerators.emptyDesc')}
         />
       ) : (
         <section className={styles.card}>
@@ -245,11 +245,11 @@ const AdminModeratorsPage: React.FC = () => {
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Moderator</th>
-                  <th>Status</th>
-                  <th>Effective Permissions</th>
-                  <th>30d Activity</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+                  <th>{t('adminModerators.colModerator')}</th>
+                  <th>{t('adminModerators.colStatus')}</th>
+                  <th>{t('adminModerators.colPermissions')}</th>
+                  <th>{t('adminModerators.colActivity')}</th>
+                  <th style={{ textAlign: 'right' }}>{t('adminModerators.colActions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -292,14 +292,14 @@ const AdminModeratorsPage: React.FC = () => {
                           className={`${styles.btn} ${styles.btnPrimary}`}
                           onClick={() => openPermissionsModal(mod)}
                         >
-                          Permissions
+                          {t('adminModerators.permissionsBtn')}
                         </button>
                         <button
                           type="button"
                           className={styles.btn}
                           onClick={() => openActivityModal(mod)}
                         >
-                          Activity
+                          {t('adminModerators.activityBtn')}
                         </button>
                         {!mod.isSuspended ? (
                           <button
@@ -308,7 +308,7 @@ const AdminModeratorsPage: React.FC = () => {
                             disabled={busyId === mod.id}
                             onClick={() => setSuspendModal({ open: true, mod, reason: '' })}
                           >
-                            Suspend
+                            {t('adminModerators.suspendBtn')}
                           </button>
                         ) : (
                           <button
@@ -317,7 +317,7 @@ const AdminModeratorsPage: React.FC = () => {
                             disabled={busyId === mod.id}
                             onClick={() => handleRestore(mod)}
                           >
-                            Restore
+                            {t('adminModerators.restoreBtn')}
                           </button>
                         )}
                         <button
@@ -326,7 +326,7 @@ const AdminModeratorsPage: React.FC = () => {
                           disabled={busyId === mod.id}
                           onClick={() => handleRevoke(mod)}
                         >
-                          Revoke Role
+                          {t('adminModerators.revokeBtn')}
                         </button>
                       </div>
                     </td>
@@ -341,8 +341,8 @@ const AdminModeratorsPage: React.FC = () => {
       {/* Fine-Grained Permission Editor Modal */}
       <AdminDialog
         open={permModal.open}
-        title={`Effective Permissions — ${permModal.mod?.username || ''}`}
-        description="Toggle fine-grained permissions. Payment, discount, backup, and admin account controls are strictly off-limits to moderators."
+        title={t('adminModerators.permModalTitle', { username: permModal.mod?.username || '' })}
+        description={t('adminModerators.permModalDesc')}
         onClose={() => setPermModal((prev) => ({ ...prev, open: false }))}
       >
         <div style={{ display: 'grid', gap: 14, maxHeight: '62vh', overflowY: 'auto' }}>
@@ -385,7 +385,7 @@ const AdminModeratorsPage: React.FC = () => {
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14, gap: 8 }}>
           <button type="button" className={styles.btn} disabled={permModal.saving} onClick={handleResetDefaults}>
-            Reset to Defaults
+            {t('adminModerators.resetDefaults')}
           </button>
           <div style={{ display: 'flex', gap: 8 }}>
             <button
@@ -393,7 +393,7 @@ const AdminModeratorsPage: React.FC = () => {
               className={styles.btn}
               onClick={() => setPermModal((prev) => ({ ...prev, open: false }))}
             >
-              Cancel
+              {t('adminModerators.cancel')}
             </button>
             <button
               type="button"
@@ -401,7 +401,7 @@ const AdminModeratorsPage: React.FC = () => {
               disabled={permModal.saving}
               onClick={handleSavePermissions}
             >
-              {permModal.saving ? 'Saving...' : 'Save Permissions'}
+              {permModal.saving ? t('adminModerators.saving') : t('adminModerators.savePermissions')}
             </button>
           </div>
         </div>
@@ -410,23 +410,26 @@ const AdminModeratorsPage: React.FC = () => {
       {/* Moderator Activity Modal */}
       <AdminDialog
         open={activityModal.open}
-        title={`Activity Log — ${activityModal.mod?.username || ''}`}
-        description="Immutable audit trail of actions performed by this moderator."
+        title={t('adminModerators.activityModalTitle', { username: activityModal.mod?.username || '' })}
+        description={t('adminModerators.activityModalDesc')}
         onClose={() => setActivityModal((prev) => ({ ...prev, open: false }))}
       >
         {activityModal.loading ? (
           <AdminLoadingSkeleton rows={4} />
         ) : activityModal.items.length === 0 ? (
-          <AdminEmptyState title="No recorded activity" description="No moderation actions logged yet." />
+          <AdminEmptyState
+            title={t('adminModerators.noActivityTitle')}
+            description={t('adminModerators.noActivityDesc')}
+          />
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th>Action</th>
-                  <th>Target</th>
-                  <th>Reason</th>
-                  <th>Timestamp</th>
+                  <th>{t('moderator.colAction')}</th>
+                  <th>{t('moderator.colTarget')}</th>
+                  <th>{t('moderator.colReason')}</th>
+                  <th>{t('moderator.colTimestamp')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -449,8 +452,8 @@ const AdminModeratorsPage: React.FC = () => {
       {/* Suspend Moderator Modal */}
       <AdminDialog
         open={suspendModal.open}
-        title={`Suspend Moderator — ${suspendModal.mod?.username || ''}`}
-        description="Revokes all active sessions and immediately disables moderation access."
+        title={t('adminModerators.suspendModalTitle', { username: suspendModal.mod?.username || '' })}
+        description={t('adminModerators.suspendModalDesc')}
         onClose={() => setSuspendModal({ open: false, mod: null, reason: '' })}
       >
         <form onSubmit={handleConfirmSuspend} style={{ display: 'grid', gap: 12 }}>
@@ -459,7 +462,7 @@ const AdminModeratorsPage: React.FC = () => {
             className={styles.input}
             required
             minLength={3}
-            placeholder="Reason for suspension..."
+            placeholder={t('adminModerators.suspendPlaceholder')}
             value={suspendModal.reason}
             onChange={(e) => setSuspendModal((prev) => ({ ...prev, reason: e.target.value }))}
           />
@@ -469,10 +472,10 @@ const AdminModeratorsPage: React.FC = () => {
               className={styles.btn}
               onClick={() => setSuspendModal({ open: false, mod: null, reason: '' })}
             >
-              Cancel
+              {t('adminModerators.cancel')}
             </button>
             <button type="submit" className={`${styles.btn} ${styles.btnDanger}`}>
-              Confirm Suspend
+              {t('adminModerators.confirmSuspend')}
             </button>
           </div>
         </form>

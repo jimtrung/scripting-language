@@ -14,7 +14,7 @@ permissions:
   security-events: write
 
 jobs:
-  backend-frontend-go-tests:
+  backend-frontend-tests:
     name: Application & Security Tests
     runs-on: ubuntu-latest
     steps:
@@ -23,10 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.25'
 
       - name: Backend unit & security tests
         run: |
@@ -40,12 +36,8 @@ jobs:
         run: |
           npm --prefix frontend ci --legacy-peer-deps
           npm --prefix frontend run type-check
-          npm --prefix frontend run test:run -- src/store/playerSlice.test.ts src/components/Player/PlayerBar.test.tsx src/utils/imageVariants.test.ts src/api/premium.api.test.ts
+          npm --prefix frontend run test:run -- src/store/playerSlice.test.ts src/components/Player/PlayerBar.test.tsx src/utils/imageVariants.test.ts src/api/premium.api.test.ts src/pages/Admin/AdminUsersPage.test.tsx
           npm --prefix frontend run build
-
-      - name: Go mock CLI tests
-        working-directory: mock
-        run: go test ./...
 
   dependency-audit:
     name: Dependency Vulnerability Audit
@@ -82,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ['javascript-typescript', 'go']
+        language: ['javascript-typescript']
     steps:
       - uses: actions/checkout@v4
       - uses: github/codeql-action/init@v3
@@ -97,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           scan-type: 'fs'
           scan-ref: '.'

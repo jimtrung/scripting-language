@@ -8,6 +8,7 @@ import { getMessagingSocket } from '../../services/messagingSocket';
 import {
   applyMessageDeleted,
   applyReadReceipt,
+  clearConversationNotifications,
   markNotificationsRead,
   patchConversationFlags,
   receiveNewMessage,
@@ -239,6 +240,7 @@ const MessagesPage: React.FC = () => {
     setReplyingTo(null);
     setEditingMessage(null);
     setConvMenuOpen(false);
+    dispatch(clearConversationNotifications(activeConversationId));
     loadActiveMessages(activeConversationId);
 
     const socket = getMessagingSocket();
@@ -254,7 +256,51 @@ const MessagesPage: React.FC = () => {
         }
       }
     };
-  }, [activeConversationId, loadActiveMessages]);
+  }, [activeConversationId, loadActiveMessages, dispatch]);
+
+  // Auto-clear notifications and mark active conversation read when user alt-tabs back or focuses window
+  useEffect(() => {
+    if (!activeConversationId) return;
+
+    const clearAndMarkRead = () => {
+      if (document.visibilityState !== 'visible') return;
+      dispatch(clearConversationNotifications(activeConversationId));
+      const lastMsg = activeMessages[activeMessages.length - 1];
+      const socket = getMessagingSocket();
+      if (socket.connected) {
+        socket.emit('message:read', {
+          conversationId: activeConversationId,
+          messageId: lastMsg?.id,
+        });
+      }
+      messagingApi
+        .markConversationRead(activeConversationId, lastMsg?.id)
+        .then((receipt) => {
+          dispatch(
+            applyReadReceipt({
+              conversationId: activeConversationId,
+              userId: receipt.userId,
+              lastReadAt: receipt.lastReadAt,
+              currentUserId,
+            }),
+          );
+        })
+        .catch(() => {});
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        clearAndMarkRead();
+      }
+    };
+
+    window.addEventListener('focus', clearAndMarkRead);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', clearAndMarkRead);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [activeConversationId, activeMessages, currentUserId, dispatch]);
 
   // Auto-scroll to bottom when new messages arrive (not when prepending older history)
   useEffect(() => {
@@ -896,9 +942,19 @@ const MessagesPage: React.FC = () => {
                 activeMessages.map((msg, idx) => {
                   const isOwn = Boolean(currentUserId && msg.senderId === currentUserId);
                   const prev = idx > 0 ? activeMessages[idx - 1] : null;
+                  const next = idx < activeMessages.length - 1 ? activeMessages[idx + 1] : null;
                   const showDateSep =
                     !prev ||
                     new Date(prev.createdAt).toDateString() !==
+                      new Date(msg.createdAt).toDateString();
+                  const isGroupedWithPrev =
+                    Boolean(prev) &&
+                    !showDateSep &&
+                    prev!.senderId === msg.senderId;
+                  const isLastInGroup =
+                    !next ||
+                    next.senderId !== msg.senderId ||
+                    new Date(next.createdAt).toDateString() !==
                       new Date(msg.createdAt).toDateString();
 
                   const isReadByOther =
@@ -918,146 +974,159 @@ const MessagesPage: React.FC = () => {
                       <div
                         className={`${styles.messageRow} ${
                           isOwn ? styles.messageRowOwn : styles.messageRowPeer
-                        }`}
+                        } ${isGroupedWithPrev ? styles.messageRowGrouped : ''}`}
                       >
-                        {!isOwn && (
-                          <div className={styles.msgAvatar}>
-                            {msg.sender?.avatarUrl ? (
-                              <CachedImage
-                                src={getCoverUrl(msg.sender.avatarUrl)}
-                                fallbackSrc={fallbackArtwork(msg.senderId)}
-                                alt={msg.sender.name}
-                                fallbackIcon="User"
-                                iconSize={14}
-                                width={30}
-                                height={30}
-                                sizes="30px"
-                              />
-                            ) : (
-                              <span className={styles.avatarInitialTiny}>
-                                {(msg.sender?.name || msg.sender?.username || '?')
-                                  .charAt(0)
-                                  .toUpperCase()}
-                              </span>
-                            )}
-                          </div>
-                        )}
+                        {!isOwn &&
+                          (isLastInGroup ? (
+                            <div className={styles.msgAvatar}>
+                              {msg.sender?.avatarUrl ? (
+                                <CachedImage
+                                  src={getCoverUrl(msg.sender.avatarUrl)}
+                                  fallbackSrc={fallbackArtwork(msg.senderId)}
+                                  alt={msg.sender.name}
+                                  fallbackIcon="User"
+                                  iconSize={14}
+                                  width={30}
+                                  height={30}
+                                  sizes="30px"
+                                />
+                              ) : (
+                                <span className={styles.avatarInitialTiny}>
+                                  {(msg.sender?.name || msg.sender?.username || '?')
+                                    .charAt(0)
+                                    .toUpperCase()}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <div className={styles.msgAvatarSpacer} aria-hidden="true" />
+                          ))}
 
                         <div className={styles.messageColumn}>
-                          {!isOwn && (
+                          {!isOwn && !isGroupedWithPrev && (
                             <span className={styles.msgSenderName}>
                               {msg.sender?.name || msg.sender?.username}
                             </span>
                           )}
 
                           <div
-                            className={`${styles.bubble} ${
-                              isOwn ? styles.bubbleOwn : styles.bubblePeer
-                            } ${msg.isDeleted ? styles.bubbleDeleted : ''}`}
+                            className={`${styles.bubbleActionRow} ${
+                              isOwn ? styles.bubbleActionRowOwn : ''
+                            }`}
                           >
-                            {msg.replyTo && !msg.isDeleted && (
-                              <div className={styles.replyQuote}>
-                                <span className={styles.replyQuoteAuthor}>
-                                  {msg.replyTo.sender?.name || msg.replyTo.sender?.username || 'Message'}
-                                </span>
-                                <span className={styles.replyQuoteText}>
-                                  {msg.replyTo.isDeleted
-                                    ? 'Message deleted'
-                                    : msg.replyTo.content || `Shared ${msg.replyTo.messageType.toLowerCase()}`}
-                                </span>
-                              </div>
-                            )}
-
-                            {msg.isDeleted ? (
-                              <p className={styles.deletedText}>
-                                {isVi ? 'Tin nhắn này đã bị xóa.' : 'This message was deleted.'}
-                              </p>
-                            ) : (
-                              <>
-                                {msg.messageType !== 'TEXT' && (
-                                  <MusicAttachmentCard
-                                    messageType={msg.messageType}
-                                    metadata={msg.metadata}
-                                    isOwn={isOwn}
-                                  />
-                                )}
-                                {msg.content && <p className={styles.messageText}>{msg.content}</p>}
-                              </>
-                            )}
-
-                            <div className={styles.bubbleFooter}>
-                              {msg.isEdited && !msg.isDeleted && (
-                                <span className={styles.editedTag}>
-                                  {isVi ? 'đã chỉnh sửa' : 'edited'}
-                                </span>
-                              )}
-                              <time className={styles.timestamp} dateTime={msg.createdAt}>
-                                {formatMessageTime(msg.createdAt)}
-                              </time>
-                              {isOwn && !msg.isDeleted && (
-                                <span
-                                  className={`${styles.readTick} ${
-                                    isReadByOther ? styles.readTickSeen : ''
-                                  }`}
-                                  aria-label={isReadByOther ? 'Read' : 'Delivered'}
-                                  title={isReadByOther ? 'Read' : 'Delivered'}
-                                >
-                                  <Icon name={isReadByOther ? 'CheckCheck' : 'Check'} size={14} />
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {!msg.isDeleted && (
                             <div
-                              className={`${styles.messageActions} ${
-                                isOwn ? styles.messageActionsOwn : ''
-                              }`}
+                              className={`${styles.bubble} ${
+                                isOwn ? styles.bubbleOwn : styles.bubblePeer
+                              } ${msg.isDeleted ? styles.bubbleDeleted : ''}`}
                             >
-                              <button
-                                type="button"
-                                className={styles.msgActionBtn}
-                                onClick={() => {
-                                  setEditingMessage(null);
-                                  setReplyingTo(msg);
-                                  textareaRef.current?.focus();
-                                }}
-                                aria-label="Reply to message"
-                                title="Reply"
+                              {msg.replyTo && !msg.isDeleted && (
+                                <div className={styles.replyQuote}>
+                                  <span className={styles.replyQuoteAuthor}>
+                                    {msg.replyTo.sender?.name || msg.replyTo.sender?.username || 'Message'}
+                                  </span>
+                                  <span className={styles.replyQuoteText}>
+                                    {msg.replyTo.isDeleted
+                                      ? 'Message deleted'
+                                      : msg.replyTo.content || `Shared ${msg.replyTo.messageType.toLowerCase()}`}
+                                  </span>
+                                </div>
+                              )}
+
+                              {msg.isDeleted ? (
+                                <p className={styles.deletedText}>
+                                  {isVi ? 'Tin nhắn này đã bị xóa.' : 'This message was deleted.'}
+                                </p>
+                              ) : (
+                                <>
+                                  {msg.messageType !== 'TEXT' && (
+                                    <MusicAttachmentCard
+                                      messageType={msg.messageType}
+                                      metadata={msg.metadata}
+                                      isOwn={isOwn}
+                                    />
+                                  )}
+                                  {msg.content && <p className={styles.messageText}>{msg.content}</p>}
+                                </>
+                              )}
+
+                              <div className={styles.bubbleFooter}>
+                                {msg.isEdited && !msg.isDeleted && (
+                                  <span className={styles.editedTag}>
+                                    {isVi ? 'đã chỉnh sửa' : 'edited'}
+                                  </span>
+                                )}
+                                <time className={styles.timestamp} dateTime={msg.createdAt}>
+                                  {formatMessageTime(msg.createdAt)}
+                                </time>
+                                {isOwn && !msg.isDeleted && (
+                                  <span
+                                    className={`${styles.readTick} ${
+                                      isReadByOther ? styles.readTickSeen : ''
+                                    }`}
+                                    aria-label={isReadByOther ? 'Read' : 'Delivered'}
+                                    title={isReadByOther ? 'Read' : 'Delivered'}
+                                  >
+                                    <Icon name={isReadByOther ? 'CheckCheck' : 'Check'} size={14} />
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {!msg.isDeleted && (
+                              <div
+                                className={`${styles.messageActions} ${
+                                  isOwn ? styles.messageActionsOwn : ''
+                                }`}
                               >
-                                <Icon name="Reply" size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.msgActionBtn}
-                                onClick={() => handleCopyMessage(msg)}
-                                aria-label="Copy message"
-                                title={copiedId === msg.id ? 'Copied' : 'Copy'}
-                              >
-                                <Icon name={copiedId === msg.id ? 'Check' : 'Copy'} size={14} />
-                              </button>
-                              {isOwn && msg.messageType === 'TEXT' && (
                                 <button
                                   type="button"
                                   className={styles.msgActionBtn}
-                                  onClick={() => handleBeginEdit(msg)}
-                                  aria-label="Edit message"
-                                  title="Edit"
+                                  onClick={() => {
+                                    setEditingMessage(null);
+                                    setReplyingTo(msg);
+                                    textareaRef.current?.focus();
+                                  }}
+                                  aria-label="Reply to message"
+                                  title={isVi ? 'Trả lời' : 'Reply'}
                                 >
-                                  <Icon name="Edit" size={14} />
+                                  <Icon name="Reply" size={14} />
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className={`${styles.msgActionBtn} ${styles.msgActionDanger}`}
-                                onClick={() => setDeleteTarget(msg)}
-                                aria-label="Delete message"
-                                title="Delete"
-                              >
-                                <Icon name="Trash" size={14} />
-                              </button>
-                            </div>
-                          )}
+                                <button
+                                  type="button"
+                                  className={styles.msgActionBtn}
+                                  onClick={() => handleCopyMessage(msg)}
+                                  aria-label="Copy message"
+                                  title={
+                                    copiedId === msg.id
+                                      ? isVi ? 'Đã sao chép' : 'Copied'
+                                      : isVi ? 'Sao chép' : 'Copy'
+                                  }
+                                >
+                                  <Icon name={copiedId === msg.id ? 'Check' : 'Copy'} size={14} />
+                                </button>
+                                {isOwn && msg.messageType === 'TEXT' && (
+                                  <button
+                                    type="button"
+                                    className={styles.msgActionBtn}
+                                    onClick={() => handleBeginEdit(msg)}
+                                    aria-label="Edit message"
+                                    title={isVi ? 'Chỉnh sửa' : 'Edit'}
+                                  >
+                                    <Icon name="Edit" size={14} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={`${styles.msgActionBtn} ${styles.msgActionDanger}`}
+                                  onClick={() => setDeleteTarget(msg)}
+                                  aria-label="Delete message"
+                                  title={isVi ? 'Xóa' : 'Delete'}
+                                >
+                                  <Icon name="Trash" size={14} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </React.Fragment>

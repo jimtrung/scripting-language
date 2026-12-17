@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import crypto from 'crypto';
 import { Op, isUuid, withOrmTransaction } from '../database/orm';
@@ -17,7 +18,9 @@ import {
   UserSubscription,
   SubscriptionHistory,
   UserFollowArtist,
+  UserPermission,
 } from '../database/models';
+import { RbacService } from '../auth/rbac.service';
 import { computeDelta } from './admin-analytics.service';
 import {
   resolveArtistAvatar,
@@ -51,6 +54,10 @@ function toUsername(name) {
 
 @Injectable()
 export class AdminService {
+  constructor(rbacService) {
+    this.rbacService = rbacService || new RbacService();
+  }
+
   async getStats() {
     const [totalUsers, totalArtists, totalTracks] = await Promise.all([
       User.count(),
@@ -181,12 +188,15 @@ export class AdminService {
     return { success: true, message: 'User deleted' };
   }
 
-  async updateUserRole(id, { role, is_verified, isVerified } = {}) {
+  async updateUserRole(id, { role, is_verified, isVerified } = {}, { actorId = null } = {}) {
     if (!isUuid(id)) {
       throw new NotFoundException(`User with id "${id}" not found`);
     }
 
-    if (role !== undefined && !VALID_ROLES.includes(role)) {
+    const normalizedRole =
+      role !== undefined && role !== null ? String(role).trim().toLowerCase() : undefined;
+
+    if (normalizedRole !== undefined && !VALID_ROLES.includes(normalizedRole)) {
       throw new BadRequestException(`Invalid role "${role}"`);
     }
 
@@ -202,12 +212,40 @@ export class AdminService {
       throw new NotFoundException(`User with id "${id}" not found`);
     }
 
+    const previousRole = user.role || 'listener';
+    const isRoleChanging = normalizedRole !== undefined && normalizedRole !== previousRole;
+
+    if (isRoleChanging && actorId && actorId === user.id) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+
+    if (isRoleChanging && previousRole === 'admin' && normalizedRole !== 'admin') {
+      const adminCount = await User.count({ where: { role: 'admin' } });
+      if (adminCount <= 1) {
+        throw new BadRequestException('Cannot demote the last remaining administrator');
+      }
+    }
+
     const patch = { updated_at: new Date() };
-    if (role !== undefined) patch.role = role;
+    if (normalizedRole !== undefined) patch.role = normalizedRole;
     if (verified !== undefined) patch.is_verified = Boolean(verified);
 
-    const updated = await user.update(patch);
-    return toPlain(updated);
+    const updated = await withOrmTransaction(async (transaction) => {
+      const saved = await user.update(patch, { transaction });
+      if (isRoleChanging && previousRole === 'moderator' && normalizedRole !== 'moderator') {
+        await UserPermission.destroy({ where: { user_id: user.id }, transaction }).catch(() => {});
+      }
+      return saved;
+    });
+
+    if (isRoleChanging) {
+      await this.rbacService.invalidateUserPermissions(user.id).catch(() => {});
+    }
+
+    return {
+      ...toPlain(updated),
+      previous_role: previousRole,
+    };
   }
 
   async deleteArtist(id) {

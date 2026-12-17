@@ -158,11 +158,14 @@ export function useMessagingRealtime() {
 
       dispatch(receiveNewMessage({ message: msg, currentUserId }));
 
-      // If user is actively viewing this conversation and message is from the other user, mark read
-      if (
+      // If user is actively viewing this conversation (visible & focused) and message is from the other user, mark read
+      const isActivelyFocused =
         activeConvRef.current === msg.conversationId &&
-        msg.senderId !== currentUserId
-      ) {
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible' &&
+        (typeof document.hasFocus !== 'function' || document.hasFocus());
+
+      if (isActivelyFocused && msg.senderId !== currentUserId) {
         socket.emit('message:read', {
           conversationId: msg.conversationId,
           messageId: msg.id,
@@ -259,7 +262,8 @@ export function useMessagingRealtime() {
       const isCurrentlyOpen =
         activeConvRef.current === payload.conversationId &&
         typeof document !== 'undefined' &&
-        document.visibilityState === 'visible';
+        document.visibilityState === 'visible' &&
+        (typeof document.hasFocus !== 'function' || document.hasFocus());
 
       if (!isCurrentlyOpen) {
         dispatch(

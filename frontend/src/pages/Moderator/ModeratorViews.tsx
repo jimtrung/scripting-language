@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   moderationApi,
   type ModeratorOverviewResponse,
@@ -11,6 +12,24 @@ import {
 import type { ModeratorContextValue } from './ModeratorLayout';
 import { DonutChart, HorizontalRankBars } from '../Admin/components/AdminCharts';
 import { getAudioUrl, getCoverUrl } from '@/utils/urlUtil';
+import {
+  Button,
+  ConfirmationDialog,
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  FormField,
+  LoadingState,
+  NoticeBanner,
+  PageContainer,
+  PageHeader,
+  PaginationBar,
+  SearchInput,
+  SectionCard,
+  SelectInput,
+  StatCard,
+  StatusBadge,
+} from './components/ModeratorUI';
 import styles from './ModeratorLayout.module.css';
 
 export type ModeratorSection =
@@ -29,24 +48,30 @@ export type ModeratorSection =
   | 'history'
   | 'analytics';
 
-function statusBadge(status?: string): string {
-  const s = String(status || '').toUpperCase();
-  if (['RESOLVED', 'ACTIVE', 'PUBLISHED', 'APPROVED'].includes(s)) {
-    return `${styles.badge} ${styles.badgeSuccess}`;
-  }
-  if (['UNDER_REVIEW', 'NORMAL'].includes(s)) {
-    return `${styles.badge} ${styles.badgeInfo}`;
-  }
-  if (['PENDING', 'HIDDEN', 'REPORTED', 'HIGH'].includes(s)) {
-    return `${styles.badge} ${styles.badgeWarn}`;
-  }
-  if (['REJECTED', 'DISMISSED', 'REMOVED', 'URGENT', 'SUSPENDED'].includes(s)) {
-    return `${styles.badge} ${styles.badgeDanger}`;
-  }
-  return styles.badge;
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  variant: 'primary' | 'warn' | 'danger' | 'success';
+  requireReason?: boolean;
+  reasonPlaceholder?: string;
+  onExecute: (reason: string) => Promise<void>;
 }
 
+const REPORT_CATEGORIES = [
+  'COPYRIGHT_INFRINGEMENT',
+  'UNAUTHORIZED_UPLOAD',
+  'INCORRECT_ARTIST_ATTRIBUTION',
+  'INAPPROPRIATE_CONTENT',
+  'SPAM_MISLEADING',
+  'DUPLICATE_TRACK',
+  'INCORRECT_METADATA',
+  'BROKEN_AUDIO',
+  'OTHER',
+] as const;
+
 const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) => {
+  const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { hasPermission } = useOutletContext<ModeratorContextValue>();
@@ -69,26 +94,32 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
 
   // Tracks
   const [tracks, setTracks] = useState<ModeratorTrackItem[]>([]);
+  const [tracksTotal, setTracksTotal] = useState(0);
   const [trackDetail, setTrackDetail] = useState<any>(null);
 
   // Playlists
   const [playlists, setPlaylists] = useState<ModeratorPlaylistItem[]>([]);
+  const [playlistsTotal, setPlaylistsTotal] = useState(0);
 
   // Artist applications
   const [applications, setApplications] = useState<any[]>([]);
 
   // Users
   const [users, setUsers] = useState<ModeratorUserItem[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
   const [violationsView, setViolationsView] = useState<{ user: any; violations: any[] } | null>(null);
 
   // History & Analytics
   const [historyItems, setHistoryItems] = useState<any[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
   const [analytics, setAnalytics] = useState<any>(null);
 
-  // Shared Action Dialog state (mandatory reasons & confirmations)
+  // Action inputs & confirmation dialog
   const [reasonInput, setReasonInput] = useState('');
   const [noteInput, setNoteInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmState, setConfirmState] = useState<PendingConfirm | null>(null);
+  const [modalReason, setModalReason] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -118,6 +149,7 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
           pageSize: 15,
         });
         setTracks(res.items || []);
+        setTracksTotal(res.total || (res.items || []).length);
       } else if (section === 'track-detail' && id) {
         setTrackDetail(await moderationApi.getTrackDetail(id));
       } else if (section === 'playlists') {
@@ -128,6 +160,7 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
           pageSize: 15,
         });
         setPlaylists(res.items || []);
+        setPlaylistsTotal(res.total || (res.items || []).length);
       } else if (section === 'artist-verification') {
         setApplications(await moderationApi.listArtistApplications(statusFilter));
       } else if (section === 'users' || section === 'suspended') {
@@ -138,9 +171,11 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
           pageSize: 15,
         });
         setUsers(res.items || []);
+        setUsersTotal(res.total || (res.items || []).length);
       } else if (section === 'history') {
         const res = await moderationApi.getPersonalHistory({ page, pageSize: 20 });
         setHistoryItems(res.items || []);
+        setHistoryTotal(res.total || (res.items || []).length);
       } else if (section === 'analytics') {
         setAnalytics(await moderationApi.getAnalytics());
       }
@@ -160,6 +195,15 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
     setNotice(null);
   }, [section, search, statusFilter, categoryFilter]);
 
+  useEffect(() => {
+    setSearch('');
+    setStatusFilter('all');
+    setCategoryFilter('all');
+    setReasonInput('');
+    setNoteInput('');
+    setViolationsView(null);
+  }, [section]);
+
   const runAction = async (fn: () => Promise<any>, successMsg: string) => {
     setBusy(true);
     setError(null);
@@ -177,127 +221,123 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
     }
   };
 
-  return (
-    <div>
-      {error && (
-        <div
-          className={styles.card}
-          style={{
-            borderColor: 'var(--status-error-border, rgba(255,122,110,0.4))',
-            color: 'var(--status-error, #FF7A6E)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-          role="alert"
-        >
-          <span>{error}</span>
-          <button type="button" className={styles.btn} onClick={load}>
-            Retry
-          </button>
-        </div>
-      )}
+  const openConfirm = (cfg: PendingConfirm, initialReason = '') => {
+    setModalReason(initialReason);
+    setConfirmState(cfg);
+  };
 
-      {notice && (
-        <div
-          className={styles.card}
-          style={{
-            borderColor: 'var(--status-success-border, rgba(95,215,165,0.4))',
-            color: 'var(--status-success, #5FD7A5)',
-          }}
-          role="status"
-        >
-          {notice}
-        </div>
-      )}
+  const handleConfirmExecute = async () => {
+    if (!confirmState) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await confirmState.onExecute(modalReason.trim());
+      setConfirmState(null);
+      setModalReason('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const categoryLabel = (cat: string) =>
+    t(`moderator.categories.${cat}`, { defaultValue: String(cat || '').replace(/_/g, ' ') });
+
+  return (
+    <PageContainer>
+      {error && <ErrorState message={error} onRetry={load} />}
+      {notice && <NoticeBanner message={notice} onDismiss={() => setNotice(null)} />}
 
       {loading ? (
-        <div className={styles.card}>Loading moderation workspace...</div>
+        <LoadingState rows={6} />
       ) : section === 'overview' && overview ? (
         <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Overview</span>
-              <h1 className={styles.pageTitle}>Moderation Overview</h1>
-              <p className={styles.pageSub}>
-                Live content safety queues, assigned tasks, and personal resolution activity.
-              </p>
-            </div>
-            <button type="button" className={styles.btn} onClick={load}>
-              Refresh
-            </button>
-          </header>
+          <PageHeader
+            overline={t('moderator.overviewOverline')}
+            title={t('moderator.overviewTitle')}
+            description={t('moderator.overviewSubtitle')}
+            actions={<Button onClick={load}>{t('moderator.refresh')}</Button>}
+          />
 
-          <section className={styles.kpiGrid}>
-            <div className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Pending Reports</span>
-              <strong className={styles.kpiValue} style={{ color: 'var(--status-warning, #E7C26B)' }}>
-                {overview.kpis.pendingReports}
-              </strong>
-            </div>
-            <div className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Pending Track Reviews</span>
-              <strong className={styles.kpiValue}>{overview.kpis.pendingTrackReviews}</strong>
-            </div>
-            <div className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Assigned to Me</span>
-              <strong className={styles.kpiValue} style={{ color: 'var(--status-info, #7DB4FF)' }}>
-                {overview.kpis.assignedTasks}
-              </strong>
-            </div>
-            <div className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Resolved Reports</span>
-              <strong className={styles.kpiValue} style={{ color: 'var(--status-success, #5FD7A5)' }}>
-                {overview.kpis.resolvedReports}
-              </strong>
-            </div>
-            <div className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Avg Resolution Time</span>
-              <strong className={styles.kpiValue}>
-                {overview.kpis.avgResolutionHours !== null
+          <section className={styles.statsGrid} aria-label="Moderation metrics">
+            <StatCard
+              label={t('moderator.kpiPendingReports')}
+              value={overview.kpis.pendingReports}
+              icon="AlertTriangle"
+              tone="warn"
+            />
+            <StatCard
+              label={t('moderator.kpiPendingTracks')}
+              value={overview.kpis.pendingTrackReviews}
+              icon="Music"
+            />
+            <StatCard
+              label={t('moderator.kpiAssigned')}
+              value={overview.kpis.assignedTasks}
+              icon="CheckCheck"
+              tone="accent"
+            />
+            <StatCard
+              label={t('moderator.kpiResolved')}
+              value={overview.kpis.resolvedReports}
+              icon="Check"
+              tone="success"
+            />
+            <StatCard
+              label={t('moderator.kpiAvgResolution')}
+              value={
+                overview.kpis.avgResolutionHours !== null
                   ? `${overview.kpis.avgResolutionHours}h`
-                  : 'N/A'}
-              </strong>
-            </div>
-            <div className={styles.kpiCard}>
-              <span className={styles.kpiLabel}>Artist Applications</span>
-              <strong className={styles.kpiValue}>{overview.kpis.pendingArtistApplications}</strong>
-            </div>
+                  : 'N/A'
+              }
+              icon="Clock"
+            />
+            <StatCard
+              label={t('moderator.kpiArtistApps')}
+              value={overview.kpis.pendingArtistApplications}
+              icon="Mic"
+            />
           </section>
 
-          <section className={styles.card}>
-            <div className={styles.cardHeader}>
-              <h2 className={styles.cardTitle}>My Recent Moderation Actions</h2>
-              <Link to="/moderator/history" className={styles.btn}>
-                Full History
+          <SectionCard
+            title={t('moderator.recentActions')}
+            action={
+              <Link to="/moderator/history" className={`${styles.btn} ${styles.btnSm}`}>
+                {t('moderator.fullHistory')}
               </Link>
-            </div>
+            }
+          >
             {overview.recentActions.length === 0 ? (
-              <p className={styles.pageSub}>No moderation actions recorded yet.</p>
+              <EmptyState
+                icon="Library"
+                title={t('moderator.noHistoryTitle')}
+                description={t('moderator.noActions')}
+              />
             ) : (
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Action</th>
-                      <th>Target</th>
-                      <th>Reason</th>
-                      <th>Timestamp</th>
+                      <th>{t('moderator.colAction')}</th>
+                      <th>{t('moderator.colTarget')}</th>
+                      <th>{t('moderator.colReason')}</th>
+                      <th>{t('moderator.colTimestamp')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {overview.recentActions.map((a) => (
                       <tr key={a.id}>
                         <td>
-                          <span className={`${styles.badge} ${styles.badgeInfo}`}>{a.action}</span>
+                          <StatusBadge status={a.action} label={a.action} tone="info" />
                         </td>
                         <td>
-                          {a.targetType} {a.targetId ? `(${String(a.targetId).slice(0, 8)})` : ''}
+                          <span className={styles.cellPrimary}>{a.targetType}</span>
+                          {a.targetId && (
+                            <span className={styles.cellMono}> ({String(a.targetId).slice(0, 8)})</span>
+                          )}
                         </td>
-                        <td style={{ color: 'var(--text-secondary)' }}>
-                          {a.detailsJson?.reason || '—'}
-                        </td>
-                        <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        <td className={styles.cellSecondary}>{a.detailsJson?.reason || '—'}</td>
+                        <td className={styles.cellMono}>
                           {new Date(a.createdAt).toLocaleString()}
                         </td>
                       </tr>
@@ -306,121 +346,828 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
                 </table>
               </div>
             )}
-          </section>
+          </SectionCard>
         </>
       ) : ['reports', 'tasks', 'pending', 'copyright'].includes(section) ? (
         <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Moderation Queue</span>
-              <h1 className={styles.pageTitle}>
-                {section === 'tasks'
-                  ? 'My Assigned Tasks'
-                  : section === 'pending'
-                  ? 'Pending Reviews'
-                  : section === 'copyright'
-                  ? 'Copyright & Unauthorized Upload Claims'
-                  : 'Reported Tracks'}
-              </h1>
-            </div>
-            <div className={styles.toolbar}>
-              <input
-                type="search"
-                className={styles.input}
-                placeholder="Search track, artist, category..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {section !== 'pending' && (
-                <select
-                  className={styles.input}
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="PENDING">Pending</option>
-                  <option value="UNDER_REVIEW">Under Review</option>
-                  <option value="RESOLVED">Resolved</option>
-                  <option value="DISMISSED">Dismissed</option>
-                </select>
-              )}
-              {section !== 'copyright' && (
-                <select
-                  className={styles.input}
-                  value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                >
-                  <option value="all">All Categories</option>
-                  <option value="COPYRIGHT_INFRINGEMENT">Copyright Infringement</option>
-                  <option value="UNAUTHORIZED_UPLOAD">Unauthorized Upload</option>
-                  <option value="INCORRECT_ARTIST_ATTRIBUTION">Incorrect Attribution</option>
-                  <option value="INAPPROPRIATE_CONTENT">Inappropriate Content</option>
-                  <option value="SPAM_MISLEADING">Spam / Misleading</option>
-                  <option value="DUPLICATE_TRACK">Duplicate Track</option>
-                  <option value="INCORRECT_METADATA">Incorrect Metadata</option>
-                  <option value="BROKEN_AUDIO">Broken Audio</option>
-                  <option value="OTHER">Other</option>
-                </select>
-              )}
-            </div>
-          </header>
+          <PageHeader
+            overline={t('moderator.queueOverline')}
+            title={
+              section === 'tasks'
+                ? t('moderator.myTasksTitle')
+                : section === 'pending'
+                ? t('moderator.pendingTitle')
+                : section === 'copyright'
+                ? t('moderator.copyrightTitle')
+                : t('moderator.reportedTracksTitle')
+            }
+            description={
+              section === 'tasks'
+                ? t('moderator.myTasksSub')
+                : section === 'pending'
+                ? t('moderator.pendingSub')
+                : section === 'copyright'
+                ? t('moderator.copyrightSub')
+                : t('moderator.reportedTracksSub')
+            }
+          />
 
-          <section className={styles.card}>
+          <SectionCard>
+            <FilterBar>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={t('moderator.searchReports')}
+              />
+              <div className={styles.toolbar}>
+                {section !== 'pending' && (
+                  <SelectInput
+                    aria-label={t('moderator.colStatus')}
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                  >
+                    <option value="all">{t('moderator.allStatuses')}</option>
+                    <option value="PENDING">{t('moderator.statusLabels.PENDING')}</option>
+                    <option value="UNDER_REVIEW">{t('moderator.statusLabels.UNDER_REVIEW')}</option>
+                    <option value="RESOLVED">{t('moderator.statusLabels.RESOLVED')}</option>
+                    <option value="DISMISSED">{t('moderator.statusLabels.DISMISSED')}</option>
+                  </SelectInput>
+                )}
+                {section !== 'copyright' && (
+                  <SelectInput
+                    aria-label={t('moderator.colCategory')}
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                  >
+                    <option value="all">{t('moderator.allCategories')}</option>
+                    {REPORT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {categoryLabel(cat)}
+                      </option>
+                    ))}
+                  </SelectInput>
+                )}
+              </div>
+            </FilterBar>
+
             {reports.length === 0 ? (
-              <p className={styles.pageSub}>No reports matching your current filters.</p>
+              <EmptyState
+                icon="Check"
+                title={t('moderator.noReports')}
+                description={t('moderator.pendingSub')}
+              />
             ) : (
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Track</th>
-                      <th>Category</th>
-                      <th>Priority</th>
-                      <th>Status</th>
-                      <th>Assigned</th>
-                      <th>Submitted</th>
-                      <th>Action</th>
+                      <th>{t('moderator.colTrack')}</th>
+                      <th>{t('moderator.colCategory')}</th>
+                      <th>{t('moderator.colPriority')}</th>
+                      <th>{t('moderator.colStatus')}</th>
+                      <th>{t('moderator.colAssigned')}</th>
+                      <th>{t('moderator.colSubmitted')}</th>
+                      <th>{t('moderator.colAction')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {reports.map((r) => (
                       <tr key={r.id}>
                         <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <div className={styles.rowMedia}>
                             <img
                               src={getCoverUrl(r.trackCoverUrl || undefined)}
                               alt={r.trackTitle}
                               className={styles.thumb}
                             />
                             <div>
-                              <strong>{r.trackTitle}</strong>
-                              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                                {r.artistName}
-                              </div>
+                              <div className={styles.cellPrimary}>{r.trackTitle}</div>
+                              <div className={styles.cellSecondary}>{r.artistName}</div>
                             </div>
                           </div>
                         </td>
-                        <td>{r.category.replace(/_/g, ' ')}</td>
+                        <td>{categoryLabel(r.category)}</td>
                         <td>
-                          <span className={statusBadge(r.priority)}>
-                            {r.escalatedToAdmin ? 'ESCALATED' : r.priority}
-                          </span>
+                          <StatusBadge status={r.escalatedToAdmin ? 'ESCALATED' : r.priority} />
                         </td>
                         <td>
-                          <span className={statusBadge(r.status)}>{r.status}</span>
+                          <StatusBadge status={r.status} />
                         </td>
-                        <td>{r.assignedModeratorUsername || 'Unassigned'}</td>
-                        <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        <td className={styles.cellSecondary}>
+                          {r.assignedModeratorUsername || t('moderator.unassigned')}
+                        </td>
+                        <td className={styles.cellMono}>
                           {new Date(r.createdAt).toLocaleDateString()}
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnPrimary}`}
+                          <Button
+                            variant="primary"
+                            size="sm"
                             onClick={() => navigate(`/moderator/reports/${r.id}`)}
                           >
-                            Review
-                          </button>
+                            {t('moderator.review')}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={page}
+                  pageSize={15}
+                  total={reportsTotal}
+                  onPageChange={setPage}
+                />
+              </div>
+            )}
+          </SectionCard>
+        </>
+      ) : section === 'report-detail' && reportDetail ? (
+        <>
+          <PageHeader
+            overline={t('moderator.reportOverline')}
+            title={reportDetail.track?.title || t('moderator.reportedTracksTitle')}
+            description={
+              <div className={styles.pageSubMeta}>
+                <span>
+                  {t('moderator.colCategory')}: <strong>{categoryLabel(reportDetail.category)}</strong>
+                </span>
+                <span>·</span>
+                <span>{t('moderator.colStatus')}:</span>
+                <StatusBadge status={reportDetail.status} />
+              </div>
+            }
+            actions={
+              <Link to="/moderator/reports" className={styles.btn}>
+                {t('moderator.backToQueue')}
+              </Link>
+            }
+          />
+
+          <div className={styles.twoCol}>
+            <SectionCard title={t('moderator.evidenceTitle')}>
+              <div className={styles.stackMd}>
+                {reportDetail.track && (
+                  <div className={styles.stackMd}>
+                    <div className={styles.rowMedia}>
+                      <img
+                        src={getCoverUrl(reportDetail.track.coverUrl || undefined)}
+                        alt={reportDetail.track.title}
+                        className={`${styles.thumb} ${styles.thumbMd}`}
+                      />
+                      <div className={styles.stackSm}>
+                        <div className={styles.cellPrimary}>{reportDetail.track.title}</div>
+                        <div className={styles.cellSecondary}>
+                          {t('moderator.colArtist')}: {reportDetail.track.artist?.name || 'Unknown'} ·{' '}
+                          <StatusBadge status={reportDetail.track.status} />
+                        </div>
+                        <Link
+                          to={`/moderator/tracks/${reportDetail.track.id}`}
+                          className={styles.inlineLink}
+                        >
+                          {t('moderator.openTrackReview')}
+                        </Link>
+                      </div>
+                    </div>
+                    {reportDetail.track.audioUrl && (
+                      <audio
+                        controls
+                        src={getAudioUrl(reportDetail.track.audioUrl)}
+                        className={styles.audioPlayer}
+                      />
+                    )}
+                  </div>
+                )}
+
+                <p className={styles.bodyText}>
+                  <strong>{t('moderator.descriptionLabel')}:</strong>{' '}
+                  {reportDetail.description || t('moderator.noDescription')}
+                </p>
+
+                {reportDetail.rightsClaimInfo &&
+                  Object.keys(reportDetail.rightsClaimInfo).length > 0 && (
+                    <pre className={styles.evidenceBlock}>
+                      {JSON.stringify(reportDetail.rightsClaimInfo, null, 2)}
+                    </pre>
+                  )}
+
+                <p className={styles.captionText}>
+                  {t('moderator.reporterInternal')}{' '}
+                  <strong>{reportDetail.reporter?.username || 'Anonymous'}</strong>
+                </p>
+              </div>
+            </SectionCard>
+
+            <SectionCard title={t('moderator.actionsTitle')}>
+              <div className={styles.stackMd}>
+                <FormField label={t('moderator.reasonPrompt')}>
+                  <textarea
+                    className={styles.textarea}
+                    placeholder={t('moderator.reasonPlaceholder')}
+                    value={reasonInput}
+                    onChange={(e) => setReasonInput(e.target.value)}
+                  />
+                </FormField>
+
+                <div className={styles.toolbar}>
+                  {hasPermission('reports.review') && (
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(
+                          () => moderationApi.assignReportToSelf(reportDetail.id),
+                          'Assigned report to you.',
+                        )
+                      }
+                    >
+                      {t('moderator.assignToSelf')}
+                    </Button>
+                  )}
+                  {hasPermission('reports.resolve') && (
+                    <Button
+                      variant="success"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(
+                          () =>
+                            moderationApi.updateReportStatus(
+                              reportDetail.id,
+                              'RESOLVED',
+                              reasonInput,
+                            ),
+                          'Report resolved.',
+                        )
+                      }
+                    >
+                      {t('moderator.resolve')}
+                    </Button>
+                  )}
+                  {hasPermission('reports.dismiss') && (
+                    <Button
+                      variant="warn"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm(
+                          {
+                            title: t('moderator.dismiss'),
+                            description: t('moderator.confirmActionDesc'),
+                            confirmLabel: t('moderator.dismiss'),
+                            variant: 'warn',
+                            requireReason: true,
+                            onExecute: async (reason) => {
+                              await runAction(
+                                () =>
+                                  moderationApi.updateReportStatus(
+                                    reportDetail.id,
+                                    'DISMISSED',
+                                    reason,
+                                  ),
+                                'Report dismissed.',
+                              );
+                            },
+                          },
+                          reasonInput,
+                        )
+                      }
+                    >
+                      {t('moderator.dismiss')}
+                    </Button>
+                  )}
+                  {hasPermission('reports.escalate') && (
+                    <Button
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm(
+                          {
+                            title: t('moderator.escalate'),
+                            description: t('moderator.confirmActionDesc'),
+                            confirmLabel: t('moderator.escalate'),
+                            variant: 'danger',
+                            requireReason: true,
+                            onExecute: async (reason) => {
+                              await runAction(
+                                () => moderationApi.escalateReport(reportDetail.id, reason),
+                                'Escalated to Admin.',
+                              );
+                            },
+                          },
+                          reasonInput,
+                        )
+                      }
+                    >
+                      {t('moderator.escalate')}
+                    </Button>
+                  )}
+                </div>
+
+                {hasPermission('reports.notes.create') && (
+                  <FormField label={t('moderator.addNoteTitle')}>
+                    <div className={styles.toolbar}>
+                      <input
+                        type="text"
+                        className={`${styles.input} ${styles.fullWidthInput}`}
+                        placeholder={t('moderator.notePlaceholder')}
+                        value={noteInput}
+                        onChange={(e) => setNoteInput(e.target.value)}
+                      />
+                      <Button
+                        disabled={busy || !noteInput.trim()}
+                        onClick={() =>
+                          runAction(
+                            () => moderationApi.addReportNote(reportDetail.id, noteInput),
+                            'Internal note added.',
+                          )
+                        }
+                      >
+                        {t('moderator.saveNote')}
+                      </Button>
+                    </div>
+                  </FormField>
+                )}
+              </div>
+            </SectionCard>
+          </div>
+        </>
+      ) : section === 'tracks' ? (
+        <>
+          <PageHeader
+            overline={t('moderator.tracksOverline')}
+            title={t('moderator.tracksTitle')}
+            description={t('moderator.tracksSub')}
+          />
+
+          <SectionCard>
+            <FilterBar>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={t('moderator.searchTracks')}
+              />
+              <SelectInput
+                aria-label={t('moderator.colStatus')}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">{t('moderator.allStatuses')}</option>
+                <option value="published">{t('moderator.statusLabels.PUBLISHED')}</option>
+                <option value="hidden">{t('moderator.statusLabels.HIDDEN')}</option>
+              </SelectInput>
+            </FilterBar>
+
+            {tracks.length === 0 ? (
+              <EmptyState
+                icon="Music"
+                title={t('moderator.noTracksTitle')}
+                description={t('moderator.noTracksDesc')}
+              />
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>{t('moderator.colTrack')}</th>
+                      <th>{t('moderator.colArtist')}</th>
+                      <th>{t('moderator.colStatus')}</th>
+                      <th>{t('moderator.colOpenReports')}</th>
+                      <th>{t('moderator.colAction')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tracks.map((tr) => (
+                      <tr key={tr.id}>
+                        <td>
+                          <div className={styles.rowMedia}>
+                            <img
+                              src={getCoverUrl(tr.coverUrl || undefined)}
+                              alt={tr.title}
+                              className={styles.thumb}
+                            />
+                            <span className={styles.cellPrimary}>{tr.title}</span>
+                          </div>
+                        </td>
+                        <td className={styles.cellSecondary}>{tr.artistName}</td>
+                        <td>
+                          <StatusBadge status={tr.status} />
+                        </td>
+                        <td className={styles.cellMono}>{tr.openReportsCount}</td>
+                        <td>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => navigate(`/moderator/tracks/${tr.id}`)}
+                          >
+                            {t('moderator.inspect')}
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={page}
+                  pageSize={15}
+                  total={tracksTotal}
+                  onPageChange={setPage}
+                />
+              </div>
+            )}
+          </SectionCard>
+        </>
+      ) : section === 'track-detail' && trackDetail ? (
+        <>
+          <PageHeader
+            overline={t('moderator.trackDetailOverline')}
+            title={trackDetail.track.title}
+            description={
+              <div className={styles.pageSubMeta}>
+                <span>
+                  {t('moderator.colArtist')}: <strong>{trackDetail.track.artist?.name}</strong>
+                </span>
+                <span>·</span>
+                <span>{t('moderator.colStatus')}:</span>
+                <StatusBadge status={trackDetail.track.status} />
+              </div>
+            }
+            actions={
+              <Link to="/moderator/tracks" className={styles.btn}>
+                {t('moderator.backToTracks')}
+              </Link>
+            }
+          />
+
+          <div className={styles.twoCol}>
+            <SectionCard title={t('moderator.colTrack')}>
+              <div className={styles.stackMd}>
+                <div className={styles.rowMedia}>
+                  <img
+                    src={getCoverUrl(trackDetail.track.coverUrl || undefined)}
+                    alt={trackDetail.track.title}
+                    className={`${styles.thumb} ${styles.thumbLg}`}
+                  />
+                  <div>
+                    <h2 className={styles.cardTitle}>{trackDetail.track.title}</h2>
+                    <p className={styles.pageSub}>
+                      {t('moderator.colGenre')}: {trackDetail.track.genre || '—'} ·{' '}
+                      {trackDetail.track.duration}s
+                    </p>
+                  </div>
+                </div>
+                <audio
+                  controls
+                  src={getAudioUrl(trackDetail.track.audioUrl)}
+                  className={styles.audioPlayer}
+                />
+              </div>
+            </SectionCard>
+
+            <SectionCard title={t('moderator.reviewDecisionTitle')}>
+              <div className={styles.stackMd}>
+                <FormField label={t('moderator.colReason')}>
+                  <textarea
+                    className={styles.textarea}
+                    placeholder={t('moderator.trackReasonPlaceholder')}
+                    value={reasonInput}
+                    onChange={(e) => setReasonInput(e.target.value)}
+                  />
+                </FormField>
+
+                <div className={styles.toolbar}>
+                  {hasPermission('tracks.approve') && (
+                    <Button
+                      variant="success"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(
+                          () =>
+                            moderationApi.reviewTrack(trackDetail.track.id, 'approve', reasonInput),
+                          'Track approved.',
+                        )
+                      }
+                    >
+                      {t('moderator.approve')}
+                    </Button>
+                  )}
+                  {hasPermission('tracks.request_changes') && (
+                    <Button
+                      variant="warn"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm(
+                          {
+                            title: t('moderator.requestChanges'),
+                            description: t('moderator.confirmActionDesc'),
+                            confirmLabel: t('moderator.requestChanges'),
+                            variant: 'warn',
+                            requireReason: true,
+                            onExecute: async (reason) => {
+                              await runAction(
+                                () =>
+                                  moderationApi.reviewTrack(
+                                    trackDetail.track.id,
+                                    'request_changes',
+                                    reason,
+                                  ),
+                                'Metadata changes requested.',
+                              );
+                            },
+                          },
+                          reasonInput,
+                        )
+                      }
+                    >
+                      {t('moderator.requestChanges')}
+                    </Button>
+                  )}
+                  {hasPermission('tracks.reject') && (
+                    <Button
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm(
+                          {
+                            title: t('moderator.reject'),
+                            description: t('moderator.confirmActionDesc'),
+                            confirmLabel: t('moderator.reject'),
+                            variant: 'danger',
+                            requireReason: true,
+                            onExecute: async (reason) => {
+                              await runAction(
+                                () =>
+                                  moderationApi.reviewTrack(trackDetail.track.id, 'reject', reason),
+                                'Track rejected.',
+                              );
+                            },
+                          },
+                          reasonInput,
+                        )
+                      }
+                    >
+                      {t('moderator.reject')}
+                    </Button>
+                  )}
+                  {hasPermission('tracks.disable') && (
+                    <Button
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        openConfirm(
+                          {
+                            title: t('moderator.disable'),
+                            description: t('moderator.confirmActionDesc'),
+                            confirmLabel: t('moderator.disable'),
+                            variant: 'danger',
+                            requireReason: true,
+                            onExecute: async (reason) => {
+                              await runAction(
+                                () =>
+                                  moderationApi.reviewTrack(trackDetail.track.id, 'disable', reason),
+                                'Track temporarily disabled.',
+                              );
+                            },
+                          },
+                          reasonInput,
+                        )
+                      }
+                    >
+                      {t('moderator.disable')}
+                    </Button>
+                  )}
+                  {hasPermission('tracks.restore') && (
+                    <Button
+                      variant="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        runAction(
+                          () =>
+                            moderationApi.reviewTrack(trackDetail.track.id, 'restore', reasonInput),
+                          'Track restored.',
+                        )
+                      }
+                    >
+                      {t('moderator.restore')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </SectionCard>
+          </div>
+        </>
+      ) : section === 'playlists' ? (
+        <>
+          <PageHeader
+            overline={t('moderator.playlistsOverline')}
+            title={t('moderator.playlistsTitle')}
+            description={t('moderator.playlistsSub')}
+          />
+
+          <SectionCard>
+            <FilterBar>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={t('moderator.searchPlaylists')}
+              />
+            </FilterBar>
+
+            {playlists.length === 0 ? (
+              <EmptyState
+                icon="Playlist"
+                title={t('moderator.noPlaylistsTitle')}
+                description={t('moderator.noPlaylistsDesc')}
+              />
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>{t('moderator.colPlaylist')}</th>
+                      <th>{t('moderator.colOwner')}</th>
+                      <th>{t('moderator.colStatus')}</th>
+                      <th>{t('moderator.colAction')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {playlists.map((pl) => (
+                      <tr key={pl.id}>
+                        <td className={styles.cellPrimary}>{pl.name}</td>
+                        <td className={styles.cellSecondary}>{pl.ownerUsername}</td>
+                        <td>
+                          <StatusBadge status={pl.status} />
+                        </td>
+                        <td>
+                          <div className={styles.toolbar}>
+                            {hasPermission('playlists.hide') && pl.status !== 'hidden' && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() =>
+                                  openConfirm({
+                                    title: `${t('moderator.hide')} — ${pl.name}`,
+                                    description: t('moderator.confirmActionDesc'),
+                                    confirmLabel: t('moderator.hide'),
+                                    variant: 'danger',
+                                    requireReason: true,
+                                    reasonPlaceholder: t('moderator.playlistHideReason'),
+                                    onExecute: async (reason) => {
+                                      await runAction(
+                                        () => moderationApi.moderatePlaylist(pl.id, 'hide', reason),
+                                        'Playlist hidden.',
+                                      );
+                                    },
+                                  })
+                                }
+                              >
+                                {t('moderator.hide')}
+                              </Button>
+                            )}
+                            {hasPermission('playlists.restore') && pl.status === 'hidden' && (
+                              <Button
+                                variant="success"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() =>
+                                  runAction(
+                                    () => moderationApi.moderatePlaylist(pl.id, 'restore', ''),
+                                    'Playlist restored.',
+                                  )
+                                }
+                              >
+                                {t('moderator.restore')}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={page}
+                  pageSize={15}
+                  total={playlistsTotal}
+                  onPageChange={setPage}
+                />
+              </div>
+            )}
+          </SectionCard>
+        </>
+      ) : section === 'artist-verification' ? (
+        <>
+          <PageHeader
+            overline={t('moderator.artistVerifOverline')}
+            title={t('moderator.artistVerifTitle')}
+            description={t('moderator.artistVerifSub')}
+          />
+
+          <SectionCard>
+            <FilterBar>
+              <SelectInput
+                aria-label={t('moderator.colStatus')}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">{t('moderator.allStatuses')}</option>
+                <option value="pending">{t('moderator.statusLabels.PENDING')}</option>
+                <option value="approved">{t('moderator.statusLabels.APPROVED')}</option>
+                <option value="rejected">{t('moderator.statusLabels.REJECTED')}</option>
+              </SelectInput>
+            </FilterBar>
+
+            {applications.length === 0 ? (
+              <EmptyState
+                icon="Mic"
+                title={t('moderator.noApplicationsTitle')}
+                description={t('moderator.noApplicationsDesc')}
+              />
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>{t('moderator.colStageName')}</th>
+                      <th>{t('moderator.colApplicant')}</th>
+                      <th>{t('moderator.colGenre')}</th>
+                      <th>{t('moderator.colStatus')}</th>
+                      <th>{t('moderator.colAction')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {applications.map((app) => (
+                      <tr key={app.id}>
+                        <td className={styles.cellPrimary}>{app.stageName}</td>
+                        <td className={styles.cellSecondary}>{app.applicantUsername}</td>
+                        <td className={styles.cellSecondary}>{app.genre || '—'}</td>
+                        <td>
+                          <StatusBadge status={app.status} />
+                        </td>
+                        <td>
+                          <div className={styles.toolbar}>
+                            {app.status === 'pending' &&
+                              hasPermission('artists.verification.approve') && (
+                                <Button
+                                  variant="success"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    openConfirm({
+                                      title: `${t('moderator.approve')} — ${app.stageName}`,
+                                      description: t('moderator.confirmActionDesc'),
+                                      confirmLabel: t('moderator.approve'),
+                                      variant: 'success',
+                                      requireReason: false,
+                                      reasonPlaceholder: t('moderator.reviewNotesPlaceholder'),
+                                      onExecute: async (reason) => {
+                                        await runAction(
+                                          () =>
+                                            moderationApi.reviewArtistApplication(
+                                              app.id,
+                                              'approve',
+                                              reason,
+                                            ),
+                                          'Artist application approved.',
+                                        );
+                                      },
+                                    })
+                                  }
+                                >
+                                  {t('moderator.approve')}
+                                </Button>
+                              )}
+                            {app.status === 'pending' &&
+                              hasPermission('artists.verification.reject') && (
+                                <Button
+                                  variant="danger"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    openConfirm({
+                                      title: `${t('moderator.reject')} — ${app.stageName}`,
+                                      description: t('moderator.confirmActionDesc'),
+                                      confirmLabel: t('moderator.reject'),
+                                      variant: 'danger',
+                                      requireReason: true,
+                                      reasonPlaceholder: t('moderator.reviewNotesPlaceholder'),
+                                      onExecute: async (reason) => {
+                                        await runAction(
+                                          () =>
+                                            moderationApi.reviewArtistApplication(
+                                              app.id,
+                                              'reject',
+                                              reason,
+                                            ),
+                                          'Artist application rejected.',
+                                        );
+                                      },
+                                    })
+                                  }
+                                >
+                                  {t('moderator.reject')}
+                                </Button>
+                              )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -428,743 +1175,301 @@ const ModeratorViews: React.FC<{ section: ModeratorSection }> = ({ section }) =>
                 </table>
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12, fontSize: 12.5 }}>
-              <span>Showing {reports.length} of {reportsTotal}</span>
-              <div className={styles.toolbar}>
-                <button type="button" className={styles.btn} disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                  Prev
-                </button>
-                <button type="button" className={styles.btn} disabled={page * 15 >= reportsTotal} onClick={() => setPage((p) => p + 1)}>
-                  Next
-                </button>
-              </div>
-            </div>
-          </section>
-        </>
-      ) : section === 'report-detail' && reportDetail ? (
-        <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Report Review</span>
-              <h1 className={styles.pageTitle}>
-                {reportDetail.track?.title || 'Reported Track'}
-              </h1>
-              <p className={styles.pageSub}>
-                Category: <strong>{reportDetail.category}</strong> · Status:{' '}
-                <span className={statusBadge(reportDetail.status)}>{reportDetail.status}</span>
-              </p>
-            </div>
-            <Link to="/moderator/reports" className={styles.btn}>
-              ← Back to Queue
-            </Link>
-          </header>
-
-          <div className={styles.twoCol}>
-            <section className={styles.card}>
-              <h2 className={styles.cardTitle} style={{ marginBottom: 12 }}>
-                Evidence & Reported Track
-              </h2>
-              {reportDetail.track && (
-                <div style={{ display: 'grid', gap: 12, marginBottom: 14 }}>
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <img
-                      src={getCoverUrl(reportDetail.track.coverUrl || undefined)}
-                      alt={reportDetail.track.title}
-                      className={styles.thumb}
-                      style={{ width: 64, height: 64 }}
-                    />
-                    <div>
-                      <strong>{reportDetail.track.title}</strong>
-                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                        Artist: {reportDetail.track.artist?.name || 'Unknown'} · Status:{' '}
-                        {reportDetail.track.status}
-                      </div>
-                      <Link
-                        to={`/moderator/tracks/${reportDetail.track.id}`}
-                        style={{ fontSize: 12.5, color: 'var(--status-info, #7DB4FF)' }}
-                      >
-                        Open full track review →
-                      </Link>
-                    </div>
-                  </div>
-                  {reportDetail.track.audioUrl && (
-                    <audio controls src={getAudioUrl(reportDetail.track.audioUrl)} style={{ width: '100%' }} />
-                  )}
-                </div>
-              )}
-
-              <p style={{ fontSize: 13.5, lineHeight: 1.5 }}>
-                <strong>Description:</strong> {reportDetail.description || 'No description provided.'}
-              </p>
-              {reportDetail.rightsClaimInfo && Object.keys(reportDetail.rightsClaimInfo).length > 0 && (
-                <pre
-                  style={{
-                    fontSize: 12,
-                    background: 'var(--bg-tertiary)',
-                    padding: 10,
-                    borderRadius: 8,
-                    overflowX: 'auto',
-                  }}
-                >
-                  {JSON.stringify(reportDetail.rightsClaimInfo, null, 2)}
-                </pre>
-              )}
-              <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Reporter (internal only — never disclosed to artist):{' '}
-                <strong>{reportDetail.reporter?.username || 'Anonymous'}</strong>
-              </p>
-            </section>
-
-            <section className={styles.card}>
-              <h2 className={styles.cardTitle} style={{ marginBottom: 12 }}>
-                Moderation Actions
-              </h2>
-              <label style={{ display: 'grid', gap: 6, marginBottom: 12, fontSize: 13 }}>
-                <span>Reason / Resolution Summary (required for Resolve, Dismiss, Escalate)</span>
-                <textarea
-                  className={styles.textarea}
-                  placeholder="Document your moderation finding or escalation reason..."
-                  value={reasonInput}
-                  onChange={(e) => setReasonInput(e.target.value)}
-                />
-              </label>
-
-              <div className={styles.toolbar} style={{ marginBottom: 16 }}>
-                {hasPermission('reports.review') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() => moderationApi.assignReportToSelf(reportDetail.id), 'Assigned report to you.')
-                    }
-                  >
-                    Assign to Self
-                  </button>
-                )}
-                {hasPermission('reports.resolve') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSuccess}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(
-                        () => moderationApi.updateReportStatus(reportDetail.id, 'RESOLVED', reasonInput),
-                        'Report resolved.',
-                      )
-                    }
-                  >
-                    Resolve
-                  </button>
-                )}
-                {hasPermission('reports.dismiss') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnWarn}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(
-                        () => moderationApi.updateReportStatus(reportDetail.id, 'DISMISSED', reasonInput),
-                        'Report dismissed.',
-                      )
-                    }
-                  >
-                    Dismiss
-                  </button>
-                )}
-                {hasPermission('reports.escalate') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnDanger}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(
-                        () => moderationApi.escalateReport(reportDetail.id, reasonInput),
-                        'Escalated to Admin.',
-                      )
-                    }
-                  >
-                    Escalate to Admin
-                  </button>
-                )}
-              </div>
-
-              {hasPermission('reports.notes.create') && (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>Add Internal Note</strong>
-                  <input
-                    type="text"
-                    className={styles.input}
-                    placeholder="Internal-only note..."
-                    value={noteInput}
-                    onChange={(e) => setNoteInput(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className={styles.btn}
-                    disabled={busy || !noteInput.trim()}
-                    onClick={() =>
-                      runAction(() => moderationApi.addReportNote(reportDetail.id, noteInput), 'Internal note added.')
-                    }
-                  >
-                    Save Note
-                  </button>
-                </div>
-              )}
-            </section>
-          </div>
-        </>
-      ) : section === 'tracks' ? (
-        <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Content Moderation</span>
-              <h1 className={styles.pageTitle}>Track Reviews</h1>
-            </div>
-            <div className={styles.toolbar}>
-              <input
-                type="search"
-                className={styles.input}
-                placeholder="Search track title..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <select
-                className={styles.input}
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="all">All Statuses</option>
-                <option value="published">Published</option>
-                <option value="hidden">Hidden / Disabled</option>
-              </select>
-            </div>
-          </header>
-
-          <section className={styles.card}>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Track</th>
-                    <th>Artist</th>
-                    <th>Status</th>
-                    <th>Open Reports</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tracks.map((tr) => (
-                    <tr key={tr.id}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <img
-                            src={getCoverUrl(tr.coverUrl || undefined)}
-                            alt={tr.title}
-                            className={styles.thumb}
-                          />
-                          <strong>{tr.title}</strong>
-                        </div>
-                      </td>
-                      <td>{tr.artistName}</td>
-                      <td>
-                        <span className={statusBadge(tr.status)}>{tr.status}</span>
-                      </td>
-                      <td>{tr.openReportsCount}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className={`${styles.btn} ${styles.btnPrimary}`}
-                          onClick={() => navigate(`/moderator/tracks/${tr.id}`)}
-                        >
-                          Inspect
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      ) : section === 'track-detail' && trackDetail ? (
-        <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Track Review Detail</span>
-              <h1 className={styles.pageTitle}>{trackDetail.track.title}</h1>
-              <p className={styles.pageSub}>
-                Artist: <strong>{trackDetail.track.artist?.name}</strong> · Status:{' '}
-                <span className={statusBadge(trackDetail.track.status)}>{trackDetail.track.status}</span>
-              </p>
-            </div>
-            <Link to="/moderator/tracks" className={styles.btn}>
-              ← Back to Tracks
-            </Link>
-          </header>
-
-          <div className={styles.twoCol}>
-            <section className={styles.card}>
-              <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 14 }}>
-                <img
-                  src={getCoverUrl(trackDetail.track.coverUrl || undefined)}
-                  alt={trackDetail.track.title}
-                  className={styles.thumb}
-                  style={{ width: 84, height: 84 }}
-                />
-                <div>
-                  <h2 style={{ margin: 0 }}>{trackDetail.track.title}</h2>
-                  <p className={styles.pageSub}>
-                    Genre: {trackDetail.track.genre || 'Unspecified'} · Duration: {trackDetail.track.duration}s
-                  </p>
-                </div>
-              </div>
-              <audio controls src={getAudioUrl(trackDetail.track.audioUrl)} style={{ width: '100%' }} />
-            </section>
-
-            <section className={styles.card}>
-              <h2 className={styles.cardTitle} style={{ marginBottom: 10 }}>
-                Review Decision (No Permanent Deletion)
-              </h2>
-              <textarea
-                className={styles.textarea}
-                placeholder="Reason (required for Reject, Request Changes, Disable, Escalate)..."
-                value={reasonInput}
-                onChange={(e) => setReasonInput(e.target.value)}
-                style={{ marginBottom: 12 }}
-              />
-              <div className={styles.toolbar}>
-                {hasPermission('tracks.approve') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSuccess}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() => moderationApi.reviewTrack(trackDetail.track.id, 'approve', reasonInput), 'Track approved.')
-                    }
-                  >
-                    Approve
-                  </button>
-                )}
-                {hasPermission('tracks.request_changes') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnWarn}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() => moderationApi.reviewTrack(trackDetail.track.id, 'request_changes', reasonInput), 'Metadata changes requested.')
-                    }
-                  >
-                    Request Changes
-                  </button>
-                )}
-                {hasPermission('tracks.reject') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnDanger}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() => moderationApi.reviewTrack(trackDetail.track.id, 'reject', reasonInput), 'Track rejected.')
-                    }
-                  >
-                    Reject
-                  </button>
-                )}
-                {hasPermission('tracks.disable') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnDanger}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() => moderationApi.reviewTrack(trackDetail.track.id, 'disable', reasonInput), 'Track temporarily disabled.')
-                    }
-                  >
-                    Disable
-                  </button>
-                )}
-                {hasPermission('tracks.restore') && (
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnPrimary}`}
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(() => moderationApi.reviewTrack(trackDetail.track.id, 'restore', reasonInput), 'Track restored.')
-                    }
-                  >
-                    Restore
-                  </button>
-                )}
-              </div>
-            </section>
-          </div>
-        </>
-      ) : section === 'playlists' ? (
-        <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Playlist Moderation</span>
-              <h1 className={styles.pageTitle}>Public & Reported Playlists</h1>
-              <p className={styles.pageSub}>Private user playlists are strictly excluded.</p>
-            </div>
-            <input
-              type="search"
-              className={styles.input}
-              placeholder="Search public playlist..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </header>
-          <section className={styles.card}>
-            <div style={{ marginBottom: 12 }}>
-              <input
-                type="text"
-                className={styles.input}
-                style={{ width: '100%', maxWidth: 460 }}
-                placeholder="Reason for hiding playlist (required when hiding)..."
-                value={reasonInput}
-                onChange={(e) => setReasonInput(e.target.value)}
-              />
-            </div>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Playlist</th>
-                    <th>Owner</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {playlists.map((pl) => (
-                    <tr key={pl.id}>
-                      <td><strong>{pl.name}</strong></td>
-                      <td>{pl.ownerUsername}</td>
-                      <td><span className={statusBadge(pl.status)}>{pl.status}</span></td>
-                      <td className={styles.toolbar}>
-                        {hasPermission('playlists.hide') && pl.status !== 'hidden' && (
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnDanger}`}
-                            disabled={busy}
-                            onClick={() =>
-                              runAction(() => moderationApi.moderatePlaylist(pl.id, 'hide', reasonInput), 'Playlist hidden.')
-                            }
-                          >
-                            Hide
-                          </button>
-                        )}
-                        {hasPermission('playlists.restore') && pl.status === 'hidden' && (
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnSuccess}`}
-                            disabled={busy}
-                            onClick={() =>
-                              runAction(() => moderationApi.moderatePlaylist(pl.id, 'restore', reasonInput), 'Playlist restored.')
-                            }
-                          >
-                            Restore
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      ) : section === 'artist-verification' ? (
-        <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Artist Moderation</span>
-              <h1 className={styles.pageTitle}>Artist Verification Queue</h1>
-            </div>
-            <select
-              className={styles.input}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          </header>
-          <section className={styles.card}>
-            <input
-              type="text"
-              className={styles.input}
-              style={{ width: '100%', maxWidth: 480, marginBottom: 12 }}
-              placeholder="Review notes (optional for approve, recommended for reject)..."
-              value={reasonInput}
-              onChange={(e) => setReasonInput(e.target.value)}
-            />
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Stage Name</th>
-                    <th>Applicant</th>
-                    <th>Genre</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {applications.map((app) => (
-                    <tr key={app.id}>
-                      <td><strong>{app.stageName}</strong></td>
-                      <td>{app.applicantUsername}</td>
-                      <td>{app.genre || '—'}</td>
-                      <td><span className={statusBadge(app.status)}>{app.status}</span></td>
-                      <td className={styles.toolbar}>
-                        {app.status === 'pending' && hasPermission('artists.verification.approve') && (
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnSuccess}`}
-                            disabled={busy}
-                            onClick={() =>
-                              runAction(() => moderationApi.reviewArtistApplication(app.id, 'approve', reasonInput), 'Artist application approved.')
-                            }
-                          >
-                            Approve
-                          </button>
-                        )}
-                        {app.status === 'pending' && hasPermission('artists.verification.reject') && (
-                          <button
-                            type="button"
-                            className={`${styles.btn} ${styles.btnDanger}`}
-                            disabled={busy}
-                            onClick={() =>
-                              runAction(() => moderationApi.reviewArtistApplication(app.id, 'reject', reasonInput), 'Artist application rejected.')
-                            }
-                          >
-                            Reject
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          </SectionCard>
         </>
       ) : section === 'users' || section === 'suspended' ? (
         <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>User Safety</span>
-              <h1 className={styles.pageTitle}>
-                {section === 'suspended' ? 'Suspended Accounts' : 'User Safety & Violations'}
-              </h1>
-              <p className={styles.pageSub}>
-                Public account overview only. Admin and Moderator accounts cannot be modified here.
-              </p>
-            </div>
-            <input
-              type="search"
-              className={styles.input}
-              placeholder="Search username..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </header>
+          <PageHeader
+            overline={t('moderator.userSafetyOverline')}
+            title={
+              section === 'suspended'
+                ? t('moderator.suspendedTitle')
+                : t('moderator.userSafetyTitle')
+            }
+            description={t('moderator.userSafetySub')}
+          />
 
-          <section className={styles.card}>
-            <input
-              type="text"
-              className={styles.input}
-              style={{ width: '100%', maxWidth: 520, marginBottom: 12 }}
-              placeholder="Mandatory reason for Warn / Suspend..."
-              value={reasonInput}
-              onChange={(e) => setReasonInput(e.target.value)}
-            />
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>User</th>
-                    <th>Role</th>
-                    <th>Status</th>
-                    <th>Violations</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => {
-                    const isProtectedRole = ['admin', 'moderator'].includes(u.role);
-                    return (
-                      <tr key={u.id}>
-                        <td>
-                          <strong>{u.username}</strong>
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                            {u.isVerified ? 'Verified' : 'Unverified'}
-                          </div>
-                        </td>
-                        <td><span className={styles.badge}>{u.role}</span></td>
-                        <td>
-                          <span className={statusBadge(u.isSuspended ? 'SUSPENDED' : 'ACTIVE')}>
-                            {u.isSuspended ? 'Suspended' : 'Active'}
-                          </span>
-                        </td>
-                        <td>{u.violationsCount}</td>
-                        <td className={styles.toolbar}>
-                          {hasPermission('users.violations.read') && (
-                            <button
-                              type="button"
-                              className={styles.btn}
-                              onClick={async () => {
-                                const v = await moderationApi.getUserViolations(u.id);
-                                setViolationsView(v);
-                              }}
-                            >
-                              Violations
-                            </button>
-                          )}
-                          {!isProtectedRole && hasPermission('users.warn') && (
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnWarn}`}
-                              disabled={busy}
-                              onClick={() =>
-                                runAction(() => moderationApi.warnUser(u.id, reasonInput), `Issued warning to ${u.username}.`)
-                              }
-                            >
-                              Warn
-                            </button>
-                          )}
-                          {!isProtectedRole && !u.isSuspended && hasPermission('users.suspend') && (
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnDanger}`}
-                              disabled={busy}
-                              onClick={() =>
-                                runAction(() => moderationApi.suspendUser(u.id, reasonInput), `Suspended ${u.username}.`)
-                              }
-                            >
-                              Suspend
-                            </button>
-                          )}
-                          {!isProtectedRole && u.isSuspended && hasPermission('users.restore') && (
-                            <button
-                              type="button"
-                              className={`${styles.btn} ${styles.btnSuccess}`}
-                              disabled={busy}
-                              onClick={() =>
-                                runAction(() => moderationApi.restoreUser(u.id, reasonInput), `Restored ${u.username}.`)
-                              }
-                            >
-                              Restore
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <SectionCard>
+            <FilterBar>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder={t('moderator.searchUsers')}
+              />
+            </FilterBar>
+
+            {users.length === 0 ? (
+              <EmptyState
+                icon="Users"
+                title={t('moderator.noUsersTitle')}
+                description={t('moderator.noUsersDesc')}
+              />
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>{t('moderator.colUser')}</th>
+                      <th>{t('moderator.colRole')}</th>
+                      <th>{t('moderator.colStatus')}</th>
+                      <th>{t('moderator.colViolations')}</th>
+                      <th>{t('moderator.colAction')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {users.map((u) => {
+                      const isProtectedRole = ['admin', 'moderator'].includes(u.role);
+                      return (
+                        <tr key={u.id}>
+                          <td>
+                            <div className={styles.cellPrimary}>{u.username}</div>
+                            <div className={styles.cellSecondary}>
+                              {u.isVerified ? t('moderator.verified') : t('moderator.unverified')}
+                            </div>
+                          </td>
+                          <td>
+                            <StatusBadge status={u.role} label={u.role} tone="neutral" />
+                          </td>
+                          <td>
+                            <StatusBadge status={u.isSuspended ? 'SUSPENDED' : 'ACTIVE'} />
+                          </td>
+                          <td className={styles.cellMono}>{u.violationsCount}</td>
+                          <td>
+                            <div className={styles.toolbar}>
+                              {hasPermission('users.violations.read') && (
+                                <Button
+                                  size="sm"
+                                  onClick={async () => {
+                                    const v = await moderationApi.getUserViolations(u.id);
+                                    setViolationsView(v);
+                                  }}
+                                >
+                                  {t('moderator.violations')}
+                                </Button>
+                              )}
+                              {!isProtectedRole && hasPermission('users.warn') && (
+                                <Button
+                                  variant="warn"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    openConfirm({
+                                      title: `${t('moderator.warn')} — ${u.username}`,
+                                      description: t('moderator.confirmActionDesc'),
+                                      confirmLabel: t('moderator.warn'),
+                                      variant: 'warn',
+                                      requireReason: true,
+                                      reasonPlaceholder: t('moderator.userReasonPlaceholder'),
+                                      onExecute: async (reason) => {
+                                        await runAction(
+                                          () => moderationApi.warnUser(u.id, reason),
+                                          `Issued warning to ${u.username}.`,
+                                        );
+                                      },
+                                    })
+                                  }
+                                >
+                                  {t('moderator.warn')}
+                                </Button>
+                              )}
+                              {!isProtectedRole &&
+                                !u.isSuspended &&
+                                hasPermission('users.suspend') && (
+                                  <Button
+                                    variant="danger"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      openConfirm({
+                                        title: `${t('moderator.suspend')} — ${u.username}`,
+                                        description: t('moderator.confirmActionDesc'),
+                                        confirmLabel: t('moderator.suspend'),
+                                        variant: 'danger',
+                                        requireReason: true,
+                                        reasonPlaceholder: t('moderator.userReasonPlaceholder'),
+                                        onExecute: async (reason) => {
+                                          await runAction(
+                                            () => moderationApi.suspendUser(u.id, reason),
+                                            `Suspended ${u.username}.`,
+                                          );
+                                        },
+                                      })
+                                    }
+                                  >
+                                    {t('moderator.suspend')}
+                                  </Button>
+                                )}
+                              {!isProtectedRole &&
+                                u.isSuspended &&
+                                hasPermission('users.restore') && (
+                                  <Button
+                                    variant="success"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      runAction(
+                                        () => moderationApi.restoreUser(u.id, ''),
+                                        `Restored ${u.username}.`,
+                                      )
+                                    }
+                                  >
+                                    {t('moderator.restore')}
+                                  </Button>
+                                )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={page}
+                  pageSize={15}
+                  total={usersTotal}
+                  onPageChange={setPage}
+                />
+              </div>
+            )}
+          </SectionCard>
 
           {violationsView && (
-            <section className={styles.card}>
-              <div className={styles.cardHeader}>
-                <h2 className={styles.cardTitle}>
-                  Violation History — {violationsView.user?.username}
-                </h2>
-                <button type="button" className={styles.btn} onClick={() => setViolationsView(null)}>
-                  Close
-                </button>
-              </div>
+            <SectionCard
+              title={t('moderator.violationHistoryTitle', {
+                username: violationsView.user?.username || '',
+              })}
+              action={
+                <Button size="sm" onClick={() => setViolationsView(null)}>
+                  {t('moderator.close')}
+                </Button>
+              }
+            >
               {violationsView.violations.length === 0 ? (
-                <p className={styles.pageSub}>No recorded violations.</p>
+                <EmptyState
+                  icon="Check"
+                  title={t('moderator.noViolations')}
+                  description={t('moderator.userSafetySub')}
+                />
               ) : (
-                <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6 }}>
+                <ul className={styles.violationList}>
                   {violationsView.violations.map((v) => (
-                    <li key={v.id} style={{ fontSize: 13 }}>
+                    <li key={v.id}>
                       <strong>{v.actionType.toUpperCase()}</strong>: {v.reason} —{' '}
-                      <span style={{ color: 'var(--text-muted)' }}>
-                        by {v.actorUsername} ({new Date(v.createdAt).toLocaleString()})
+                      <span className={styles.cellMono}>
+                        {v.actorUsername} ({new Date(v.createdAt).toLocaleString()})
                       </span>
                     </li>
                   ))}
                 </ul>
               )}
-            </section>
+            </SectionCard>
           )}
         </>
       ) : section === 'history' ? (
         <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Activity</span>
-              <h1 className={styles.pageTitle}>My Moderation History</h1>
-              <p className={styles.pageSub}>Read-only personal audit trail.</p>
-            </div>
-          </header>
-          <section className={styles.card}>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Action</th>
-                    <th>Target</th>
-                    <th>Reason</th>
-                    <th>Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {historyItems.map((h) => (
-                    <tr key={h.id}>
-                      <td><span className={`${styles.badge} ${styles.badgeInfo}`}>{h.action}</span></td>
-                      <td>{h.targetType} ({String(h.targetId || '').slice(0, 8)})</td>
-                      <td>{h.detailsJson?.reason || '—'}</td>
-                      <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {new Date(h.createdAt).toLocaleString()}
-                      </td>
+          <PageHeader
+            overline={t('moderator.historyOverline')}
+            title={t('moderator.historyTitle')}
+            description={t('moderator.historySub')}
+          />
+
+          <SectionCard>
+            {historyItems.length === 0 ? (
+              <EmptyState
+                icon="Library"
+                title={t('moderator.noHistoryTitle')}
+                description={t('moderator.noHistoryDesc')}
+              />
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>{t('moderator.colAction')}</th>
+                      <th>{t('moderator.colTarget')}</th>
+                      <th>{t('moderator.colReason')}</th>
+                      <th>{t('moderator.colTimestamp')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </thead>
+                  <tbody>
+                    {historyItems.map((h) => (
+                      <tr key={h.id}>
+                        <td>
+                          <StatusBadge status={h.action} label={h.action} tone="info" />
+                        </td>
+                        <td>
+                          <span className={styles.cellPrimary}>{h.targetType}</span>{' '}
+                          <span className={styles.cellMono}>
+                            ({String(h.targetId || '').slice(0, 8)})
+                          </span>
+                        </td>
+                        <td className={styles.cellSecondary}>{h.detailsJson?.reason || '—'}</td>
+                        <td className={styles.cellMono}>
+                          {new Date(h.createdAt).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={page}
+                  pageSize={20}
+                  total={historyTotal}
+                  onPageChange={setPage}
+                />
+              </div>
+            )}
+          </SectionCard>
         </>
       ) : section === 'analytics' && analytics ? (
         <>
-          <header className={styles.pageHeader}>
-            <div>
-              <span className={styles.overline}>Activity</span>
-              <h1 className={styles.pageTitle}>Moderation Analytics</h1>
-              <p className={styles.pageSub}>Queue volume and safety category distribution (no financial data).</p>
-            </div>
-          </header>
+          <PageHeader
+            overline={t('moderator.historyOverline')}
+            title={t('moderator.analyticsTitle')}
+            description={t('moderator.analyticsSub')}
+          />
+
           <div className={styles.twoCol}>
-            <section className={styles.card}>
-              <h2 className={styles.cardTitle} style={{ marginBottom: 12 }}>Reports by Status</h2>
+            <SectionCard title={t('moderator.reportsByStatus')}>
               <DonutChart
                 slices={(analytics.byStatus || []).map((s: any) => ({
-                  label: s.status,
+                  label: t(`moderator.statusLabels.${String(s.status).toUpperCase()}`, {
+                    defaultValue: s.status,
+                  }),
                   value: Number(s.count || 0),
                 }))}
               />
-            </section>
-            <section className={styles.card}>
-              <h2 className={styles.cardTitle} style={{ marginBottom: 12 }}>Reports by Category</h2>
+            </SectionCard>
+            <SectionCard title={t('moderator.reportsByCategory')}>
               <HorizontalRankBars
                 items={(analytics.byCategory || []).map((c: any) => ({
                   id: c.category,
-                  title: String(c.category).replace(/_/g, ' '),
+                  title: categoryLabel(c.category),
                   value: Number(c.count || 0),
                 }))}
               />
-            </section>
+            </SectionCard>
           </div>
         </>
       ) : null}
-    </div>
+
+      <ConfirmationDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel || ''}
+        variant={confirmState?.variant || 'danger'}
+        requireReason={confirmState?.requireReason}
+        reasonValue={modalReason}
+        reasonPlaceholder={confirmState?.reasonPlaceholder}
+        onReasonChange={setModalReason}
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setConfirmState(null);
+        }}
+        onConfirm={handleConfirmExecute}
+      />
+    </PageContainer>
   );
 };
 

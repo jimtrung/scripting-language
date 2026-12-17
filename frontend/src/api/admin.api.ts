@@ -137,6 +137,9 @@ export const adminApi = {
   updateUserRole: (id: string, role: string, isVerified: boolean): Promise<any> =>
     http.put(`/admin/users/${encodeURIComponent(id)}`, { role, isVerified }).then((res) => res.data),
 
+  changeUserRole: (id: string, role: string): Promise<any> =>
+    http.patch(`/admin/users/${encodeURIComponent(id)}/role`, { role }).then((res) => res.data),
+
   grantUserPremium: (
     id: string,
     billingInterval: 'monthly' | 'yearly' = 'monthly',

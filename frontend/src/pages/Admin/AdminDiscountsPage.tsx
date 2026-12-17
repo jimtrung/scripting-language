@@ -735,6 +735,7 @@ const AdminDiscountsPage: React.FC = () => {
       {/* Create / Edit Discount Modal */}
       <AdminDialog
         open={formModal.open}
+        size="md"
         title={
           formModal.form.id
             ? isVi
@@ -751,13 +752,13 @@ const AdminDiscountsPage: React.FC = () => {
         }
         onClose={() => setFormModal((prev) => ({ ...prev, open: false }))}
       >
-        <form onSubmit={handleSaveForm} style={{ display: 'grid', gap: 12 }}>
+        <form onSubmit={handleSaveForm} style={{ display: 'grid', gap: 14 }}>
           {formModal.error && (
             <div style={{ color: 'var(--status-error)', fontSize: 13 }}>{formModal.error}</div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid2}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Mã giảm giá *' : 'Code *'}</span>
               <input
                 type="text"
@@ -773,10 +774,10 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Loại giảm giá *' : 'Discount Type *'}</span>
               <select
-                className={styles.input}
+                className={styles.select}
                 value={formModal.form.discountType}
                 onChange={(e) =>
                   setFormModal((prev) => ({
@@ -791,7 +792,7 @@ const AdminDiscountsPage: React.FC = () => {
             </label>
           </div>
 
-          <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <label className={styles.formField}>
             <span>{isVi ? 'Mô tả' : 'Description'}</span>
             <input
               type="text"
@@ -807,8 +808,8 @@ const AdminDiscountsPage: React.FC = () => {
             />
           </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid3}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Giá trị' : 'Value'} ({formModal.form.discountType === 'percentage' ? '%' : 'VND'}) *</span>
               <input
                 type="number"
@@ -825,7 +826,7 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Đơn tối thiểu (VND)' : 'Min Purchase (VND)'}</span>
               <input
                 type="number"
@@ -840,7 +841,7 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Giảm tối đa (VND)' : 'Max Discount Cap (VND)'}</span>
               <input
                 type="number"
@@ -859,8 +860,8 @@ const AdminDiscountsPage: React.FC = () => {
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid2}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Tổng lượt dùng tối đa' : 'Max Total Redemptions'}</span>
               <input
                 type="number"
@@ -876,7 +877,7 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Tối đa mỗi người dùng' : 'Max Per User'}</span>
               <input
                 type="number"
@@ -894,8 +895,8 @@ const AdminDiscountsPage: React.FC = () => {
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid2}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Bắt đầu lúc (UTC)' : 'Starts At (UTC)'}</span>
               <input
                 type="datetime-local"
@@ -909,7 +910,7 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Hết hạn lúc (UTC)' : 'Expires At (UTC)'}</span>
               <input
                 type="datetime-local"
@@ -1016,6 +1017,7 @@ const AdminDiscountsPage: React.FC = () => {
       {/* Bulk Generate Codes Modal */}
       <AdminDialog
         open={bulkModal.open}
+        size="md"
         title={isVi ? 'Tạo mã giảm giá hàng loạt' : 'Bulk Generate Discount Codes'}
         description={
           isVi
@@ -1024,12 +1026,12 @@ const AdminDiscountsPage: React.FC = () => {
         }
         onClose={() => setBulkModal((prev) => ({ ...prev, open: false }))}
       >
-        <form onSubmit={handleBulkGenerate} style={{ display: 'grid', gap: 12 }}>
+        <form onSubmit={handleBulkGenerate} style={{ display: 'grid', gap: 14 }}>
           {bulkModal.error && (
             <div style={{ color: 'var(--status-error)', fontSize: 13 }}>{bulkModal.error}</div>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid3}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Tiền tố' : 'Prefix'}</span>
               <input
                 type="text"
@@ -1040,7 +1042,7 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Số lượng (1–100)' : 'Count (1–100)'}</span>
               <input
                 type="number"
@@ -1052,7 +1054,7 @@ const AdminDiscountsPage: React.FC = () => {
                 onChange={(e) => setBulkModal((prev) => ({ ...prev, count: e.target.value }))}
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Độ dài hậu tố' : 'Suffix Length'}</span>
               <input
                 type="number"
@@ -1064,11 +1066,11 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid2}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Loại' : 'Type'}</span>
               <select
-                className={styles.input}
+                className={styles.select}
                 value={bulkModal.discountType}
                 onChange={(e) =>
                   setBulkModal((prev) => ({ ...prev, discountType: e.target.value as DiscountType }))
@@ -1078,7 +1080,7 @@ const AdminDiscountsPage: React.FC = () => {
                 <option value="fixed">{isVi ? 'Số tiền cố định (VND)' : 'Fixed Amount (VND)'}</option>
               </select>
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Giá trị' : 'Value'}</span>
               <input
                 type="number"
@@ -1092,8 +1094,8 @@ const AdminDiscountsPage: React.FC = () => {
               />
             </label>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+          <div className={styles.formGrid2}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Số lượt mỗi mã' : 'Uses per Code'}</span>
               <input
                 type="number"
@@ -1105,7 +1107,7 @@ const AdminDiscountsPage: React.FC = () => {
                 }
               />
             </label>
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            <label className={styles.formField}>
               <span>{isVi ? 'Hết hạn lúc (UTC)' : 'Expires At (UTC)'}</span>
               <input
                 type="datetime-local"
@@ -1144,6 +1146,7 @@ const AdminDiscountsPage: React.FC = () => {
       {/* Redemption History Modal */}
       <AdminDialog
         open={historyModal.open}
+        size="lg"
         title={
           isVi
             ? `Lịch sử sử dụng — ${historyModal.discount?.code || ''}`
