@@ -58,8 +58,8 @@ function sanitizeText(raw, { maxLength = MAX_DESCRIPTION_LENGTH, required = fals
   const cleaned = raw
     .replace(/\0/g, '')
     .replace(/[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
-    .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
-    .replace(/<\/?[a-z][^>]*>/gi, (m) => m.replace(/</g, '&lt;').replace(/>/g, '&gt;'))
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
     .trim();
 
   if (required && !cleaned) {

@@ -6,6 +6,14 @@ import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/Icons/Icons';
 import { getCoverUrl } from '@/utils/urlUtil';
 import styles from './ArtistPages.module.css';
+import {
+  ArtistLayout,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  StatusBadge,
+  SuccessNotice,
+} from './components/ArtistUI';
 
 const GENRE_OPTIONS = [
   'Pop',
@@ -20,6 +28,26 @@ const GENRE_OPTIONS = [
   'Classical',
   'Other',
 ];
+
+const ALLOWED_AVATAR_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+function toSafeBlobImageUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'blob:' && parsed.origin === window.location.origin) {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 const BecomeArtistPage: React.FC = () => {
   const { t } = useTranslation();
@@ -70,12 +98,12 @@ const BecomeArtistPage: React.FC = () => {
 
   useEffect(() => {
     setAvatarImgError(false);
-    if (!avatarFile) {
+    if (!avatarFile || !ALLOWED_AVATAR_MIME_TYPES.has(avatarFile.type)) {
       setAvatarPreview(null);
       return;
     }
     const objectUrl = URL.createObjectURL(avatarFile);
-    setAvatarPreview(objectUrl);
+    setAvatarPreview(toSafeBlobImageUrl(objectUrl));
     return () => URL.revokeObjectURL(objectUrl);
   }, [avatarFile, profile?.avatarUrl]);
 
@@ -113,42 +141,39 @@ const BecomeArtistPage: React.FC = () => {
   const hasPending = latest?.status === 'pending';
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.overline}>{t('becomeArtist.overline')}</span>
-          <h1 className={styles.title}>{t('becomeArtist.title')}</h1>
-          <p className={styles.subtitle}>{t('becomeArtist.subtitle')}</p>
-        </div>
-        <div className={styles.headerActions}>
-          {isApprovedArtist && (
-            <Link to="/artist/studio" className={styles.btnPrimary}>
-              <Icon name="Mic" size={16} />
-              <span>{t('becomeArtist.openStudio')}</span>
-            </Link>
-          )}
-          <button type="button" className={styles.btn} onClick={loadStatus} disabled={loading}>
-            {t('becomeArtist.refreshStatus')}
-          </button>
-        </div>
-      </header>
+    <ArtistLayout showWorkspaceNav={isApprovedArtist}>
+      <PageHeader
+        overline={t('becomeArtist.overline')}
+        title={t('becomeArtist.title')}
+        description={t('becomeArtist.subtitle')}
+        actions={
+          <>
+            {isApprovedArtist && (
+              <Link to="/artist/studio" className={styles.btnPrimary}>
+                <Icon name="Mic" size={16} />
+                <span>{t('becomeArtist.openStudio')}</span>
+              </Link>
+            )}
+            <button type="button" className={styles.btn} onClick={loadStatus} disabled={loading}>
+              {t('becomeArtist.refreshStatus')}
+            </button>
+          </>
+        }
+      />
 
-      {error && <div className={styles.alertError}>{error}</div>}
-      {successMsg && <div className={styles.alertSuccess}>{successMsg}</div>}
+      {error && <ErrorState message={error} />}
+      {successMsg && <SuccessNotice>{successMsg}</SuccessNotice>}
 
       {loading ? (
-        <div className={styles.card}>
-          <p className={styles.cardSub}>{t('becomeArtist.loading')}</p>
-        </div>
+        <LoadingState cards={2} withBlock label={t('becomeArtist.loading')} />
       ) : isApprovedArtist ? (
         <div className={styles.card}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div className={styles.rowBetween}>
             <div>
-              <span className={`${styles.badge} ${styles.badgeApproved}`}>
-                <Icon name="Check" size={14} />
+              <StatusBadge tone="success" icon="Check">
                 {t('becomeArtist.roleActive')}
-              </span>
-              <h2 className={styles.cardTitle} style={{ marginTop: 10 }}>
+              </StatusBadge>
+              <h2 className={`${styles.cardTitle} ${styles.spacedTop}`}>
                 {t('becomeArtist.welcomeStudio', { name: statusData?.artist?.name || profile?.name || '' })}
               </h2>
               <p className={styles.cardSub}>{t('becomeArtist.approvedDesc')}</p>
@@ -176,9 +201,9 @@ const BecomeArtistPage: React.FC = () => {
           <div className={styles.card}>
             {hasPending && latest ? (
               <>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div className={styles.rowBetween}>
                   <h2 className={styles.cardTitle}>{t('becomeArtist.underReview')}</h2>
-                  <span className={`${styles.badge} ${styles.badgePending}`}>{t('becomeArtist.pendingBadge')}</span>
+                  <StatusBadge tone="warning">{t('becomeArtist.pendingBadge')}</StatusBadge>
                 </div>
                 <p className={styles.cardSub}>{t('becomeArtist.pendingDesc')}</p>
 
@@ -204,8 +229,7 @@ const BecomeArtistPage: React.FC = () => {
                         href={latest.portfolioUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className={styles.metaValue}
-                        style={{ color: 'var(--accent-primary)' }}
+                        className={`${styles.metaValue} ${styles.metaLink}`}
                       >
                         {t('becomeArtist.openLink')}
                       </a>
@@ -216,7 +240,7 @@ const BecomeArtistPage: React.FC = () => {
                 {latest.bio && (
                   <div>
                     <span className={styles.metaLabel}>{t('becomeArtist.artistBio')}</span>
-                    <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <p className={styles.itemBody}>
                       {latest.bio}
                     </p>
                   </div>
@@ -244,9 +268,9 @@ const BecomeArtistPage: React.FC = () => {
                 <form className={styles.form} onSubmit={handleSubmit}>
                   <div className={styles.avatarRow}>
                     <div className={styles.avatarPreview}>
-                      {avatarPreview && !avatarImgError ? (
+                      {toSafeBlobImageUrl(avatarPreview) && !avatarImgError ? (
                         <img
-                          src={avatarPreview}
+                          src={toSafeBlobImageUrl(avatarPreview) || undefined}
                           alt={t('becomeArtist.artistPhoto')}
                           onError={() => setAvatarImgError(true)}
                         />
@@ -268,9 +292,17 @@ const BecomeArtistPage: React.FC = () => {
                       <input
                         id="artist-avatar"
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
                         className={styles.input}
-                        onChange={(e) => setAvatarFile(e.target.files?.[0] || null)}
+                        onChange={(e) => {
+                          const selected = e.target.files?.[0] || null;
+                          if (selected && !ALLOWED_AVATAR_MIME_TYPES.has(selected.type)) {
+                            setError('Please select a JPEG, PNG, WebP, or GIF image.');
+                            setAvatarFile(null);
+                            return;
+                          }
+                          setAvatarFile(selected);
+                        }}
                       />
                     </div>
                   </div>
@@ -401,7 +433,7 @@ const BecomeArtistPage: React.FC = () => {
           </aside>
         </div>
       )}
-    </div>
+    </ArtistLayout>
   );
 };
 

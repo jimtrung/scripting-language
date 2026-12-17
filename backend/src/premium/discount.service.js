@@ -845,10 +845,9 @@ export class DiscountService {
 
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const generateCode = () => {
-      const bytes = crypto.randomBytes(randomLen);
       let suffix = '';
       for (let i = 0; i < randomLen; i += 1) {
-        suffix += alphabet[bytes[i] % alphabet.length];
+        suffix += alphabet[crypto.randomInt(0, alphabet.length)];
       }
       return prefix ? `${prefix}-${suffix}` : suffix;
     };

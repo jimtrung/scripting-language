@@ -463,8 +463,22 @@ describe('Google Authenticator TOTP 2FA — Comprehensive Security & Flow Suite'
         extractAuthPayload({ headers: { authorization: `Bearer ${signinRes.mfa_token}` } }),
       ).toBeNull();
 
-      // MFA bypass attempt #2: using mfa_token on /auth/refresh -> 401
-      await expect(authService.refresh(signinRes.mfa_token)).rejects.toThrow(/Invalid refresh token/i);
+      // MFA bypass attempt #2: using an mfa_challenge JWT on /auth/refresh -> 401
+      const decodedChallenge = jwt.decode(signinRes.mfa_token);
+      expect(decodedChallenge?.type).toBe('mfa_challenge');
+      const challengePayloadJwt = jwt.sign(
+        { sub: decodedChallenge.sub, type: 'mfa_challenge', jti: decodedChallenge.jti },
+        getJwtSecret(),
+        {
+          algorithm: JWT_ALGORITHM,
+          issuer: getJwtIssuer(),
+          audience: getJwtAudience(),
+          expiresIn: '5m',
+        },
+      );
+      await expect(authService.refresh(challengePayloadJwt)).rejects.toThrow(
+        /Invalid refresh token/i,
+      );
 
       // Complete login with valid TOTP
       const liveCode = generateTotpForStep(setup.secret, step0 + 1);

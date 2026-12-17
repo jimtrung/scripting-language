@@ -7,10 +7,21 @@ import { useAuth } from './useAuth';
 import { getAudioUrl, getCoverUrl } from '../utils/urlUtil';
 import { http } from '../api/http';
 
-const PLAYBACK_SESSION_ID =
-  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+function createPlaybackSessionId(): string {
+  if (typeof crypto !== 'undefined') {
+    if (typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    if (typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return `sess-${Date.now()}`;
+}
+
+const PLAYBACK_SESSION_ID = createPlaybackSessionId();
 
 export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null>) {
   const isSeeking = useRef(false);

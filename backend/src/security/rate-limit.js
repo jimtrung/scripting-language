@@ -1,7 +1,8 @@
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import { getClientIp, logSecurityEvent } from './security-logger';
 import { getRedisClient } from '../auth/otp-store';
-import { extractUserId } from '../auth/jwt-auth.guard';
+import { extractUserId, getJwtSecret, JWT_ALGORITHM } from '../auth/jwt-auth.guard';
 
 const activeStores = new Set();
 const memoryBlockedSubjects = new Map(); // subject -> blockedUntilMs
@@ -60,8 +61,19 @@ export function resolveRateLimitSubject(req) {
       ? req.body.mfaToken || req.body.mfa_token
       : null) || req?.cookies?.mfa_challenge;
   if (typeof mfaToken === 'string' && mfaToken.length >= 20) {
-    const digest = crypto.createHash('sha256').update(mfaToken).digest('hex').slice(0, 24);
-    return { subject: `mfa:${digest}`, userId: null, subjectType: 'mfa' };
+    try {
+      const decoded = jwt.verify(mfaToken, getJwtSecret(), {
+        algorithms: [JWT_ALGORITHM],
+      });
+      if (decoded && typeof decoded === 'object' && decoded.type === 'mfa_challenge') {
+        const keyPart = String(decoded.jti || decoded.sub || '').slice(0, 64);
+        if (keyPart) {
+          return { subject: `mfa:${keyPart}`, userId: null, subjectType: 'mfa' };
+        }
+      }
+    } catch {
+      // Invalid or expired MFA challenge token falls back to session/IP rate limiting
+    }
   }
 
   const csrfCookie = req?.cookies?.csrf_token;

@@ -37,12 +37,8 @@ export function sanitizeMessageContent(raw, { required = true, maxLength = MAX_M
     .replace(/\r/g, '\n')
     .trim();
 
-  // Neutralize raw HTML tags / script tags while preserving normal text
-  cleaned = cleaned
-    .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
-    .replace(/<\/?[a-z][^>]*>/gi, (match) =>
-      match.replace(/</g, '&lt;').replace(/>/g, '&gt;'),
-    );
+  // Neutralize any HTML angle brackets so no tags or scripts can be injected
+  cleaned = cleaned.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   if (required && cleaned.length === 0) {
     throw new BadRequestException('Message content cannot be empty');

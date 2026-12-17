@@ -36,7 +36,7 @@ jobs:
         run: |
           npm --prefix frontend ci --legacy-peer-deps
           npm --prefix frontend run type-check
-          npm --prefix frontend run test:run -- src/store/playerSlice.test.ts src/components/Player/PlayerBar.test.tsx src/utils/imageVariants.test.ts src/api/premium.api.test.ts
+          npm --prefix frontend run test:run -- src/store/playerSlice.test.ts src/components/Player/PlayerBar.test.tsx src/utils/imageVariants.test.ts src/api/premium.api.test.ts src/pages/Admin/AdminUsersPage.test.tsx
           npm --prefix frontend run build
 
   deploy:
@@ -80,6 +80,10 @@ jobs:
             fi
 
             docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+
+            echo "Running idempotent database migrations..."
+            docker compose -f docker-compose.prod.yml --env-file .env.production exec -T backend npm run db:migrate
+
             docker image prune -f
 
             echo "Waiting for health check..."

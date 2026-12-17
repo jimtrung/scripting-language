@@ -16,6 +16,7 @@
     "db:create": "node scripts/create-db.js",
     "db:init": "node src/database/initialize.js",
     "db:check": "node src/database/initialize.js --check",
+    "db:migrate": "npm run db:migrate:2fa && npm run db:migrate:messaging && npm run db:migrate:reporting && npm run db:migrate:features",
     "db:migrate:2fa": "node scripts/migrate-2fa-schema.js",
     "db:migrate:messaging": "node scripts/migrate-messaging-schema.js",
     "db:migrate:reporting": "node scripts/migrate-reporting-schema.js",

@@ -233,8 +233,9 @@ export async function s3ListObjects({
       const etagMatch = block.match(/<ETag>([\s\S]*?)<\/ETag>/);
       const modMatch = block.match(/<LastModified>([\s\S]*?)<\/LastModified>/);
       if (keyMatch) {
+        const xmlEntities = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
         objects.push({
-          key: keyMatch[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'),
+          key: keyMatch[1].replace(/&(amp|lt|gt|quot|apos);/g, (entity) => xmlEntities[entity]),
           size: sizeMatch ? Number(sizeMatch[1]) : 0,
           etag: etagMatch ? etagMatch[1].replace(/&quot;|"/g, '') : '',
           lastModified: modMatch ? modMatch[1] : null,
