@@ -6,7 +6,12 @@ import type { RootState } from '../../store/store';
 import { Icon } from '../Icons/Icons';
 import styles from './MobileNav.module.css';
 
-export const MobileNav: React.FC = () => {
+interface MobileNavProps {
+  menuOpen?: boolean;
+  onToggleMenu?: () => void;
+}
+
+export const MobileNav: React.FC<MobileNavProps> = ({ menuOpen = false, onToggleMenu }) => {
   const { t } = useTranslation();
   const totalUnreadCount = useSelector((state: RootState) => state.messaging.totalUnreadCount);
 
@@ -38,6 +43,16 @@ export const MobileNav: React.FC = () => {
         <Icon name="Library" size={20} />
         <span>{t('common.library')}</span>
       </NavLink>
+      <button
+        type="button"
+        className={`${styles.navLink} ${menuOpen ? styles.active : ''}`}
+        onClick={onToggleMenu}
+        aria-label={t('common.menu', { defaultValue: 'Menu' })}
+        aria-expanded={menuOpen}
+      >
+        <Icon name="Menu" size={20} />
+        <span>{t('common.menu', { defaultValue: 'Menu' })}</span>
+      </button>
     </nav>
   );
 };

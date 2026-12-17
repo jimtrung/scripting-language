@@ -66,7 +66,7 @@
 
 .categoryOptionActive {
   border-color: var(--accent-primary);
-  background: rgba(216, 255, 79, 0.08);
+  background: var(--accent-subtle);
 }
 
 .categoryOption input {
@@ -95,16 +95,16 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  border-radius: var(--radius-sm, 8px);
-  background: var(--status-warning-bg, rgba(231, 194, 107, 0.1));
-  border: 1px solid var(--status-warning-border, rgba(231, 194, 107, 0.35));
+  border-radius: var(--radius-sm);
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
 }
 
 .rightsHeading {
   margin: 0;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--status-warning, #e7c26b);
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-bold);
+  color: var(--status-warning);
 }
 
 .fieldLabel {
@@ -129,18 +129,19 @@
 
 .input:focus,
 .textarea:focus {
-  outline: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
   border-color: var(--accent-primary);
 }
 
 .error {
   margin: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm, 8px);
-  background: var(--status-error-bg, rgba(255, 122, 110, 0.14));
-  border: 1px solid var(--status-error-border, rgba(255, 122, 110, 0.4));
-  color: var(--status-error, #ff7a6e);
-  font-size: 0.84rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--status-error-bg);
+  border: 1px solid var(--status-error-border);
+  color: var(--status-error);
+  font-size: var(--text-body-sm);
 }
 
 .successState {
@@ -155,10 +156,10 @@
 .successIcon {
   width: 48px;
   height: 48px;
-  border-radius: 50%;
-  background: var(--status-success-bg, rgba(95, 215, 165, 0.14));
-  border: 1px solid var(--status-success-border, rgba(95, 215, 165, 0.4));
-  color: var(--status-success, #5fd7a5);
+  border-radius: var(--radius-full);
+  background: var(--status-success-bg);
+  border: 1px solid var(--status-success-border);
+  color: var(--status-success);
   display: inline-flex;
   align-items: center;
   justify-content: center;

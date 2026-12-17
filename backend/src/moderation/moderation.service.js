@@ -671,7 +671,6 @@ export class ModerationService {
 
     return withOrmTransaction(async (transaction) => {
       const track = await Track.findByPk(trackId, {
-        include: [{ model: Artist, as: 'artist', attributes: ['id', 'user_id', 'name'] }],
         lock: transaction.LOCK.UPDATE,
         transaction,
       });

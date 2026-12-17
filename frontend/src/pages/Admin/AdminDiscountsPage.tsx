@@ -510,7 +510,7 @@ const AdminDiscountsPage: React.FC = () => {
                   label: formatBucketLabel(d.date, i18n.language),
                   value: Number(d.redemptions || 0),
                 }))}
-                color="#5FD7A5"
+                color="var(--chart-3)"
                 ariaLabel={isVi ? 'Lượt dùng mã giảm giá theo thời gian' : 'Confirmed discount redemptions over time'}
               />
             </section>

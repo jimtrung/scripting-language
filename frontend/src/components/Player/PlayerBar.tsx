@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import {
   togglePlay,
@@ -24,6 +25,7 @@ const clampPercent = (value: number) => Math.min(100, Math.max(0, value));
 const EMPTY_ARTISTS: any[] = [];
 
 const PlayerBar = () => {
+  const { t } = useTranslation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -51,41 +53,65 @@ const PlayerBar = () => {
     dispatch(setVolume(clampPercent(((clientX - rect.left) / rect.width) * 100)));
   };
 
-  // Dragging logic for progress
+  // Dragging logic for progress (mouse + touch)
   const [isDraggingProgress, setIsDraggingProgress] = useState(false);
   const handleProgressMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
     setIsDraggingProgress(true);
     seekFromClientX(event.clientX, event.currentTarget);
   };
+  const handleProgressTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!touch) return;
+    setIsDraggingProgress(true);
+    seekFromClientX(touch.clientX, event.currentTarget);
+  };
 
-  // Dragging logic for volume
+  // Dragging logic for volume (mouse + touch)
   const [isDraggingVolume, setIsDraggingVolume] = useState(false);
   const handleVolumeMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
     setIsDraggingVolume(true);
     volumeFromClientX(event.clientX, event.currentTarget);
   };
+  const handleVolumeTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!touch) return;
+    setIsDraggingVolume(true);
+    volumeFromClientX(touch.clientX, event.currentTarget);
+  };
 
   useEffect(() => {
-    const handleMouseMove = (event: MouseEvent) => {
+    const handleMoveClientX = (clientX: number) => {
       if (isDraggingProgress && progressBarRef.current) {
-        seekFromClientX(event.clientX, progressBarRef.current);
+        seekFromClientX(clientX, progressBarRef.current);
       } else if (isDraggingVolume && volumeSliderRef.current) {
-        volumeFromClientX(event.clientX, volumeSliderRef.current);
+        volumeFromClientX(clientX, volumeSliderRef.current);
       }
     };
 
-    const handleMouseUp = () => {
+    const handleMouseMove = (event: MouseEvent) => handleMoveClientX(event.clientX);
+    const handleTouchMove = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (touch) handleMoveClientX(touch.clientX);
+    };
+
+    const handleEnd = () => {
       setIsDraggingProgress(false);
       setIsDraggingVolume(false);
     };
 
     if (isDraggingProgress || isDraggingVolume) {
       window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
+      window.addEventListener('mouseup', handleEnd);
+      window.addEventListener('touchmove', handleTouchMove, { passive: true });
+      window.addEventListener('touchend', handleEnd);
+      window.addEventListener('touchcancel', handleEnd);
     }
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleEnd);
+      window.removeEventListener('touchcancel', handleEnd);
     };
   }, [isDraggingProgress, isDraggingVolume, dispatch]);
 
@@ -209,7 +235,14 @@ const PlayerBar = () => {
           )}
         </button>
         <div className={styles.trackDetails}>
-          <div className={styles.trackTitle}>{currentTrack.title}</div>
+          <button
+            type="button"
+            className={styles.trackTitleBtn}
+            onClick={() => dispatch(toggleExpanded())}
+            aria-label={`Expand player for ${currentTrack.title}`}
+          >
+            <span className={styles.trackTitle}>{currentTrack.title}</span>
+          </button>
           <button
             type="button"
             className={styles.trackArtist}
@@ -291,6 +324,7 @@ const PlayerBar = () => {
             aria-valuetext={`${formatDuration(currentTime)} of ${formatDuration(duration)}`}
             aria-orientation="horizontal"
             onMouseDown={handleProgressMouseDown}
+            onTouchStart={handleProgressTouchStart}
             onKeyDown={handleProgressKeyDown}
           >
             <span className={styles.progressFill} style={{ width: `${progress}%` }} />
@@ -324,6 +358,7 @@ const PlayerBar = () => {
             aria-valuetext={`${Math.round(volume)}%`}
             aria-orientation="horizontal"
             onMouseDown={handleVolumeMouseDown}
+            onTouchStart={handleVolumeTouchStart}
             onKeyDown={handleVolumeKeyDown}
           >
             <span className={styles.volumeFill} style={{ width: `${volume}%` }} />
@@ -336,8 +371,8 @@ const PlayerBar = () => {
             type="button"
             className={styles.expandBtn}
             onClick={() => dispatch(openReportTrackModal(currentTrack))}
-            title="Report Track"
-            aria-label={`Report ${currentTrack.title}`}
+            title={t('reportTrack.title', { defaultValue: 'Report Track' })}
+            aria-label={`${t('reportTrack.title', { defaultValue: 'Report Track' })}: ${currentTrack.title}`}
           >
             <Icon name="AlertTriangle" size={17} />
           </button>

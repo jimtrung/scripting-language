@@ -2,12 +2,15 @@
 .menu {
   position: fixed;
   z-index: var(--z-context-menu);
-  min-width: 200px;
+  min-width: 210px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   background-color: var(--bg-elevated);
   border-radius: var(--radius-lg);
   padding: var(--space-2);
   box-shadow: var(--shadow-lg);
-  border: 1px solid var(--bg-tertiary);
+  border: 1px solid var(--border-strong);
   animation: menuFadeIn var(--transition-fast) ease-out;
 }
 
@@ -27,8 +30,11 @@
 .menuItem {
   display: flex;
   align-items: center;
+  width: 100%;
+  min-height: 40px;
+  text-align: left;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   font-size: 0.875rem;
   color: var(--text-secondary);
@@ -46,7 +52,7 @@
 }
 
 .menuItem.destructive:hover {
-  background-color: rgba(239, 68, 68, 0.1);
+  background-color: var(--status-error-bg);
 }
 
 .menuIcon {
@@ -62,7 +68,7 @@
 /* Divider */
 .divider {
   height: 1px;
-  background-color: var(--bg-tertiary);
+  background-color: var(--border-subtle);
   margin: var(--space-2) 0;
 }
 
@@ -87,5 +93,19 @@
   border-radius: var(--radius-lg);
   padding: var(--space-2);
   box-shadow: var(--shadow-lg);
-  border: 1px solid var(--bg-tertiary);
+  border: 1px solid var(--border-strong);
+}
+
+.submenuItems {
+  max-height: 160px;
+  overflow-y: auto;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+  margin-left: var(--space-2);
+}
+
+@media (hover: none), (max-width: 600px) {
+  .menuItem {
+    min-height: 44px;
+  }
 }

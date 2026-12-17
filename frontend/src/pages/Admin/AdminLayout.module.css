@@ -33,7 +33,7 @@
 
 /* Sidebar */
 .sidebar {
-  width: 236px;
+  width: var(--sidebar-width);
   flex-shrink: 0;
   background-color: var(--bg-secondary);
   border-right: 1px solid var(--border-subtle);
@@ -48,7 +48,7 @@
 }
 
 .sidebarCollapsed {
-  width: 68px;
+  width: var(--sidebar-collapsed-width);
 }
 
 .brandRow {
@@ -82,20 +82,22 @@
 }
 
 .brandText {
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 750;
-  letter-spacing: -0.045em;
+  font-family: var(--font-sans);
+  font-size: 1.071rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-tight);
   line-height: 1;
 }
 
 .brandTag {
-  padding: 1px 5px;
-  font-family: var(--font-mono);
-  font-size: 0.5625rem;
-  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-wide);
   text-transform: uppercase;
   color: var(--accent-primary);
+  background: var(--accent-muted);
   border: 1px solid var(--border-accent);
   border-radius: 4px;
 }
@@ -471,7 +473,7 @@
 .pageTitle {
   font-family: var(--font-display);
   font-size: clamp(1.35rem, 2.2vw, 1.7rem);
-  font-weight: 750;
+  font-weight: 700;
   margin: 0;
   letter-spacing: -0.03em;
   color: var(--text-primary);
@@ -619,7 +621,7 @@
   display: block;
   font-family: var(--font-display);
   font-size: 1.45rem;
-  font-weight: 750;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   letter-spacing: -0.02em;
@@ -875,7 +877,7 @@
 .btnDanger:hover:not(:disabled) {
   background: var(--status-error);
   border-color: var(--status-error);
-  color: #ffffff;
+  color: var(--text-on-danger);
 }
 
 .iconBtn {
@@ -1069,8 +1071,8 @@
   gap: 12px;
   padding: 12px 16px;
   border-radius: var(--radius-md);
-  background: rgba(255, 122, 110, 0.14);
-  border: 1px solid rgba(255, 122, 110, 0.4);
+  background: var(--status-error-bg);
+  border: 1px solid var(--status-error-border);
   color: var(--status-error);
   font-size: 0.84rem;
   margin-bottom: 16px;
@@ -1086,7 +1088,7 @@
 .modalOverlay {
   position: fixed;
   inset: 0;
-  background: rgba(5, 5, 8, 0.78);
+  background: var(--overlay-backdrop);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -1220,7 +1222,7 @@
 }
 
 .toastError {
-  border-color: rgba(255, 122, 110, 0.5);
+  border-color: var(--status-error-border);
 }
 
 .toastError .toastIcon {
@@ -1279,7 +1281,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.65);
+    background: var(--overlay-backdrop);
     z-index: 350;
   }
 

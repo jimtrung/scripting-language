@@ -35,7 +35,7 @@
 
 /* ---------- Sidebar ---------- */
 .sidebar {
-  width: 236px;
+  width: var(--sidebar-width);
   flex-shrink: 0;
   background-color: var(--bg-secondary);
   border-right: 1px solid var(--border-subtle);
@@ -50,7 +50,7 @@
 }
 
 .sidebarCollapsed {
-  width: 68px;
+  width: var(--sidebar-collapsed-width);
 }
 
 .brandRow {
@@ -87,19 +87,19 @@
 }
 
 .brandText {
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 750;
-  letter-spacing: -0.045em;
+  font-family: var(--font-sans);
+  font-size: 1.071rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-tight);
   line-height: 1;
 }
 
 .brandTag {
   padding: 2px 6px;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-family: var(--font-sans);
+  font-size: 0.65rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-wide);
   text-transform: uppercase;
   color: var(--accent-primary);
   background: var(--accent-muted);
@@ -439,7 +439,7 @@
 .pageTitle {
   font-family: var(--font-display);
   font-size: clamp(1.35rem, 2.2vw, 1.75rem);
-  font-weight: 750;
+  font-weight: 700;
   margin: 0;
   letter-spacing: -0.03em;
   color: var(--text-primary);
@@ -507,7 +507,7 @@
   display: block;
   font-family: var(--font-display);
   font-size: 1.5rem;
-  font-weight: 750;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   letter-spacing: -0.02em;
@@ -769,7 +769,7 @@
 .btnDanger:hover:not(:disabled) {
   background: var(--status-error);
   border-color: var(--status-error);
-  color: #ffffff;
+  color: var(--text-on-danger);
 }
 
 .iconBtn {
@@ -1119,7 +1119,7 @@
 .modalOverlay {
   position: fixed;
   inset: 0;
-  background: rgba(5, 5, 8, 0.72);
+  background: var(--overlay-backdrop);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -1198,7 +1198,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.65);
+    background: var(--overlay-backdrop);
     z-index: 350;
   }
 

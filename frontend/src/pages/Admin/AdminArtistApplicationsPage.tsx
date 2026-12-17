@@ -262,7 +262,7 @@ const AdminArtistApplicationsPage = () => {
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.72)',
+            background: 'var(--overlay-backdrop)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -274,10 +274,12 @@ const AdminArtistApplicationsPage = () => {
             style={{
               width: '100%',
               maxWidth: 460,
+              maxHeight: '90dvh',
+              overflowY: 'auto',
               background: 'var(--bg-secondary)',
               border: '1px solid var(--border-strong)',
               borderRadius: 14,
-              padding: 24,
+              padding: 20,
               display: 'flex',
               flexDirection: 'column',
               gap: 14,

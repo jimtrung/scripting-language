@@ -507,6 +507,15 @@ export class DiscountService {
     return withOrmTransaction(execute);
   }
 
+  async attachPaymentToRedemption(redemptionId, paymentId, transaction = undefined) {
+    if (!isUuid(redemptionId) || !isUuid(paymentId)) return null;
+    await DiscountRedemption.update(
+      { payment_id: paymentId, updated_at: new Date() },
+      { where: { id: redemptionId }, transaction },
+    );
+    return true;
+  }
+
   async confirmRedemptionForPayment(paymentId, transaction = undefined) {
     if (!isUuid(paymentId)) return null;
     const redemption = await DiscountRedemption.findOne({

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { closeReportTrackModal } from '../../store/uiSlice';
 import {
@@ -13,6 +14,7 @@ import { Icon } from '../Icons/Icons';
 import styles from './ReportTrackModal.module.css';
 
 export const ReportTrackModal: React.FC = () => {
+  const { t } = useTranslation();
   const dispatch = useDispatch();
   const track = useSelector((state: RootState) => state.ui.reportTrackTarget);
 
@@ -51,7 +53,11 @@ export const ReportTrackModal: React.FC = () => {
     setError(null);
 
     if (category === 'OTHER' && !description.trim()) {
-      setError('Please describe the issue when selecting "Other".');
+      setError(
+        t('reportTrack.errorOtherRequired', {
+          defaultValue: 'Please describe the issue when selecting "Other".',
+        }),
+      );
       return;
     }
 
@@ -62,7 +68,10 @@ export const ReportTrackModal: React.FC = () => {
       !statement.trim()
     ) {
       setError(
-        'Please provide rights ownership or authorization details for copyright-related reports.',
+        t('reportTrack.errorRightsRequired', {
+          defaultValue:
+            'Please provide rights ownership or authorization details for copyright-related reports.',
+        }),
       );
       return;
     }
@@ -83,12 +92,17 @@ export const ReportTrackModal: React.FC = () => {
           : {}),
       });
       setSubmittedMessage(
-        res?.message || 'Thank you. Your report has been submitted for moderation review.',
+        res?.message ||
+          t('reportTrack.defaultSuccess', {
+            defaultValue: 'Thank you. Your report has been submitted for moderation review.',
+          }),
       );
     } catch (err: any) {
       setError(
         err?.response?.data?.message ||
-          'Unable to submit your report right now. Please try again.',
+          t('reportTrack.errorSubmitFailed', {
+            defaultValue: 'Unable to submit your report right now. Please try again.',
+          }),
       );
     } finally {
       setSubmitting(false);
@@ -99,21 +113,23 @@ export const ReportTrackModal: React.FC = () => {
     <Modal
       isOpen={Boolean(track)}
       onClose={handleClose}
-      title="Report Track"
+      title={t('reportTrack.title', { defaultValue: 'Report Track' })}
       footer={
         submittedMessage ? (
-          <Button onClick={handleClose}>Done</Button>
+          <Button onClick={handleClose}>{t('reportTrack.done', { defaultValue: 'Done' })}</Button>
         ) : (
           <>
             <Button variant="ghost" onClick={handleClose} disabled={submitting}>
-              Cancel
+              {t('reportTrack.cancel', { defaultValue: 'Cancel' })}
             </Button>
             <Button
               variant="danger"
               onClick={handleSubmit}
               disabled={submitting}
             >
-              {submitting ? 'Submitting…' : 'Submit Report'}
+              {submitting
+                ? t('reportTrack.submitting', { defaultValue: 'Submitting…' })
+                : t('reportTrack.submit', { defaultValue: 'Submit Report' })}
             </Button>
           </>
         )
@@ -124,11 +140,13 @@ export const ReportTrackModal: React.FC = () => {
           <div className={styles.successIcon}>
             <Icon name="Check" size={24} />
           </div>
-          <h3>Report received</h3>
+          <h3>{t('reportTrack.receivedTitle', { defaultValue: 'Report received' })}</h3>
           <p>{submittedMessage}</p>
           <p className={styles.noticeNote}>
-            Our moderation team reviews every report carefully. Submitting a report does not
-            automatically remove a track.
+            {t('reportTrack.reviewNotice', {
+              defaultValue:
+                'Our moderation team reviews every report carefully. Submitting a report does not automatically remove a track.',
+            })}
           </p>
         </div>
       ) : (
@@ -137,12 +155,17 @@ export const ReportTrackModal: React.FC = () => {
             <Icon name="Music" size={18} />
             <div className={styles.trackMeta}>
               <strong>{track.title}</strong>
-              <span>{track.artistName || 'Unknown Artist'}</span>
+              <span>
+                {track.artistName ||
+                  t('reportTrack.unknownArtist', { defaultValue: 'Unknown Artist' })}
+              </span>
             </div>
           </div>
 
           <fieldset className={styles.fieldset}>
-            <legend className={styles.legend}>Reason for reporting</legend>
+            <legend className={styles.legend}>
+              {t('reportTrack.reasonLegend', { defaultValue: 'Reason for reporting' })}
+            </legend>
             <div className={styles.categoryList}>
               {REPORT_CATEGORY_OPTIONS.map((opt) => (
                 <label
@@ -159,8 +182,16 @@ export const ReportTrackModal: React.FC = () => {
                     onChange={() => setCategory(opt.value)}
                   />
                   <span className={styles.categoryText}>
-                    <strong>{opt.label}</strong>
-                    <span>{opt.description}</span>
+                    <strong>
+                      {t(`reportTrack.categories.${opt.value}.label`, {
+                        defaultValue: opt.label,
+                      })}
+                    </strong>
+                    <span>
+                      {t(`reportTrack.categories.${opt.value}.description`, {
+                        defaultValue: opt.description,
+                      })}
+                    </span>
                   </span>
                 </label>
               ))}
@@ -169,36 +200,60 @@ export const ReportTrackModal: React.FC = () => {
 
           {needsRightsInfo && (
             <div className={styles.rightsBox}>
-              <p className={styles.rightsHeading}>Rights &amp; Authorization Details</p>
+              <p className={styles.rightsHeading}>
+                {t('reportTrack.rightsHeading', {
+                  defaultValue: 'Rights & Authorization Details',
+                })}
+              </p>
               <label className={styles.fieldLabel}>
-                <span>Your relationship to the rights holder</span>
+                <span>
+                  {t('reportTrack.relationshipLabel', {
+                    defaultValue: 'Your relationship to the rights holder',
+                  })}
+                </span>
                 <input
                   type="text"
                   className={styles.input}
-                  placeholder="e.g. Rights holder, artist representative, label, listener"
+                  placeholder={t('reportTrack.relationshipPlaceholder', {
+                    defaultValue:
+                      'e.g. Rights holder, artist representative, label, listener',
+                  })}
                   value={relationship}
                   maxLength={160}
                   onChange={(e) => setRelationship(e.target.value)}
                 />
               </label>
               <label className={styles.fieldLabel}>
-                <span>Original work reference (URL, ISRC, or release title)</span>
+                <span>
+                  {t('reportTrack.originalWorkLabel', {
+                    defaultValue: 'Original work reference (URL, ISRC, or release title)',
+                  })}
+                </span>
                 <input
                   type="text"
                   className={styles.input}
-                  placeholder="Link or reference to the original release"
+                  placeholder={t('reportTrack.originalWorkPlaceholder', {
+                    defaultValue: 'Link or reference to the original release',
+                  })}
                   value={originalWorkRef}
                   maxLength={500}
                   onChange={(e) => setOriginalWorkRef(e.target.value)}
                 />
               </label>
               <label className={styles.fieldLabel}>
-                <span>Authorization / claim summary</span>
+                <span>
+                  {t('reportTrack.statementLabel', {
+                    defaultValue: 'Authorization / claim summary',
+                  })}
+                </span>
                 <textarea
                   className={styles.textarea}
                   rows={2}
                   maxLength={1000}
-                  placeholder="Briefly explain why this upload is unauthorized or infringes rights..."
+                  placeholder={t('reportTrack.statementPlaceholder', {
+                    defaultValue:
+                      'Briefly explain why this upload is unauthorized or infringes rights...',
+                  })}
                   value={statement}
                   onChange={(e) => setStatement(e.target.value)}
                 />
@@ -208,13 +263,18 @@ export const ReportTrackModal: React.FC = () => {
 
           <label className={styles.fieldLabel}>
             <span>
-              Additional details {category === 'OTHER' ? '(required)' : '(optional)'}
+              {t('reportTrack.additionalDetails', { defaultValue: 'Additional details' })}{' '}
+              {category === 'OTHER'
+                ? t('reportTrack.required', { defaultValue: '(required)' })
+                : t('reportTrack.optional', { defaultValue: '(optional)' })}
             </span>
             <textarea
               className={styles.textarea}
               rows={3}
               maxLength={2000}
-              placeholder="Provide any helpful timestamps, context, or details..."
+              placeholder={t('reportTrack.descriptionPlaceholder', {
+                defaultValue: 'Provide any helpful timestamps, context, or details...',
+              })}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />

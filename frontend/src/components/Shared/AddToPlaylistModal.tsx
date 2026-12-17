@@ -161,15 +161,16 @@ const AddToPlaylistModal = ({ track, isOpen, onClose }: AddToPlaylistModalProps)
           <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
             Or create a new playlist &amp; add track
           </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             <input
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="New playlist name..."
               style={{
-                flex: 1,
-                padding: '8px 10px',
+                flex: '1 1 160px',
+                minWidth: 0,
+                padding: '10px',
                 borderRadius: '8px',
                 border: '1px solid var(--border-strong)',
                 background: 'var(--bg-tertiary)',

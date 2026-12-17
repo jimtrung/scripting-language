@@ -171,7 +171,7 @@ const AdminLayoutShell = () => {
       )}
 
       <aside
-        className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ''} ${
+        className={`${styles.sidebar} ${collapsed && !mobileOpen ? styles.sidebarCollapsed : ''} ${
           mobileOpen ? styles.sidebarMobileOpen : ''
         }`}
         aria-label="Admin sidebar"
@@ -181,7 +181,7 @@ const AdminLayoutShell = () => {
             <span className={styles.brandMark}>
               <WaveMark />
             </span>
-            {!collapsed && (
+            {(!collapsed || mobileOpen) && (
               <>
                 <span className={styles.brandText}>resonance</span>
                 <span className={styles.brandTag}>{isModeratorOnly ? 'mod' : 'admin'}</span>
@@ -201,19 +201,19 @@ const AdminLayoutShell = () => {
         <nav className={styles.nav} aria-label="Admin sections">
           {navGroups.map((group) => (
             <div key={group.title} className={styles.navGroup}>
-              {!collapsed && <p className={styles.navSectionLabel}>{group.title}</p>}
+              {(!collapsed || mobileOpen) && <p className={styles.navSectionLabel}>{group.title}</p>}
               {group.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
                   className={linkClass}
-                  title={collapsed ? item.label : undefined}
+                  title={collapsed && !mobileOpen ? item.label : undefined}
                 >
                   <span className={styles.navIcon} aria-hidden="true">
                     <Icon name={item.icon} size={18} />
                   </span>
-                  {!collapsed && <span className={styles.navLabel}>{item.label}</span>}
+                  {(!collapsed || mobileOpen) && <span className={styles.navLabel}>{item.label}</span>}
                 </NavLink>
               ))}
             </div>
@@ -221,7 +221,7 @@ const AdminLayoutShell = () => {
         </nav>
 
         <div className={styles.sidebarFooter}>
-          {!collapsed && (
+          {(!collapsed || mobileOpen) && (
             <div className={styles.adminProfileCard}>
               <span className={styles.avatar} aria-hidden="true">
                 {adminInitial}
@@ -238,10 +238,10 @@ const AdminLayoutShell = () => {
           <Link
             to="/"
             className={styles.footerLink}
-            title={collapsed ? t('common.backToSite') : undefined}
+            title={collapsed && !mobileOpen ? t('common.backToSite') : undefined}
           >
             <Icon name="ChevronLeft" size={16} />
-            {!collapsed && <span>{t('common.backToSite')}</span>}
+            {(!collapsed || mobileOpen) && <span>{t('common.backToSite')}</span>}
           </Link>
 
           <button
@@ -251,17 +251,17 @@ const AdminLayoutShell = () => {
             title={i18n.language === 'vi' ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
           >
             <Icon name="Settings" size={16} />
-            {!collapsed && <span>{i18n.language === 'vi' ? 'Tiếng Việt (VI)' : 'English (EN)'}</span>}
+            {(!collapsed || mobileOpen) && <span>{i18n.language === 'vi' ? 'Tiếng Việt (VI)' : 'English (EN)'}</span>}
           </button>
 
           <button
             type="button"
             className={styles.footerBtn}
             onClick={handleLogout}
-            title={collapsed ? t('common.logout') : undefined}
+            title={collapsed && !mobileOpen ? t('common.logout') : undefined}
           >
             <Icon name="SignIn" size={16} />
-            {!collapsed && <span>{t('common.logout')}</span>}
+            {(!collapsed || mobileOpen) && <span>{t('common.logout')}</span>}
           </button>
         </div>
       </aside>
@@ -308,8 +308,8 @@ const AdminLayoutShell = () => {
           </div>
 
           <div className={styles.topbarRight} ref={menuRef}>
-            <Link to="/" className={styles.btn}>
-              <span>{t('admin.layout.viewStorefront')}</span>
+            <Link to="/" className={styles.btn} aria-label={t('admin.layout.viewStorefront')}>
+              <span className={styles.storefrontLabel}>{t('admin.layout.viewStorefront')}</span>
               <Icon name="ArrowUpRight" size={14} />
             </Link>
 

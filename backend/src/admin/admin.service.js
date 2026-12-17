@@ -537,15 +537,6 @@ export class AdminService {
 
     return withOrmTransaction(async (transaction) => {
       const appModel = await ArtistApplication.findByPk(applicationId, {
-        include: [
-          {
-            model: User,
-            as: 'applicant',
-            required: true,
-            attributes: ['id', 'role', 'username'],
-            include: [{ model: Profile, as: 'profile', attributes: ['avatar_url'] }],
-          },
-        ],
         lock: transaction.LOCK.UPDATE,
         transaction,
       });
@@ -554,12 +545,20 @@ export class AdminService {
         throw new NotFoundException('Artist application not found');
       }
       const application = toPlain(appModel);
-      const profileAvatarUrl = application.applicant?.profile?.avatar_url || null;
 
       if (application.status !== 'pending') {
         throw new ConflictException(
           `Application has already been ${application.status}`,
         );
+      }
+
+      let profileAvatarUrl = null;
+      if (nextStatus === 'approved' && !application.avatar_url) {
+        const profileModel = await Profile.findByPk(application.user_id, {
+          attributes: ['avatar_url'],
+          transaction,
+        });
+        profileAvatarUrl = profileModel?.avatar_url || null;
       }
 
       const now = new Date();

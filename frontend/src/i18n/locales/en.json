@@ -306,8 +306,24 @@
     "billingIntervalLabel": "Billing Interval",
     "monthlyDuration": "Monthly (1 month)",
     "yearlyDuration": "Yearly (12 months)",
+    "originalPrice": "Original price",
+    "originalPriceYearly": "Original price (12 months)",
     "annualSavings": "Annual Savings",
     "totalDue": "Total Due",
+    "discountCodeLabel": "Discount Code",
+    "discountCodePlaceholder": "ENTER CODE",
+    "discountApply": "Apply",
+    "discountChecking": "Checking...",
+    "discountRemove": "Remove",
+    "discountApplied": "Code {{code}} applied ({{saving}})",
+    "discountPercentOff": "{{percent}}% off",
+    "discountLine": "Discount ({{code}})",
+    "discountEnterPrompt": "Please enter a discount code.",
+    "discountInvalidFallback": "Invalid or ineligible discount code.",
+    "noPaymentRequired": "No payment required",
+    "freeCheckoutHint": "Total due is 0 ₫. No payment is required — your Premium privileges will be activated immediately.",
+    "claimFreePremium": "Claim Premium Now (0 ₫)",
+    "activatingPremium": "Activating Premium...",
     "creatingSession": "Creating Payment Session...",
     "proceedTo": "Proceed to {{provider}}",
     "summaryNotice": "Both Monthly and Yearly subscriptions include identical Premium features. Premium access is activated only after server-verified payment confirmation.",
@@ -315,6 +331,8 @@
     "expiredCountdown": "00:00 (Expired)",
     "confirmedTitle": "Payment Confirmed — Welcome to Premium!",
     "confirmedDesc": "Your payment ({{ref}}) of {{amount}} has been verified and your Premium subscription is now active.",
+    "freeConfirmedTitle": "Premium Activated — Welcome to Premium!",
+    "freeConfirmedDesc": "Your 0 ₫ order ({{ref}}) has been confirmed. All Premium privileges are now active immediately.",
     "goToDashboard": "Go to Subscription Dashboard",
     "startListening": "Start Listening",
     "paymentStatusTitle": "Payment {{status}}",
@@ -1405,5 +1423,69 @@
     "topTracks": "Top Performing Tracks",
     "viewAllTracks": "View all tracks →",
     "howCalculated": "How Metrics Are Calculated"
+  },
+  "reportTrack": {
+    "title": "Report Track",
+    "unknownArtist": "Unknown Artist",
+    "reasonLegend": "Reason for reporting",
+    "rightsHeading": "Rights & Authorization Details",
+    "relationshipLabel": "Your relationship to the rights holder",
+    "relationshipPlaceholder": "e.g. Rights holder, artist representative, label, listener",
+    "originalWorkLabel": "Original work reference (URL, ISRC, or release title)",
+    "originalWorkPlaceholder": "Link or reference to the original release",
+    "statementLabel": "Authorization / claim summary",
+    "statementPlaceholder": "Briefly explain why this upload is unauthorized or infringes rights...",
+    "additionalDetails": "Additional details",
+    "required": "(required)",
+    "optional": "(optional)",
+    "descriptionPlaceholder": "Provide any helpful timestamps, context, or details...",
+    "cancel": "Cancel",
+    "submit": "Submit Report",
+    "submitting": "Submitting…",
+    "done": "Done",
+    "receivedTitle": "Report received",
+    "defaultSuccess": "Thank you. Your report has been submitted for moderation review.",
+    "reviewNotice": "Our moderation team reviews every report carefully. Submitting a report does not automatically remove a track.",
+    "errorOtherRequired": "Please describe the issue when selecting \"Other\".",
+    "errorRightsRequired": "Please provide rights ownership or authorization details for copyright-related reports.",
+    "errorSubmitFailed": "Unable to submit your report right now. Please try again.",
+    "categories": {
+      "COPYRIGHT_INFRINGEMENT": {
+        "label": "Copyright infringement",
+        "description": "Uses copyrighted music or recordings without permission."
+      },
+      "UNAUTHORIZED_UPLOAD": {
+        "label": "Unauthorized music upload",
+        "description": "Uploaded by someone without rights or artist authorization."
+      },
+      "INCORRECT_ARTIST_ATTRIBUTION": {
+        "label": "Incorrect artist attribution",
+        "description": "Credited to the wrong artist or collaborator."
+      },
+      "INCORRECT_METADATA": {
+        "label": "Incorrect song metadata",
+        "description": "Wrong title, album, cover art, or genre information."
+      },
+      "DUPLICATE_TRACK": {
+        "label": "Duplicate track",
+        "description": "Exact duplicate of another track already on Resonance."
+      },
+      "BROKEN_AUDIO": {
+        "label": "Broken or corrupted audio",
+        "description": "Audio fails to play, cuts off early, or is severely distorted."
+      },
+      "INAPPROPRIATE_CONTENT": {
+        "label": "Inappropriate or offensive content",
+        "description": "Contains hateful, abusive, or prohibited content."
+      },
+      "SPAM_MISLEADING": {
+        "label": "Spam or misleading content",
+        "description": "Misleading audio, spam, or deceptive listing."
+      },
+      "OTHER": {
+        "label": "Other",
+        "description": "Another issue not listed above (please describe)."
+      }
+    }
   }
 }

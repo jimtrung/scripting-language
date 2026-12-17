@@ -18,7 +18,12 @@ const WaveMark = () => (
   </svg>
 );
 
-const Sidebar = () => {
+interface SidebarProps {
+  onNavigate?: () => void;
+  onCloseDrawer?: () => void;
+}
+
+const Sidebar = ({ onNavigate, onCloseDrawer }: SidebarProps) => {
   const { t } = useTranslation();
   const { profile } = useAuth();
   const currentUserId = profile?.userId || (profile as any)?.id || null;
@@ -38,39 +43,51 @@ const Sidebar = () => {
 
   return (
     <aside className={styles.sidebar}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Link to="/" className={styles.brand} aria-label="Resonance — home">
+      <div className={styles.topRow}>
+        <Link to="/" className={styles.brand} aria-label="Resonance — home" onClick={onNavigate}>
           <span className={styles.brandMark}>
             <WaveMark />
           </span>
           <span className={styles.brandText}>resonance</span>
           <span className={styles.brandTag}>beta</span>
         </Link>
-        <MessageNotificationsMenu />
+        <div className={styles.topActions}>
+          <MessageNotificationsMenu onNavigate={onNavigate} />
+          {onCloseDrawer && (
+            <button
+              type="button"
+              className={styles.mobileCloseBtn}
+              onClick={onCloseDrawer}
+              aria-label="Close navigation menu"
+            >
+              <Icon name="Close" size={20} />
+            </button>
+          )}
+        </div>
       </div>
 
       <nav className={styles.navBox} aria-label="Primary">
         <ul className={styles.navList}>
           <li>
-            <NavLink to="/" end className={navItemClass}>
+            <NavLink to="/" end className={navItemClass} onClick={onNavigate}>
               <Icon name="Home" size={20} />
               <span>{t('common.home')}</span>
             </NavLink>
           </li>
           <li>
-            <NavLink to="/search" className={navItemClass}>
+            <NavLink to="/search" className={navItemClass} onClick={onNavigate}>
               <Icon name="Search" size={20} />
               <span>{t('common.search')}</span>
             </NavLink>
           </li>
           <li>
-            <NavLink to="/library" className={navItemClass}>
+            <NavLink to="/library" className={navItemClass} onClick={onNavigate}>
               <Icon name="Library" size={20} />
               <span>{t('common.library')}</span>
             </NavLink>
           </li>
           <li>
-            <NavLink to="/messages" className={navItemClass}>
+            <NavLink to="/messages" className={navItemClass} onClick={onNavigate}>
               <Icon name="Message" size={20} />
               <span>{t('common.messages', { defaultValue: 'Messages' })}</span>
               {totalUnreadMessages > 0 && (
@@ -91,7 +108,7 @@ const Sidebar = () => {
             </NavLink>
           </li>
           <li>
-            <NavLink to="/premium" className={navItemClass}>
+            <NavLink to="/premium" className={navItemClass} onClick={onNavigate}>
               <Icon name="Headphones" size={20} />
               <span>{t('premium.navPremium')}</span>
               {(profile as any)?.isPremium && (
@@ -112,21 +129,39 @@ const Sidebar = () => {
             </NavLink>
           </li>
           <li>
-            <NavLink to="/subscription" className={navItemClass}>
+            <NavLink to="/subscription" className={navItemClass} onClick={onNavigate}>
               <Icon name="User" size={20} />
               <span>{t('premium.navSubscription')}</span>
+            </NavLink>
+          </li>
+          {profile?.username && (
+            <li className={styles.mobileOnlyItem}>
+              <NavLink
+                to={`/profile/${encodeURIComponent(profile.username)}`}
+                className={navItemClass}
+                onClick={onNavigate}
+              >
+                <Icon name="User" size={20} />
+                <span>{t('common.profile')}</span>
+              </NavLink>
+            </li>
+          )}
+          <li className={styles.mobileOnlyItem}>
+            <NavLink to="/settings" className={navItemClass} onClick={onNavigate}>
+              <Icon name="Settings" size={20} />
+              <span>{t('common.settings')}</span>
             </NavLink>
           </li>
           {profile?.role === 'artist' && (
             <>
               <li>
-                <NavLink to="/artist/analytics" className={navItemClass}>
+                <NavLink to="/artist/analytics" className={navItemClass} onClick={onNavigate}>
                   <Icon name="Headphones" size={20} />
                   <span>{t('common.artistDashboard', { defaultValue: 'Artist Analytics' })}</span>
                 </NavLink>
               </li>
               <li>
-                <NavLink to="/artist/studio" className={navItemClass}>
+                <NavLink to="/artist/studio" className={navItemClass} onClick={onNavigate}>
                   <Icon name="Mic" size={20} />
                   <span>{t('common.artistStudio')}</span>
                 </NavLink>
@@ -135,7 +170,7 @@ const Sidebar = () => {
           )}
           {profile?.role === 'listener' && (
             <li>
-              <NavLink to="/become-artist" className={navItemClass}>
+              <NavLink to="/become-artist" className={navItemClass} onClick={onNavigate}>
                 <Icon name="Mic" size={20} />
                 <span>{t('common.becomeArtist')}</span>
               </NavLink>
@@ -143,7 +178,7 @@ const Sidebar = () => {
           )}
           {profile?.role === 'admin' && (
             <li>
-              <NavLink to="/admin" className={navItemClass}>
+              <NavLink to="/admin" className={navItemClass} onClick={onNavigate}>
                 <Icon name="Settings" size={20} />
                 <span>{t('common.adminPanel')}</span>
               </NavLink>
@@ -151,7 +186,7 @@ const Sidebar = () => {
           )}
           {profile?.role === 'moderator' && (
             <li>
-              <NavLink to="/moderator" className={navItemClass}>
+              <NavLink to="/moderator" className={navItemClass} onClick={onNavigate}>
                 <Icon name="AlertTriangle" size={20} />
                 <span>{t('common.moderationCenter', { defaultValue: 'Moderation Center' })}</span>
               </NavLink>
@@ -162,7 +197,7 @@ const Sidebar = () => {
 
       <div className={styles.libraryBox}>
         <header className={styles.libraryHeader}>
-          <Link to="/library" className={styles.libraryTitle}>
+          <Link to="/library" className={styles.libraryTitle} onClick={onNavigate}>
             {t('common.library')}
           </Link>
           <span className={styles.libraryCount} aria-label={`${libraryCount} items`}>
@@ -171,7 +206,7 @@ const Sidebar = () => {
         </header>
 
         <nav className={styles.playlistList} aria-label={t('common.library')}>
-          <Link to="/library/liked" className={styles.playlistItem}>
+          <Link to="/library/liked" className={styles.playlistItem} onClick={onNavigate}>
             <span className={`${styles.playlistCover} ${styles.likedSongsCover}`}>
               <Icon name="Heart" size={18} />
             </span>
@@ -191,7 +226,12 @@ const Sidebar = () => {
             const coverUrl = current.cover || DEFAULT_PLAYLIST_COVER;
 
             return (
-              <Link key={current.id} to={`/playlist/${current.id}`} className={styles.playlistItem}>
+              <Link
+                key={current.id}
+                to={`/playlist/${current.id}`}
+                className={styles.playlistItem}
+                onClick={onNavigate}
+              >
                 <span className={styles.playlistCover}>
                   <CachedImage
                     src={getCoverUrl(coverUrl)}
@@ -213,7 +253,7 @@ const Sidebar = () => {
           })}
         </nav>
 
-        <Link to="/search" className={styles.exploreLink}>
+        <Link to="/search" className={styles.exploreLink} onClick={onNavigate}>
           <span>{t('home.exploreCatalogue')}</span>
           <Icon name="ArrowUpRight" size={16} />
         </Link>

@@ -13,9 +13,9 @@ import {
 } from '../../api/premium.api';
 import {
   discountApi,
-  type AvailableDiscountItem,
   type DiscountValidationResult,
 } from '../../api/discount.api';
+import { useAuth } from '../../hooks/useAuth';
 import styles from './CheckoutPage.module.css';
 
 function formatCountdown(expiresAt: string | null | undefined, expiredLabel: string): string {
@@ -37,6 +37,7 @@ function createIdempotencyKey(): string {
 
 const CheckoutPage = () => {
   const { t } = useTranslation();
+  const { getProfile } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialInterval: BillingInterval =
     searchParams.get('interval') === 'yearly' || searchParams.get('interval') === 'annual'
@@ -70,7 +71,6 @@ const CheckoutPage = () => {
   const [appliedDiscount, setAppliedDiscount] = useState<DiscountValidationResult | null>(null);
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [validatingDiscount, setValidatingDiscount] = useState(false);
-  const [availableDiscounts, setAvailableDiscounts] = useState<AvailableDiscountItem[]>([]);
 
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
 
@@ -137,29 +137,31 @@ const CheckoutPage = () => {
     return computeYearlySavings(monthlyPlan.price, yearlyPlan.price);
   }, [monthlyPlan, yearlyPlan]);
 
-  // Fetch eligible discounts for the selected billing interval
-  useEffect(() => {
-    if (payment) return;
-    let active = true;
-    discountApi
-      .getAvailableDiscounts(billingInterval)
-      .then((list) => {
-        if (active) setAvailableDiscounts(list.slice(0, 4));
-      })
-      .catch(() => {
-        if (active) setAvailableDiscounts([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [billingInterval, payment]);
+  const basePlanPrice = appliedDiscount
+    ? appliedDiscount.originalAmount
+    : selectedPlan
+    ? selectedPlan.price
+    : null;
+  const showAnnualSavingsBreakdown =
+    billingInterval === 'yearly' && Boolean(monthlyPlan) && savings.savedAmount > 0;
+  const displayOriginalPrice = showAnnualSavingsBreakdown
+    ? monthlyPlan!.price * 12
+    : basePlanPrice;
+  const finalAmount = appliedDiscount
+    ? appliedDiscount.finalAmount
+    : selectedPlan
+    ? selectedPlan.price
+    : null;
+  const isFreeCheckout = finalAmount !== null && finalAmount <= 0;
 
   // Re-validate applied discount whenever billing interval changes
   const applyDiscountCode = useCallback(
     async (rawCode?: string) => {
       const code = (rawCode ?? discountInput).trim().toUpperCase();
       if (!code) {
-        setDiscountError('Please enter a discount code.');
+        setDiscountError(
+          t('checkout.discountEnterPrompt', { defaultValue: 'Please enter a discount code.' }),
+        );
         return;
       }
       setValidatingDiscount(true);
@@ -173,7 +175,12 @@ const CheckoutPage = () => {
         setDiscountInput(result.code);
       } catch (err: any) {
         setAppliedDiscount(null);
-        setDiscountError(err?.response?.data?.message || 'Invalid or ineligible discount code.');
+        setDiscountError(
+          err?.response?.data?.message ||
+            t('checkout.discountInvalidFallback', {
+              defaultValue: 'Invalid or ineligible discount code.',
+            }),
+        );
       } finally {
         setValidatingDiscount(false);
       }
@@ -251,6 +258,9 @@ const CheckoutPage = () => {
 
       if (res?.payment) {
         setPayment(res.payment);
+        if (res.activatedImmediately || res.payment.status === 'Succeeded') {
+          getProfile().catch(() => {});
+        }
         setSearchParams({
           interval: billingInterval,
           paymentId: res.payment.id,
@@ -350,36 +360,47 @@ const CheckoutPage = () => {
 
             <div className={styles.fieldGroup} style={{ marginBottom: 0 }}>
               <span className={styles.label}>{t('checkout.paymentMethodLabel')}</span>
-              <div className={styles.optionRow}>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${provider === 'vnpay' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setProvider('vnpay')}
-                >
-                  <span className={styles.optionTitle}>{t('checkout.vnpayTitle')}</span>
-                  <span className={styles.optionMeta}>{t('checkout.vnpayDesc')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${provider === 'momo' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setProvider('momo')}
-                >
-                  <span className={styles.optionTitle}>{t('checkout.momoTitle')}</span>
-                  <span className={styles.optionMeta}>
-                    {t('checkout.momoDesc', { defaultValue: 'Ví điện tử MoMo / QR' })}
+              {isFreeCheckout ? (
+                <div className={styles.discountFeedbackOk} role="status">
+                  <span>
+                    {t('checkout.freeCheckoutHint', {
+                      defaultValue:
+                        'Total due is 0 ₫. No payment is required — your Premium privileges will be activated immediately.',
+                    })}
                   </span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.optionBtn} ${provider === 'bank_transfer' ? styles.optionBtnActive : ''}`}
-                  onClick={() => setProvider('bank_transfer')}
-                >
-                  <span className={styles.optionTitle}>{t('checkout.vietqrTitle')}</span>
-                  <span className={styles.optionMeta}>
-                    {t('checkout.vietqrDesc', { defaultValue: 'VietQR / Bank Transfer' })}
-                  </span>
-                </button>
-              </div>
+                </div>
+              ) : (
+                <div className={styles.optionRow}>
+                  <button
+                    type="button"
+                    className={`${styles.optionBtn} ${provider === 'vnpay' ? styles.optionBtnActive : ''}`}
+                    onClick={() => setProvider('vnpay')}
+                  >
+                    <span className={styles.optionTitle}>{t('checkout.vnpayTitle')}</span>
+                    <span className={styles.optionMeta}>{t('checkout.vnpayDesc')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.optionBtn} ${provider === 'momo' ? styles.optionBtnActive : ''}`}
+                    onClick={() => setProvider('momo')}
+                  >
+                    <span className={styles.optionTitle}>{t('checkout.momoTitle')}</span>
+                    <span className={styles.optionMeta}>
+                      {t('checkout.momoDesc', { defaultValue: 'Ví điện tử MoMo / QR' })}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.optionBtn} ${provider === 'bank_transfer' ? styles.optionBtnActive : ''}`}
+                    onClick={() => setProvider('bank_transfer')}
+                  >
+                    <span className={styles.optionTitle}>{t('checkout.vietqrTitle')}</span>
+                    <span className={styles.optionMeta}>
+                      {t('checkout.vietqrDesc', { defaultValue: 'VietQR / Bank Transfer' })}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -399,29 +420,33 @@ const CheckoutPage = () => {
             </div>
             <div className={styles.summaryLine}>
               <span>{t('checkout.paymentMethodLabel')}</span>
-              <strong>{providerLabel(provider)}</strong>
+              <strong>
+                {isFreeCheckout
+                  ? t('checkout.noPaymentRequired', { defaultValue: 'No payment required' })
+                  : providerLabel(provider)}
+              </strong>
             </div>
             <div className={styles.summaryLine}>
-              <span>Original price</span>
+              <span>
+                {showAnnualSavingsBreakdown
+                  ? t('checkout.originalPriceYearly', { defaultValue: 'Original price (12 months)' })
+                  : t('checkout.originalPrice', { defaultValue: 'Original price' })}
+              </span>
               <strong>
-                {appliedDiscount
-                  ? formatVnd(appliedDiscount.originalAmount)
-                  : selectedPlan
-                  ? formatVnd(selectedPlan.price)
-                  : '—'}
+                {displayOriginalPrice !== null ? formatVnd(displayOriginalPrice) : '—'}
               </strong>
             </div>
 
             <div className={styles.discountBox}>
               <span className={styles.label} style={{ marginBottom: 6 }}>
-                Discount Code
+                {t('checkout.discountCodeLabel', { defaultValue: 'Discount Code' })}
               </span>
               <div className={styles.discountInputRow}>
                 <input
                   type="text"
                   className={styles.discountInput}
-                  placeholder="ENTER CODE"
-                  aria-label="Discount code"
+                  placeholder={t('checkout.discountCodePlaceholder', { defaultValue: 'ENTER CODE' })}
+                  aria-label={t('checkout.discountCodeLabel', { defaultValue: 'Discount code' })}
                   value={discountInput}
                   onChange={(e) => {
                     setDiscountInput(e.target.value.toUpperCase());
@@ -440,25 +465,37 @@ const CheckoutPage = () => {
                   disabled={validatingDiscount || !discountInput.trim()}
                   onClick={() => applyDiscountCode()}
                 >
-                  {validatingDiscount ? 'Checking...' : 'Apply'}
+                  {validatingDiscount
+                    ? t('checkout.discountChecking', { defaultValue: 'Checking...' })
+                    : t('checkout.discountApply', { defaultValue: 'Apply' })}
                 </button>
               </div>
 
               {appliedDiscount && (
                 <div className={styles.discountFeedbackOk} role="status">
                   <span>
-                    Code <strong>{appliedDiscount.code}</strong> applied (
-                    {appliedDiscount.discountType === 'percentage'
-                      ? `${appliedDiscount.discountValue}% off`
-                      : `-${formatVnd(appliedDiscount.discountAmount)}`}
-                    )
+                    {t('checkout.discountApplied', {
+                      code: appliedDiscount.code,
+                      saving:
+                        appliedDiscount.discountType === 'percentage'
+                          ? t('checkout.discountPercentOff', {
+                              percent: appliedDiscount.discountValue,
+                              defaultValue: `${appliedDiscount.discountValue}% off`,
+                            })
+                          : `-${formatVnd(appliedDiscount.discountAmount)}`,
+                      defaultValue: `Code ${appliedDiscount.code} applied (${
+                        appliedDiscount.discountType === 'percentage'
+                          ? `${appliedDiscount.discountValue}% off`
+                          : `-${formatVnd(appliedDiscount.discountAmount)}`
+                      })`,
+                    })}
                   </span>
                   <button
                     type="button"
                     className={styles.discountRemoveBtn}
                     onClick={handleRemoveDiscount}
                   >
-                    Remove
+                    {t('checkout.discountRemove', { defaultValue: 'Remove' })}
                   </button>
                 </div>
               )}
@@ -468,49 +505,32 @@ const CheckoutPage = () => {
                   {discountError}
                 </div>
               )}
-
-              {!appliedDiscount && availableDiscounts.length > 0 && (
-                <div className={styles.availableChips}>
-                  {availableDiscounts.map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      className={styles.availableChip}
-                      onClick={() => applyDiscountCode(d.code)}
-                    >
-                      {d.code} · -
-                      {d.discountType === 'percentage'
-                        ? `${d.discountValue}%`
-                        : formatVnd(d.discountValue)}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
-            {appliedDiscount && (
-              <div className={styles.summaryLine} style={{ color: 'var(--status-success, #5FD7A5)' }}>
-                <span>Discount ({appliedDiscount.code})</span>
-                <strong>-{formatVnd(appliedDiscount.discountAmount)}</strong>
+            {showAnnualSavingsBreakdown && (
+              <div className={styles.summaryLine} style={{ color: 'var(--accent-primary)' }}>
+                <span>
+                  {t('checkout.annualSavings')} ({savings.savedPercent}%)
+                </span>
+                <strong>-{formatVnd(savings.savedAmount)}</strong>
               </div>
             )}
 
-            {billingInterval === 'yearly' && savings.savedAmount > 0 && (
-              <div className={styles.summaryLine} style={{ color: 'var(--accent-primary)' }}>
-                <span>{t('checkout.annualSavings')}</span>
-                <strong>-{formatVnd(savings.savedAmount)}</strong>
+            {appliedDiscount && (
+              <div className={styles.summaryLine} style={{ color: 'var(--status-success)' }}>
+                <span>
+                  {t('checkout.discountLine', {
+                    code: appliedDiscount.code,
+                    defaultValue: `Discount (${appliedDiscount.code})`,
+                  })}
+                </span>
+                <strong>-{formatVnd(appliedDiscount.discountAmount)}</strong>
               </div>
             )}
 
             <div className={styles.summaryTotal}>
               <span>{t('checkout.totalDue')}</span>
-              <span>
-                {appliedDiscount
-                  ? formatVnd(appliedDiscount.finalAmount)
-                  : selectedPlan
-                  ? formatVnd(selectedPlan.price)
-                  : '—'}
-              </span>
+              <span>{finalAmount !== null ? formatVnd(finalAmount) : '—'}</span>
             </div>
 
             <button
@@ -520,7 +540,11 @@ const CheckoutPage = () => {
               disabled={submitting || !selectedPlan}
             >
               {submitting
-                ? t('checkout.creatingSession')
+                ? isFreeCheckout
+                  ? t('checkout.activatingPremium', { defaultValue: 'Activating Premium...' })
+                  : t('checkout.creatingSession')
+                : isFreeCheckout
+                ? t('checkout.claimFreePremium', { defaultValue: 'Claim Premium Now (0 ₫)' })
                 : t('checkout.proceedTo', { provider: providerLabel(provider) })}
             </button>
 
@@ -542,12 +566,23 @@ const CheckoutPage = () => {
 
           {payment.status === 'Succeeded' ? (
             <div>
-              <h2 className={styles.cardTitle}>{t('checkout.confirmedTitle')}</h2>
+              <h2 className={styles.cardTitle}>
+                {Number(payment.amount) <= 0
+                  ? t('checkout.freeConfirmedTitle', {
+                      defaultValue: 'Premium Activated — Welcome to Premium!',
+                    })
+                  : t('checkout.confirmedTitle')}
+              </h2>
               <p className={styles.subtitle}>
-                {t('checkout.confirmedDesc', {
-                  ref: payment.referenceCode,
-                  amount: formatVnd(payment.amount),
-                })}
+                {Number(payment.amount) <= 0
+                  ? t('checkout.freeConfirmedDesc', {
+                      ref: payment.referenceCode,
+                      defaultValue: `Your 0 ₫ order (${payment.referenceCode}) has been confirmed. All Premium privileges are now active immediately.`,
+                    })
+                  : t('checkout.confirmedDesc', {
+                      ref: payment.referenceCode,
+                      amount: formatVnd(payment.amount),
+                    })}
               </p>
               <div className={styles.actionRow}>
                 <Link to="/subscription" className={styles.primaryBtn} style={{ width: 'auto' }}>

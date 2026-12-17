@@ -214,7 +214,7 @@ const ModeratorLayout: React.FC = () => {
       )}
 
       <aside
-        className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ''} ${
+        className={`${styles.sidebar} ${collapsed && !mobileOpen ? styles.sidebarCollapsed : ''} ${
           mobileOpen ? styles.sidebarOpen : ''
         }`}
         aria-label="Moderator navigation"
@@ -224,7 +224,7 @@ const ModeratorLayout: React.FC = () => {
             <span className={styles.brandMark}>
               <WaveMark />
             </span>
-            {!collapsed && (
+            {(!collapsed || mobileOpen) && (
               <>
                 <span className={styles.brandText}>resonance</span>
                 <span className={styles.brandTag}>{t('moderator.badge')}</span>
@@ -244,7 +244,7 @@ const ModeratorLayout: React.FC = () => {
         <nav className={styles.nav} aria-label="Moderation sections">
           {visibleGroups.map((group) => (
             <div key={group.title} className={styles.navGroup}>
-              {!collapsed && (
+              {(!collapsed || mobileOpen) && (
                 <p className={styles.navSectionLabel}>{isVi ? group.titleVi : group.title}</p>
               )}
               {group.items.map((item) => {
@@ -254,7 +254,7 @@ const ModeratorLayout: React.FC = () => {
                     key={item.to}
                     to={item.to}
                     end={item.end}
-                    title={collapsed ? label : undefined}
+                    title={collapsed && !mobileOpen ? label : undefined}
                     className={({ isActive }) =>
                       `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
                     }
@@ -262,7 +262,7 @@ const ModeratorLayout: React.FC = () => {
                     <span className={styles.navIcon} aria-hidden="true">
                       <Icon name={item.icon} size={18} />
                     </span>
-                    {!collapsed && <span className={styles.navLabel}>{label}</span>}
+                    {(!collapsed || mobileOpen) && <span className={styles.navLabel}>{label}</span>}
                   </NavLink>
                 );
               })}
@@ -271,7 +271,7 @@ const ModeratorLayout: React.FC = () => {
         </nav>
 
         <div className={styles.sidebarFooter}>
-          {!collapsed && (
+          {(!collapsed || mobileOpen) && (
             <div className={styles.profileCard}>
               <span className={styles.avatar} aria-hidden="true">
                 {modInitial}
@@ -289,20 +289,20 @@ const ModeratorLayout: React.FC = () => {
             <Link
               to="/admin"
               className={styles.footerLink}
-              title={collapsed ? t('moderator.switchToAdmin') : undefined}
+              title={collapsed && !mobileOpen ? t('moderator.switchToAdmin') : undefined}
             >
               <Icon name="Settings" size={16} />
-              {!collapsed && <span>{t('moderator.switchToAdmin')}</span>}
+              {(!collapsed || mobileOpen) && <span>{t('moderator.switchToAdmin')}</span>}
             </Link>
           )}
 
           <Link
             to="/"
             className={styles.footerLink}
-            title={collapsed ? t('moderator.backToResonance') : undefined}
+            title={collapsed && !mobileOpen ? t('moderator.backToResonance') : undefined}
           >
             <Icon name="ChevronLeft" size={16} />
-            {!collapsed && <span>{t('moderator.backToResonance')}</span>}
+            {(!collapsed || mobileOpen) && <span>{t('moderator.backToResonance')}</span>}
           </Link>
 
           <button
@@ -312,17 +312,17 @@ const ModeratorLayout: React.FC = () => {
             title={isVi ? 'Switch to English' : 'Chuyển sang Tiếng Việt'}
           >
             <Icon name="Settings" size={16} />
-            {!collapsed && <span>{isVi ? 'Tiếng Việt (VI)' : 'English (EN)'}</span>}
+            {(!collapsed || mobileOpen) && <span>{isVi ? 'Tiếng Việt (VI)' : 'English (EN)'}</span>}
           </button>
 
           <button
             type="button"
             className={styles.footerBtn}
             onClick={handleLogout}
-            title={collapsed ? t('moderator.signOut') : undefined}
+            title={collapsed && !mobileOpen ? t('moderator.signOut') : undefined}
           >
             <Icon name="SignIn" size={16} />
-            {!collapsed && <span>{t('moderator.signOut')}</span>}
+            {(!collapsed || mobileOpen) && <span>{t('moderator.signOut')}</span>}
           </button>
         </div>
       </aside>

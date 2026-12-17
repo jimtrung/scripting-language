@@ -54,6 +54,7 @@
 .meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
   font-size: 0.875rem;
   color: var(--text-secondary);
@@ -70,7 +71,8 @@
 .controls {
   display: flex;
   align-items: center;
-  gap: var(--space-5);
+  flex-wrap: wrap;
+  gap: var(--space-4);
   margin-bottom: var(--space-6);
 }
 
@@ -166,6 +168,10 @@
     text-align: center;
   }
 
+  .meta {
+    justify-content: center;
+  }
+
   .cover {
     width: 180px;
     height: 180px;
@@ -173,5 +179,17 @@
 
   .title {
     font-size: 1.75rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .trackListHeader {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-3) var(--space-2);
+  }
+
+  .trackListHeader > :first-child,
+  .trackListHeader > :last-child {
+    display: none;
   }
 }

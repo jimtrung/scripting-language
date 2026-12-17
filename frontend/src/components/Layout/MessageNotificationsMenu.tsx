@@ -11,7 +11,13 @@ import {
 import { Icon } from '../Icons/Icons';
 import styles from './MessageNotificationsMenu.module.css';
 
-export const MessageNotificationsMenu: React.FC = () => {
+interface MessageNotificationsMenuProps {
+  onNavigate?: () => void;
+}
+
+export const MessageNotificationsMenu: React.FC<MessageNotificationsMenuProps> = ({
+  onNavigate,
+}) => {
   const { i18n } = useTranslation();
   const isVi = i18n.language?.startsWith('vi');
   const navigate = useNavigate();
@@ -28,18 +34,19 @@ export const MessageNotificationsMenu: React.FC = () => {
 
   useEffect(() => {
     if (!open) return;
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
   }, [open]);
 
   const handleOpenNotification = (conversationId: string) => {
     dispatch(markNotificationsRead(conversationId));
     setOpen(false);
+    onNavigate?.();
     navigate(`/messages/${conversationId}`);
   };
 
@@ -122,6 +129,7 @@ export const MessageNotificationsMenu: React.FC = () => {
             className={styles.footerLink}
             onClick={() => {
               setOpen(false);
+              onNavigate?.();
               navigate('/messages');
             }}
           >

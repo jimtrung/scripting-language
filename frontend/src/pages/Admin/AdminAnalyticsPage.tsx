@@ -121,7 +121,7 @@ const AdminAnalyticsPage = () => {
                   label: formatBucketLabel(r.bucket, lang),
                   value: Number(r.durationSeconds || 0),
                 }))}
-                color="#8AB4FF"
+                color="var(--chart-2)"
                 valueFormatter={(v) => formatDurationCompact(v, lang)}
                 ariaLabel={t('admin.analytics.listeningDuration')}
               />

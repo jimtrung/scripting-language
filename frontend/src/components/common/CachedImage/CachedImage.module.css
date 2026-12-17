@@ -5,7 +5,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--surface-color-light, rgba(255, 255, 255, 0.05));
+  background-color: var(--surface-subtle);
   border-radius: inherit; /* inherit border radius from parent */
   overflow: hidden;
 }
@@ -19,7 +19,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-color-secondary, #b3b3b3);
+  color: var(--text-muted);
 }
 
 .image {

@@ -76,8 +76,8 @@ export class PaymentService {
       throw new BadRequestException('Unsupported payment provider');
     }
     const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      throw new BadRequestException('Payment amount must be greater than 0');
+    if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+      throw new BadRequestException('Payment amount must be a non-negative number');
     }
 
     if (idempotencyKey) {
@@ -98,6 +98,74 @@ export class PaymentService {
       typeof discountCode === 'string' && discountCode.trim() ? discountCode.trim() : null;
 
     if (!cleanDiscountCode) {
+      if (numericAmount === 0) {
+        const now = new Date();
+        const freePayment = await withOrmTransaction(async (transaction) => {
+          const payModel = await Payment.create(
+            {
+              id: paymentId,
+              user_id: userId,
+              subscription_id: subscriptionId,
+              plan_id: planId,
+              billing_interval: billingInterval,
+              provider,
+              status: 'Succeeded',
+              amount: 0,
+              original_amount: 0,
+              discount_amount: 0,
+              discount_id: null,
+              discount_code: null,
+              currency,
+              reference_code: referenceCode,
+              idempotency_key: idempotencyKey || null,
+              provider_order_id: referenceCode,
+              checkout_url: null,
+              qr_code_url: null,
+              bank_info: { mode: 'free_checkout' },
+              description,
+              expires_at: expiresAt,
+              paid_at: now,
+            },
+            { transaction },
+          );
+
+          await PaymentTransaction.create(
+            {
+              payment_id: paymentId,
+              transaction_type: 'charge',
+              provider,
+              amount: 0,
+              currency,
+              status: 'Succeeded',
+              raw_payload: { referenceCode, mode: 'free_checkout' },
+            },
+            { transaction },
+          );
+
+          const plainPay = toPlain(payModel);
+          if (subscriptionId) {
+            await this._activateSubscription(transaction, plainPay, now);
+          }
+          return plainPay;
+        });
+
+        logSecurityEvent('payment_created', {
+          paymentId: freePayment.id,
+          userId,
+          provider,
+          amount: 0,
+          currency,
+          referenceCode,
+          mode: 'free_checkout',
+        });
+
+        this._notifyPaymentOutcome(freePayment).catch((err) => {
+          console.error('[PaymentService] Failed to send payment email:', err?.message || err);
+        });
+
+        return freePayment;
+      }
+
       const providerImpl = getPaymentProvider(provider);
       const providerResult = await providerImpl.createPayment({
         paymentId,
@@ -179,7 +247,7 @@ export class PaymentService {
           productCode: resolvedProductCode,
           originalAmount: numericAmount,
           currency,
-          paymentId,
+          paymentId: null,
           subscriptionId,
           reservationExpiresAt: expiresAt,
           transaction,
@@ -214,6 +282,12 @@ export class PaymentService {
             paid_at: isFreeCheckout ? now : null,
           },
           { transaction },
+        );
+
+        await this.discountService.attachPaymentToRedemption(
+          res.redemption.id,
+          paymentId,
+          transaction,
         );
 
         await PaymentTransaction.create(
@@ -259,6 +333,9 @@ export class PaymentService {
         discountCode: reservation.discount.code,
         currency,
         referenceCode,
+      });
+      this._notifyPaymentOutcome(reservedPayment).catch((err) => {
+        console.error('[PaymentService] Failed to send payment email:', err?.message || err);
       });
       return reservedPayment;
     }

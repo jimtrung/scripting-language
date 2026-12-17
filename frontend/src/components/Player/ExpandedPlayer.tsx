@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import {
   togglePlay,
@@ -12,7 +13,7 @@ import {
   toggleRepeat,
   setExpanded
 } from '../../store/playerSlice';
-import { toggleLike } from '../../store/uiSlice';
+import { toggleLike, openReportTrackModal } from '../../store/uiSlice';
 import { trackApi } from '../../api/track.api';
 import { formatDuration } from '../../utils/format';
 import { getCoverUrl } from '../../utils/urlUtil';
@@ -25,6 +26,7 @@ import styles from './ExpandedPlayer.module.css';
 const EMPTY_ARTISTS: any[] = [];
 
 const ExpandedPlayer = () => {
+  const { t } = useTranslation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
@@ -39,64 +41,82 @@ const ExpandedPlayer = () => {
   const progressPercent = currentTrack ? (progress / (currentTrack.duration || 1)) * 100 : 0;
   const currentTime = currentTrack ? Math.floor((progress / 100) * (currentTrack.duration || 0)) : 0;
 
-  const handleProgressClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const percentage = (x / rect.width) * 100;
+  const seekFromClientX = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0) return;
+    const percentage = ((clientX - rect.left) / rect.width) * 100;
     dispatch(setProgress(Math.min(100, Math.max(0, percentage))));
   };
 
-  const handleVolumeClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const percentage = (x / rect.width) * 100;
+  const volumeFromClientX = (clientX: number, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width === 0) return;
+    const percentage = ((clientX - rect.left) / rect.width) * 100;
     dispatch(setVolume(Math.min(100, Math.max(0, percentage))));
   };
 
   const progressBarRef = useRef<HTMLDivElement>(null);
   const volumeSliderRef = useRef<HTMLDivElement>(null);
 
-  // Dragging logic for progress
+  // Dragging logic for progress (mouse + touch)
   const [isDraggingProgress, setIsDraggingProgress] = useState(false);
-  const handleProgressMouseDown = (e: React.MouseEvent) => {
+  const handleProgressMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     setIsDraggingProgress(true);
-    handleProgressClick(e as any);
+    seekFromClientX(e.clientX, e.currentTarget);
+  };
+  const handleProgressTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    setIsDraggingProgress(true);
+    seekFromClientX(touch.clientX, e.currentTarget);
   };
 
-  // Dragging logic for volume
+  // Dragging logic for volume (mouse + touch)
   const [isDraggingVolume, setIsDraggingVolume] = useState(false);
-  const handleVolumeMouseDown = (e: React.MouseEvent) => {
+  const handleVolumeMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     setIsDraggingVolume(true);
-    handleVolumeClick(e as any);
+    volumeFromClientX(e.clientX, e.currentTarget);
+  };
+  const handleVolumeTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    setIsDraggingVolume(true);
+    volumeFromClientX(touch.clientX, e.currentTarget);
   };
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMoveClientX = (clientX: number) => {
       if (isDraggingProgress && progressBarRef.current) {
-        const rect = progressBarRef.current.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const percentage = (x / rect.width) * 100;
-        dispatch(setProgress(Math.min(100, Math.max(0, percentage))));
+        seekFromClientX(clientX, progressBarRef.current);
       } else if (isDraggingVolume && volumeSliderRef.current) {
-        const rect = volumeSliderRef.current.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const percentage = (x / rect.width) * 100;
-        dispatch(setVolume(Math.min(100, Math.max(0, percentage))));
+        volumeFromClientX(clientX, volumeSliderRef.current);
       }
     };
 
-    const handleMouseUp = () => {
+    const handleMouseMove = (e: MouseEvent) => handleMoveClientX(e.clientX);
+    const handleTouchMove = (e: TouchEvent) => {
+      const touch = e.touches[0];
+      if (touch) handleMoveClientX(touch.clientX);
+    };
+
+    const handleEnd = () => {
       setIsDraggingProgress(false);
       setIsDraggingVolume(false);
     };
 
     if (isDraggingProgress || isDraggingVolume) {
       window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
+      window.addEventListener('mouseup', handleEnd);
+      window.addEventListener('touchmove', handleTouchMove, { passive: true });
+      window.addEventListener('touchend', handleEnd);
+      window.addEventListener('touchcancel', handleEnd);
     }
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('mouseup', handleEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleEnd);
+      window.removeEventListener('touchcancel', handleEnd);
     };
   }, [isDraggingProgress, isDraggingVolume, dispatch]);
 
@@ -201,12 +221,21 @@ const ExpandedPlayer = () => {
 
         {/* Progress Bar */}
         <div className={styles.progress}>
-          <div 
-            className={styles.progressBar} 
+          <div
+            className={styles.progressBar}
             onMouseDown={handleProgressMouseDown}
+            onTouchStart={handleProgressTouchStart}
             ref={progressBarRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="Seek"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress)}
           >
-            <div className={styles.progressFill} style={{ width: `${progress}%` }} />
+            <div className={styles.progressTrack}>
+              <div className={styles.progressFill} style={{ width: `${progress}%` }} />
+            </div>
           </div>
           <div className={styles.times}>
             <span>{formatDuration(currentTime)}</span>
@@ -265,18 +294,39 @@ const ExpandedPlayer = () => {
             >
               <Icon name="Plus" size={20} />
             </button>
+            <button
+              type="button"
+              className={styles.actionBtn}
+              onClick={() => {
+                dispatch(setExpanded(false));
+                dispatch(openReportTrackModal(currentTrack));
+              }}
+              aria-label={`${t('reportTrack.title', { defaultValue: 'Report Track' })}: ${currentTrack.title}`}
+              title={t('reportTrack.title', { defaultValue: 'Report Track' })}
+            >
+              <Icon name="AlertTriangle" size={19} />
+            </button>
           </div>
 
           <div className={styles.volume}>
-            <button className={styles.volumeBtn} onClick={handleToggleMute}>
+            <button className={styles.volumeBtn} onClick={handleToggleMute} aria-label={volume === 0 ? 'Unmute' : 'Mute'}>
               <Icon name={getVolumeIcon()} size={20} />
             </button>
-            <div 
-              className={styles.volumeSlider} 
+            <div
+              className={styles.volumeSlider}
               onMouseDown={handleVolumeMouseDown}
+              onTouchStart={handleVolumeTouchStart}
               ref={volumeSliderRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Volume"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(volume)}
             >
-              <div className={styles.volumeFill} style={{ width: `${volume}%` }} />
+              <div className={styles.volumeTrack}>
+                <div className={styles.volumeFill} style={{ width: `${volume}%` }} />
+              </div>
             </div>
           </div>
         </div>

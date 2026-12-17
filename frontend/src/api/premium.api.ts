@@ -104,6 +104,9 @@ export interface PaymentRecord {
 }
 
 export interface CheckoutResponse {
+  activatedImmediately?: boolean;
+  subscription?: UserSubscription | null;
+  entitlements?: EntitlementSummary | null;
   payment: PaymentRecord;
   plan: PremiumBillingPlan;
   billingInterval: BillingInterval;

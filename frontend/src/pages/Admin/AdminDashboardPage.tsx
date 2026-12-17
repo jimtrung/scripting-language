@@ -202,7 +202,7 @@ const AdminDashboardPage = () => {
                 <h3 className={styles.cardTitle}>{t('admin.dashboard.streamsOverTime')}</h3>
                 <Link to="/admin/analytics" className={styles.btn}>{t('admin.dashboard.deepDive')}</Link>
               </div>
-              <LineAreaChart data={streamSeries} color="#D8FF4F" ariaLabel={t('admin.dashboard.streamsOverTime')} />
+              <LineAreaChart data={streamSeries} color="var(--chart-1)" ariaLabel={t('admin.dashboard.streamsOverTime')} />
             </section>
 
             <section className={styles.card}>
@@ -211,7 +211,7 @@ const AdminDashboardPage = () => {
               </div>
               <LineAreaChart
                 data={durationSeries}
-                color="#8AB4FF"
+                color="var(--chart-2)"
                 valueFormatter={(v) => formatDurationCompact(v, lang)}
                 ariaLabel={t('admin.dashboard.listeningDurationOverTime')}
               />
@@ -224,14 +224,14 @@ const AdminDashboardPage = () => {
               <div className={styles.cardHeader}>
                 <h3 className={styles.cardTitle}>{t('admin.dashboard.newUserRegistrations')}</h3>
               </div>
-              <LineAreaChart data={regSeries} color="#5FD7A5" ariaLabel={t('admin.dashboard.newUserRegistrations')} />
+              <LineAreaChart data={regSeries} color="var(--chart-3)" ariaLabel={t('admin.dashboard.newUserRegistrations')} />
             </section>
 
             <section className={styles.card}>
               <div className={styles.cardHeader}>
                 <h3 className={styles.cardTitle}>{t('admin.dashboard.activeUsersOverTime')}</h3>
               </div>
-              <LineAreaChart data={activeSeries} color="#FF6A4D" ariaLabel={t('admin.dashboard.activeUsersOverTime')} />
+              <LineAreaChart data={activeSeries} color="var(--chart-5)" ariaLabel={t('admin.dashboard.activeUsersOverTime')} />
             </section>
           </div>
 
@@ -242,9 +242,9 @@ const AdminDashboardPage = () => {
                 <h3 className={styles.cardTitle}>{t('admin.dashboard.uploadsAndPlaylists')}</h3>
               </div>
               <p className={styles.pageSub} style={{ marginBottom: 8 }}>{t('admin.dashboard.trackUploads')}</p>
-              <LineAreaChart data={uploadSeries} color="#E7C26B" height={130} ariaLabel={t('admin.dashboard.trackUploads')} />
+              <LineAreaChart data={uploadSeries} color="var(--chart-4)" height={130} ariaLabel={t('admin.dashboard.trackUploads')} />
               <p className={styles.pageSub} style={{ marginTop: 12, marginBottom: 8 }}>{t('admin.dashboard.playlistsCreated')}</p>
-              <LineAreaChart data={playlistSeries} color="#B9A7FF" height={130} ariaLabel={t('admin.dashboard.playlistsCreated')} />
+              <LineAreaChart data={playlistSeries} color="var(--chart-6)" height={130} ariaLabel={t('admin.dashboard.playlistsCreated')} />
             </section>
 
             <section className={styles.card}>

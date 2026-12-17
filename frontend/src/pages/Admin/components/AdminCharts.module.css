@@ -163,14 +163,46 @@
   top: 8px;
   right: 8px;
   padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--bg-elevated, var(--bg-tertiary));
   border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: var(--text-chart);
   color: var(--text-primary);
   pointer-events: none;
   z-index: 5;
+}
+
+/* SVG text tokens — readable in both themes */
+.axisLabel {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.donutTotal {
+  fill: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.donutCaption {
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.chartEmpty {
+  margin: 0;
+  padding: var(--space-7) var(--space-5);
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: var(--text-label);
 }
 
 /* Donut Chart Layout */
@@ -194,7 +226,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 0.82rem;
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
@@ -266,7 +298,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 0.82rem;
+  font-size: var(--text-label);
 }
 
 .rankTitle {

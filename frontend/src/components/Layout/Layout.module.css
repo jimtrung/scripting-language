@@ -78,6 +78,10 @@
   z-index: var(--z-player);
 }
 
+.drawerBackdrop {
+  display: none;
+}
+
 /* Tablet */
 @media (max-width: 1180px) {
   :root {
@@ -85,7 +89,7 @@
   }
 }
 
-/* Sidebar gives way to bottom navigation */
+/* Sidebar gives way to bottom navigation + slide-over drawer */
 @media (max-width: 900px) {
   .appLayout {
     grid-template-columns: 1fr;
@@ -93,8 +97,31 @@
     --player-height: 76px;
   }
 
+  .drawerBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: var(--overlay-backdrop);
+    backdrop-filter: blur(2px);
+    z-index: calc(var(--z-modal-backdrop) - 10);
+  }
+
   .sidebarArea {
-    display: none;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    height: 100vh;
+    height: 100dvh;
+    transform: translateX(-100%);
+    transition: transform var(--transition-normal);
+    z-index: var(--z-modal-backdrop);
+    box-shadow: var(--shadow-lg);
+    pointer-events: none;
+  }
+
+  .sidebarAreaOpen {
+    transform: translateX(0);
+    pointer-events: auto;
   }
 
   .mainArea {
@@ -107,6 +134,10 @@
 
   .contentWrapper {
     padding: var(--space-5) var(--space-4) var(--space-8);
+  }
+
+  .contentWrapperFull {
+    padding: 0;
   }
 }
 

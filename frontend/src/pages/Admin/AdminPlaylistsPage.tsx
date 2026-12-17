@@ -126,7 +126,7 @@ const AdminPlaylistsPage = () => {
               subtitle: t('admin.playlists.publicCount', { count: Number(c.publicCount || 0) }),
               value: Number(c.playlistCount || 0),
             }))}
-            color="#B9A7FF"
+            color="var(--chart-6)"
             valueFormatter={(v) => t('admin.playlists.playlistCount', { count: v })}
           />
         </section>

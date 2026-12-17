@@ -118,11 +118,10 @@ export class DiscountController {
   }
 
   @Get('available')
-  @Bind(Query('billingInterval'), Query('billing_interval'), Req())
-  async available(billingInterval, billingIntervalSnake, req) {
-    const { userId } = requireAuth(req);
-    return this.discountService.listAvailableDiscountsForUser(userId, {
-      billingInterval: billingInterval || billingIntervalSnake || 'monthly',
-    });
+  @Bind(Req())
+  async available(req) {
+    requireAuth(req);
+    // Discounts are never publicly recommended because exclusive/private codes exist.
+    return [];
   }
 }

@@ -35,7 +35,7 @@
 }
 
 .overline {
-  font-family: var(--font-mono, 'IBM Plex Mono', monospace);
+  font-family: var(--font-sans);
   font-size: 0.6875rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -50,7 +50,7 @@
 }
 
 .pageTitle {
-  font-family: var(--font-display, 'Bricolage Grotesque', sans-serif);
+  font-family: var(--font-sans);
   font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -59,7 +59,7 @@
 }
 
 .totalUnreadPill {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.72rem;
   font-weight: 600;
   padding: 2px 8px;
@@ -162,9 +162,9 @@
   margin: 0 var(--space-4, 16px) var(--space-2, 8px);
   padding: 8px 12px;
   border-radius: var(--radius-sm, 8px);
-  background: var(--status-warning-bg, rgba(231, 194, 107, 0.14));
-  border: 1px solid var(--status-warning-border, rgba(231, 194, 107, 0.4));
-  color: var(--status-warning, #e7c26b);
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+  color: var(--status-warning);
   font-size: 0.8rem;
 }
 
@@ -263,7 +263,7 @@
   bottom: 0;
   right: 0;
   border-radius: 50%;
-  background: var(--status-success, #5fd7a5);
+  background: var(--status-success);
   border: 2px solid var(--bg-secondary);
 }
 
@@ -300,7 +300,7 @@
 }
 
 .convTime {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.72rem;
   color: var(--text-muted);
   flex-shrink: 0;
@@ -341,7 +341,7 @@
   border-radius: 999px;
   background: var(--accent-primary);
   color: var(--accent-ink);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.7rem;
   font-weight: 700;
   display: inline-flex;
@@ -423,14 +423,14 @@
 }
 
 .roleTag {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.65rem;
   letter-spacing: 0.08em;
   padding: 2px 6px;
   border-radius: 999px;
-  background: var(--status-info-bg, rgba(125, 180, 255, 0.14));
-  border: 1px solid var(--status-info-border, rgba(125, 180, 255, 0.38));
-  color: var(--status-info, #7db4ff);
+  background: var(--status-info-bg);
+  border: 1px solid var(--status-info-border);
+  color: var(--status-info);
   margin-left: 6px;
 }
 
@@ -441,7 +441,7 @@
 }
 
 .statusOnline {
-  color: var(--status-success, #5fd7a5);
+  color: var(--status-success);
   font-weight: 600;
 }
 
@@ -462,9 +462,9 @@
   min-width: 190px;
   padding: 6px;
   border-radius: var(--radius-md, 12px);
-  background: var(--bg-elevated, #17171c);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.45));
+  box-shadow: var(--shadow-lg);
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -492,7 +492,7 @@
 }
 
 .dropdownItemDanger {
-  color: var(--status-error, #ff7a6e);
+  color: var(--status-error);
 }
 
 .errorBanner {
@@ -501,9 +501,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 16px;
-  background: var(--status-error-bg, rgba(255, 122, 110, 0.14));
-  border-bottom: 1px solid var(--status-error-border, rgba(255, 122, 110, 0.4));
-  color: var(--status-error, #ff7a6e);
+  background: var(--status-error-bg);
+  border-bottom: 1px solid var(--status-error-border);
+  color: var(--status-error);
   font-size: 0.85rem;
 }
 
@@ -543,7 +543,7 @@
 }
 
 .dateSeparator span {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.7rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -680,7 +680,7 @@
   padding: 6px 10px;
   margin-bottom: 6px;
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.14);
+  background: var(--surface-subtle);
   border-left: 2px solid currentColor;
   display: flex;
   flex-direction: column;
@@ -711,7 +711,7 @@
 
 .editedTag,
 .timestamp {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.68rem;
 }
 
@@ -763,7 +763,7 @@
 }
 
 .msgActionDanger:hover {
-  color: var(--status-error, #ff7a6e);
+  color: var(--status-error);
 }
 
 /* Rich Music Attachment Card */
@@ -782,9 +782,9 @@
 }
 
 .musicCardOwn {
-  background: rgba(11, 11, 13, 0.88);
-  color: #f4f1ea;
-  border-color: rgba(244, 241, 234, 0.16);
+  background: var(--overlay-scrim);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
 .musicCardLink {
@@ -818,10 +818,10 @@
 }
 
 .musicCardBadge {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-sans);
   font-size: 0.65rem;
   letter-spacing: 0.1em;
-  color: var(--accent-2, #ff6a4d);
+  color: var(--accent-2);
 }
 
 .musicCardTitle {
@@ -854,8 +854,8 @@
 }
 
 .musicPlayBtnActive {
-  background: var(--accent-2, #ff6a4d);
-  color: #ffffff;
+  background: var(--accent-2);
+  color: var(--text-on-accent-2);
 }
 
 .musicCardArrow {
@@ -1124,11 +1124,13 @@
 
 .shareTabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .shareTab {
-  flex: 1;
+  flex: 1 1 90px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1138,7 +1140,7 @@
   border: 1px solid var(--border-subtle);
   background: var(--bg-tertiary);
   color: var(--text-secondary);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1167,7 +1169,7 @@
 
 .modalError {
   margin: 0;
-  color: var(--status-error, #ff7a6e);
+  color: var(--status-error);
   font-size: 0.85rem;
 }
 
@@ -1254,9 +1256,10 @@
 @media (max-width: 900px) {
   .shell {
     grid-template-columns: 1fr;
-    height: calc(100dvh - var(--player-height, 0px) - 96px);
-    min-height: 420px;
-    border-radius: var(--radius-md, 12px);
+    height: 100%;
+    min-height: 0;
+    border-radius: 0;
+    border: none;
   }
 
   .chatPane {
@@ -1273,18 +1276,54 @@
 
   .mobileBackBtn {
     display: inline-flex;
+    width: 40px;
+    height: 40px;
+  }
+
+  .iconBtn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .messagesScroll {
+    padding: 12px 12px;
   }
 
   .messageColumn {
-    max-width: 86%;
+    max-width: 90%;
+  }
+
+  .bubbleActionRow {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
 
   .messageActions {
     opacity: 1;
+    pointer-events: auto;
+  }
+
+  .msgActionBtn {
+    width: 34px;
+    height: 34px;
   }
 
   .musicCard {
-    min-width: 190px;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .musicPlayBtn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (hover: none) {
+  .messageActions {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 

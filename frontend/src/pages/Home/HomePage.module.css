@@ -72,7 +72,7 @@
 .pageTitle {
   font-family: var(--font-display);
   font-size: clamp(1.5rem, 2.8vw, 2.25rem);
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.02;
   letter-spacing: -0.045em;
   color: var(--text-primary);
@@ -101,8 +101,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
   color: var(--text-secondary);
@@ -201,7 +201,7 @@
   margin-top: var(--space-2);
   font-family: var(--font-display);
   font-size: clamp(2.25rem, 4.3vw, 3.75rem);
-  font-weight: 750;
+  font-weight: 700;
   line-height: 0.92;
   letter-spacing: -0.055em;
   color: var(--text-primary);
@@ -350,7 +350,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.875rem;
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -411,7 +411,8 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: var(--space-4);
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
   margin-bottom: var(--space-5);
 }
 
@@ -594,6 +595,18 @@
 .trackHeader > :last-child {
   display: flex;
   justify-content: flex-end;
+}
+
+@media (max-width: 480px) {
+  .trackHeader {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--space-1) var(--space-2);
+  }
+
+  .trackHeader > :first-child,
+  .trackHeader > :last-child {
+    display: none;
+  }
 }
 
 .artistPanel {
@@ -1073,7 +1086,7 @@
   font-size: 0.58rem;
   font-weight: 700;
   letter-spacing: 0.06em;
-  background: rgba(11, 11, 13, 0.82);
+  background: var(--overlay-scrim);
   border: 1px solid var(--status-purple-border);
   color: var(--status-purple);
   backdrop-filter: blur(6px);
@@ -1091,7 +1104,7 @@
   justify-content: center;
   background: var(--accent-primary);
   color: var(--accent-ink);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-md);
   opacity: 0;
   transform: translateY(6px);
   transition: opacity var(--transition-fast), transform var(--transition-fast);
@@ -1101,6 +1114,13 @@
 .premiumCardBtn:focus-visible .premiumPlayChip {
   opacity: 1;
   transform: translateY(0);
+}
+
+@media (hover: none) {
+  .premiumPlayChip {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .premiumCardMeta {
@@ -1114,7 +1134,7 @@
 .premiumCardTitle {
   font-family: var(--font-display);
   font-size: 0.92rem;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;

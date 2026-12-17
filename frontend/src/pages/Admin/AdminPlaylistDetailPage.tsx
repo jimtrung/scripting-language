@@ -101,7 +101,7 @@ const AdminPlaylistDetailPage = () => {
                 label: formatBucketLabel(r.bucket, i18n.language),
                 value: Number(r.streams || 0),
               }))}
-              color="#B9A7FF"
+              color="var(--chart-6)"
             />
           </section>
 

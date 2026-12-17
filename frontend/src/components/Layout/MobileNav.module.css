@@ -1,6 +1,6 @@
 .mobileNav {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   background: var(--bg-secondary);
   border-top: 1px solid var(--border-subtle);
   padding: 6px 4px max(6px, env(safe-area-inset-bottom));
@@ -13,10 +13,19 @@
   justify-content: center;
   gap: 3px;
   min-height: 44px;
+  min-width: 0;
+  padding: 2px;
   text-decoration: none;
   color: var(--text-muted);
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 600;
+}
+
+.navLink span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .active {
@@ -35,12 +44,13 @@
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--accent-primary);
   color: var(--accent-ink);
-  font-family: var(--font-mono, monospace);
-  font-size: 0.62rem;
-  font-weight: 700;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.65rem;
+  font-weight: var(--font-weight-bold);
   display: inline-flex;
   align-items: center;
   justify-content: center;

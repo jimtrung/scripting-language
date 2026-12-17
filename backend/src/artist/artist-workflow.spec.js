@@ -208,7 +208,8 @@ describe('Artist Registration, Review & Studio Workflow', () => {
       update: jest.fn(async (patch) => ({ ...mockAppInstance, ...patch })),
     };
 
-    jest.spyOn(ArtistApplication, 'findByPk').mockResolvedValueOnce(mockAppInstance);
+    const appFindSpy = jest.spyOn(ArtistApplication, 'findByPk').mockResolvedValueOnce(mockAppInstance);
+    jest.spyOn(Profile, 'findByPk').mockResolvedValueOnce({ avatar_url: null });
     const userUpdateSpy = jest.spyOn(User, 'update').mockResolvedValueOnce([1]);
     jest.spyOn(Artist, 'findOne').mockResolvedValueOnce(null);
     jest.spyOn(Artist, 'create').mockResolvedValueOnce({
@@ -224,6 +225,11 @@ describe('Artist Registration, Review & Studio Workflow', () => {
       action: 'approve',
       review_notes: 'Great demos!',
     });
+
+    expect(appFindSpy).toHaveBeenCalledWith(
+      APP_ID,
+      expect.not.objectContaining({ include: expect.anything() }),
+    );
 
     expect(res.application.status).toBe('approved');
     expect(res.artist.name).toBe('Luna Waves');

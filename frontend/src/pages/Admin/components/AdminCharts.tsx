@@ -3,14 +3,22 @@ import { useTranslation } from 'react-i18next';
 import type { AnalyticsRangePreset, AnalyticsRangeQuery } from '../../../api/admin.api';
 import styles from './AdminCharts.module.css';
 
+/**
+ * Shared chart palette. Values are CSS custom properties so every chart
+ * follows the active light/dark theme (see --chart-* in index.css).
+ */
 export const CHART_PALETTE = [
-  '#D8FF4F',
-  '#FF6A4D',
-  '#8AB4FF',
-  '#5FD7A5',
-  '#E7C26B',
-  '#B9A7FF',
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-6)',
 ];
+
+const ChartEmpty = ({ text }: { text: string }) => (
+  <p className={styles.chartEmpty}>{text}</p>
+);
 
 export function formatDurationCompact(seconds: number, language?: string): string {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
@@ -47,13 +55,16 @@ export const DateRangeFilter = ({
   value,
   onChange,
   showGranularity = false,
+  presetIds,
 }: {
   value: AnalyticsRangeQuery;
   onChange: (next: AnalyticsRangeQuery) => void;
   showGranularity?: boolean;
+  /** Restrict the visible presets (e.g. Artist analytics has no "today" preset). */
+  presetIds?: AnalyticsRangePreset[];
 }) => {
   const { t } = useTranslation();
-  const presets: Array<{ id: AnalyticsRangePreset; label: string }> = [
+  const allPresets: Array<{ id: AnalyticsRangePreset; label: string }> = [
     { id: 'today', label: t('admin.charts.today') },
     { id: '7d', label: t('admin.charts.7d') },
     { id: '30d', label: t('admin.charts.30d') },
@@ -61,6 +72,7 @@ export const DateRangeFilter = ({
     { id: '12m', label: t('admin.charts.12m') },
     { id: 'custom', label: t('admin.charts.custom') },
   ];
+  const presets = presetIds ? allPresets.filter((p) => presetIds.includes(p.id)) : allPresets;
 
   const activePreset = value.range || '30d';
 
@@ -184,7 +196,7 @@ export const KpiCard = ({
 
 export const LineAreaChart = ({
   data,
-  color = '#D8FF4F',
+  color = CHART_PALETTE[0],
   valueFormatter = (v: number) => v.toLocaleString(),
   height = 190,
   ariaLabel = 'Trend chart',
@@ -198,11 +210,7 @@ export const LineAreaChart = ({
   const { t } = useTranslation();
   const [hovered, setHovered] = useState<number | null>(null);
   if (!data.length) {
-    return (
-      <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', padding: '18px 0' }}>
-        {t('admin.charts.noActivity')}
-      </p>
-    );
+    return <ChartEmpty text={t('admin.charts.noActivity')} />;
   }
 
   const width = 640;
@@ -244,32 +252,37 @@ export const LineAreaChart = ({
               y1={y}
               x2={width - padX}
               y2={y}
-              stroke="rgba(244,241,234,0.08)"
+              style={{ stroke: 'var(--border-subtle)' }}
               strokeDasharray="3 3"
             />
           );
         })}
-        <path d={areaPath} fill={color} fillOpacity={0.14} />
-        <path d={linePath} fill="none" stroke={color} strokeWidth={2.2} strokeLinejoin="round" />
+        <path d={areaPath} style={{ fill: color }} fillOpacity={0.14} />
+        <path d={linePath} fill="none" style={{ stroke: color }} strokeWidth={2.2} strokeLinejoin="round" />
         {pts.map((p, idx) => (
           <g key={`${p.label}-${idx}`}>
             <circle
               cx={p.x}
               cy={p.y}
-              r={hovered === idx ? 5 : 3}
-              fill={color}
+              r={12}
+              fill="transparent"
               style={{ cursor: 'pointer' }}
               onMouseEnter={() => setHovered(idx)}
               onMouseLeave={() => setHovered(null)}
+              onClick={() => setHovered((cur) => (cur === idx ? null : idx))}
+            />
+            <circle
+              cx={p.x}
+              cy={p.y}
+              r={hovered === idx ? 5 : 3}
+              style={{ fill: color, pointerEvents: 'none' }}
             />
             {(idx === 0 || idx === pts.length - 1 || idx === Math.floor(pts.length / 2)) && (
               <text
                 x={p.x}
                 y={height - 4}
                 textAnchor="middle"
-                fill="#9A9AA5"
-                fontSize="10"
-                fontFamily="monospace"
+                className={styles.axisLabel}
               >
                 {p.label}
               </text>
@@ -283,7 +296,7 @@ export const LineAreaChart = ({
 
 export const HorizontalRankBars = ({
   items,
-  color = '#D8FF4F',
+  color = CHART_PALETTE[0],
   valueFormatter = (v: number) => v.toLocaleString(),
   emptyText = 'No data available.',
 }: {
@@ -293,7 +306,7 @@ export const HorizontalRankBars = ({
   emptyText?: string;
 }) => {
   if (!items.length) {
-    return <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem' }}>{emptyText}</p>;
+    return <ChartEmpty text={emptyText} />;
   }
   const maxVal = Math.max(...items.map((i) => i.value), 1);
   return (
@@ -322,19 +335,22 @@ export const HorizontalRankBars = ({
 export const DonutChart = ({
   slices,
   ariaLabel = 'Distribution chart',
+  centerLabel,
+  emptyText,
+  colors,
 }: {
   slices: Array<{ label: string; value: number; sharePercent?: number }>;
   ariaLabel?: string;
+  centerLabel?: string;
+  emptyText?: string;
+  /** Optional per-slice colors (theme tokens), e.g. semantic success/warning/error. */
+  colors?: string[];
 }) => {
   const { t, i18n } = useTranslation();
   const validSlices = slices.filter((s) => Number(s.value || 0) > 0);
   const total = validSlices.reduce((sum, s) => sum + Number(s.value || 0), 0);
   if (!validSlices.length || total === 0) {
-    return (
-      <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', padding: '12px 0' }}>
-        {t('admin.charts.noGenreStreams')}
-      </p>
-    );
+    return <ChartEmpty text={emptyText ?? t('admin.charts.noGenreStreams')} />;
   }
 
   // Group slices beyond top 6 into an "Other" slice so the donut always closes 100% with no black gap
@@ -355,7 +371,7 @@ export const DonutChart = ({
       : topSlices;
 
   const sliceColor = (idx: number) =>
-    idx < CHART_PALETTE.length ? CHART_PALETTE[idx] : '#8E92A4';
+    colors?.[idx] ?? (idx < CHART_PALETTE.length ? CHART_PALETTE[idx] : 'var(--text-disabled)');
 
   const radius = 56;
   const circumference = 2 * Math.PI * radius;
@@ -375,7 +391,7 @@ export const DonutChart = ({
               cy="74"
               r={radius}
               fill="none"
-              stroke={sliceColor(idx)}
+              style={{ stroke: sliceColor(idx) }}
               strokeWidth="18"
               strokeDasharray={`${dash} ${Math.max(0, circumference - dash)}`}
               strokeDashoffset={-offset}
@@ -393,14 +409,12 @@ export const DonutChart = ({
           x="74"
           y="72"
           textAnchor="middle"
-          fill="var(--text-primary)"
-          fontSize="16"
-          fontWeight="700"
+          className={styles.donutTotal}
         >
           {total.toLocaleString()}
         </text>
-        <text x="74" y="88" textAnchor="middle" fill="var(--text-muted)" fontSize="9">
-          {t('admin.charts.streamsUpper')}
+        <text x="74" y="88" textAnchor="middle" className={styles.donutCaption}>
+          {centerLabel ?? t('admin.charts.streamsUpper')}
         </text>
       </svg>
 
@@ -462,7 +476,9 @@ export const ActivityHeatmap = ({
                   className={styles.heatCell}
                   style={
                     count > 0
-                      ? { background: `rgba(216, 255, 79, ${alpha.toFixed(2)})` }
+                      ? {
+                          background: `color-mix(in srgb, var(--chart-1) ${Math.round(alpha * 100)}%, transparent)`,
+                        }
                       : undefined
                   }
                   title={`${day} ${String(h).padStart(2, '0')}:00 — ${count} ${t('admin.charts.streamsUnit')}`}

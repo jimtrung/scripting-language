@@ -235,8 +235,19 @@ export class SubscriptionService {
       throw err;
     }
 
+    const activatedImmediately = payment.status === 'Succeeded';
+    let resolvedSubscription = pendingSub;
+    let entitlements = null;
+    if (activatedImmediately) {
+      const freshSub = await UserSubscription.findByPk(payment.subscription_id || pendingSub.id);
+      if (freshSub) resolvedSubscription = toPlain(freshSub);
+      entitlements = await this.entitlementService.getUserEntitlements(userId);
+    }
+
     return {
-      subscription: pendingSub,
+      activatedImmediately,
+      subscription: resolvedSubscription,
+      entitlements,
       payment,
       plan,
       billingInterval: interval,
@@ -330,9 +341,20 @@ export class SubscriptionService {
       description: 'Resonance Premium — Switch to Yearly Billing',
     });
 
+    const activatedImmediately = payment.status === 'Succeeded';
+    let resolvedSubscription = active;
+    let entitlements = null;
+    if (activatedImmediately) {
+      const freshSub = await UserSubscription.findByPk(payment.subscription_id || active.id);
+      if (freshSub) resolvedSubscription = toPlain(freshSub);
+      entitlements = await this.entitlementService.getUserEntitlements(userId);
+    }
+
     return {
       scheduled: false,
-      subscription: active,
+      activatedImmediately,
+      subscription: resolvedSubscription,
+      entitlements,
       payment,
       plan: targetPlan,
       billingInterval: 'yearly',
@@ -485,8 +507,19 @@ export class SubscriptionService {
       description: `Resonance Premium Renewal (${interval === 'yearly' ? 'Yearly' : 'Monthly'})`,
     });
 
+    const activatedImmediately = payment.status === 'Succeeded';
+    let resolvedSubscription = sub;
+    let entitlements = null;
+    if (activatedImmediately) {
+      const freshSub = await UserSubscription.findByPk(payment.subscription_id || sub.id);
+      if (freshSub) resolvedSubscription = toPlain(freshSub);
+      entitlements = await this.entitlementService.getUserEntitlements(userId);
+    }
+
     return {
-      subscription: sub,
+      activatedImmediately,
+      subscription: resolvedSubscription,
+      entitlements,
       payment,
       plan,
       billingInterval: interval,

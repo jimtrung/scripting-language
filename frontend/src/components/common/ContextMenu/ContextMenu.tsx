@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
+import { useTranslation } from 'react-i18next';
 import type { RootState } from '@/store/store';
 import { closeContextMenu, openReportTrackModal, toggleLike } from '@/store/uiSlice';
 import { Icon } from '@/components/Icons/Icons';
@@ -11,6 +12,7 @@ import { useAuth } from '@/hooks/useAuth';
 import styles from './ContextMenu.module.css';
 
 const ContextMenu = () => {
+  const { t } = useTranslation();
   const dispatch = useDispatch();
   const menuRef = useRef<HTMLDivElement>(null);
   const { profile } = useAuth();
@@ -46,9 +48,11 @@ const ContextMenu = () => {
     return () => document.removeEventListener('click', handleClick);
   }, [dispatch]);
 
+  const menuWidth = Math.min(240, window.innerWidth - 16);
+  const menuHeight = Math.min(340, window.innerHeight - 16);
   const adjustedPosition = {
-    left: Math.min(x, window.innerWidth - 220),
-    top: Math.min(y, window.innerHeight - 300),
+    left: Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8)),
+    top: Math.max(8, Math.min(y, window.innerHeight - menuHeight - 8)),
   };
 
   const handlePlayNow = () => {
@@ -136,12 +140,12 @@ const ContextMenu = () => {
           dispatch(closeContextMenu());
           dispatch(openReportTrackModal(track));
         }}
-        style={{ color: 'var(--status-error, #ff7a6e)' }}
+        style={{ color: 'var(--status-error)' }}
       >
         <span className={styles.menuIcon}>
           <Icon name="AlertTriangle" size={14} />
         </span>
-        Report Track
+        {t('reportTrack.title', { defaultValue: 'Report Track' })}
       </button>
     </div>
   );

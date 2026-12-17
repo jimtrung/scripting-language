@@ -306,8 +306,24 @@
     "billingIntervalLabel": "Chu kỳ thanh toán",
     "monthlyDuration": "Hàng tháng (1 tháng)",
     "yearlyDuration": "Hàng năm (12 tháng)",
+    "originalPrice": "Giá gốc",
+    "originalPriceYearly": "Giá gốc (12 tháng)",
     "annualSavings": "Tiết kiệm theo năm",
     "totalDue": "Tổng thanh toán",
+    "discountCodeLabel": "Mã giảm giá",
+    "discountCodePlaceholder": "NHẬP MÃ GIẢM GIÁ",
+    "discountApply": "Áp dụng",
+    "discountChecking": "Đang kiểm tra...",
+    "discountRemove": "Gỡ",
+    "discountApplied": "Đã áp dụng mã {{code}} ({{saving}})",
+    "discountPercentOff": "giảm {{percent}}%",
+    "discountLine": "Giảm giá ({{code}})",
+    "discountEnterPrompt": "Vui lòng nhập mã giảm giá.",
+    "discountInvalidFallback": "Mã giảm giá không hợp lệ hoặc không đủ điều kiện.",
+    "noPaymentRequired": "Không cần thanh toán",
+    "freeCheckoutHint": "Tổng thanh toán là 0 ₫. Bạn không cần thực hiện thanh toán và sẽ nhận ngay đặc quyền Premium.",
+    "claimFreePremium": "Nhận đặc quyền Premium ngay (0 ₫)",
+    "activatingPremium": "Đang kích hoạt Premium...",
     "creatingSession": "Đang tạo phiên thanh toán...",
     "proceedTo": "Tiếp tục với {{provider}}",
     "summaryNotice": "Cả chu kỳ Hàng tháng và Hàng năm đều bao gồm đầy đủ tính năng Premium như nhau. Quyền lợi chỉ được kích hoạt sau khi máy chủ xác thực giao dịch thành công.",
@@ -315,6 +331,8 @@
     "expiredCountdown": "00:00 (Đã hết hạn)",
     "confirmedTitle": "Thanh toán thành công — Chào mừng bạn đến với Premium!",
     "confirmedDesc": "Giao dịch ({{ref}}) với số tiền {{amount}} đã được xác nhận và gói Premium của bạn đã được kích hoạt.",
+    "freeConfirmedTitle": "Kích hoạt thành công — Chào mừng bạn đến với Premium!",
+    "freeConfirmedDesc": "Đơn hàng 0 ₫ ({{ref}}) đã được xác nhận. Toàn bộ đặc quyền Premium của bạn đã sẵn sàng ngay lập tức.",
     "goToDashboard": "Đi tới Quản lý gói đăng ký",
     "startListening": "Bắt đầu nghe nhạc",
     "paymentStatusTitle": "Thanh toán: {{status}}",
@@ -1405,5 +1423,69 @@
     "topTracks": "Bài hát nổi bật nhất",
     "viewAllTracks": "Xem tất cả bài hát →",
     "howCalculated": "Cách tính các chỉ số"
+  },
+  "reportTrack": {
+    "title": "Báo cáo bài hát",
+    "unknownArtist": "Nghệ sĩ không rõ",
+    "reasonLegend": "Lý do báo cáo",
+    "rightsHeading": "Thông tin bản quyền & ủy quyền",
+    "relationshipLabel": "Mối quan hệ của bạn với chủ sở hữu bản quyền",
+    "relationshipPlaceholder": "VD: Chủ sở hữu bản quyền, đại diện nghệ sĩ, hãng thu âm, người nghe",
+    "originalWorkLabel": "Tham chiếu tác phẩm gốc (URL, ISRC hoặc tên bản phát hành)",
+    "originalWorkPlaceholder": "Liên kết hoặc thông tin về bản phát hành gốc",
+    "statementLabel": "Tóm tắt khiếu nại / ủy quyền",
+    "statementPlaceholder": "Giải thích ngắn gọn lý do bản tải lên này vi phạm bản quyền hoặc chưa được phép...",
+    "additionalDetails": "Chi tiết bổ sung",
+    "required": "(bắt buộc)",
+    "optional": "(không bắt buộc)",
+    "descriptionPlaceholder": "Cung cấp mốc thời gian, ngữ cảnh hoặc chi tiết hữu ích...",
+    "cancel": "Hủy",
+    "submit": "Gửi báo cáo",
+    "submitting": "Đang gửi…",
+    "done": "Xong",
+    "receivedTitle": "Đã tiếp nhận báo cáo",
+    "defaultSuccess": "Cảm ơn bạn. Báo cáo của bạn đã được gửi đến đội ngũ kiểm duyệt.",
+    "reviewNotice": "Đội ngũ kiểm duyệt xem xét kỹ từng báo cáo. Việc gửi báo cáo không tự động gỡ bỏ bài hát.",
+    "errorOtherRequired": "Vui lòng mô tả vấn đề khi chọn mục \"Khác\".",
+    "errorRightsRequired": "Vui lòng cung cấp thông tin quyền sở hữu hoặc ủy quyền cho các báo cáo liên quan đến bản quyền.",
+    "errorSubmitFailed": "Không thể gửi báo cáo lúc này. Vui lòng thử lại.",
+    "categories": {
+      "COPYRIGHT_INFRINGEMENT": {
+        "label": "Vi phạm bản quyền",
+        "description": "Sử dụng âm nhạc hoặc bản ghi âm có bản quyền khi chưa được phép."
+      },
+      "UNAUTHORIZED_UPLOAD": {
+        "label": "Tải nhạc lên trái phép",
+        "description": "Được tải lên bởi người không có quyền hoặc không được nghệ sĩ ủy quyền."
+      },
+      "INCORRECT_ARTIST_ATTRIBUTION": {
+        "label": "Ghi sai tên nghệ sĩ",
+        "description": "Gắn sai nghệ sĩ trình bày hoặc người cộng tác."
+      },
+      "INCORRECT_METADATA": {
+        "label": "Sai thông tin bài hát",
+        "description": "Sai tiêu đề, album, ảnh bìa hoặc thể loại."
+      },
+      "DUPLICATE_TRACK": {
+        "label": "Bài hát trùng lặp",
+        "description": "Trùng hoàn toàn với một bài hát khác đã có trên Resonance."
+      },
+      "BROKEN_AUDIO": {
+        "label": "Âm thanh lỗi hoặc hỏng",
+        "description": "Không thể phát, bị cắt giữa chừng hoặc âm thanh bị méo nặng."
+      },
+      "INAPPROPRIATE_CONTENT": {
+        "label": "Nội dung không phù hợp hoặc xúc phạm",
+        "description": "Chứa nội dung thù ghét, lạm dụng hoặc bị cấm."
+      },
+      "SPAM_MISLEADING": {
+        "label": "Spam hoặc nội dung gây hiểu lầm",
+        "description": "Âm thanh gây hiểu lầm, spam hoặc tiêu đề lừa đảo."
+      },
+      "OTHER": {
+        "label": "Khác",
+        "description": "Vấn đề khác chưa có trong danh sách trên (vui lòng mô tả)."
+      }
+    }
   }
 }

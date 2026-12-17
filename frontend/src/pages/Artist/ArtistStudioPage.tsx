@@ -15,6 +15,19 @@ import { getCoverUrl } from '@/utils/urlUtil';
 import { setCurrentTrack, setIsPlaying, setQueue } from '@/store/slices/playerSlice';
 import { clearHomeData } from '@/store/homeDataSlice';
 import styles from './ArtistPages.module.css';
+import {
+  ArtistLayout,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  SectionTabs,
+  StatCard,
+  StatGrid,
+  StatusBadge,
+  SuccessNotice,
+} from './components/ArtistUI';
+import { artistUi, statusTone } from './components/artistUiUtils';
 
 type StudioTab = 'stats' | 'tracks' | 'playlists' | 'moderation' | 'profile';
 
@@ -344,9 +357,9 @@ const ArtistStudioPage: React.FC = () => {
         : t('artistStudio.upload.durationPlaceholder');
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.studioIdentity}>
+    <ArtistLayout>
+      <PageHeader
+        leading={
           <div className={styles.studioAvatar}>
             {avatarSrc ? (
               <img src={avatarSrc} alt={artist?.name || t('artistStudio.title')} />
@@ -354,129 +367,97 @@ const ArtistStudioPage: React.FC = () => {
               (artist?.name || profile?.name || 'A').charAt(0).toUpperCase()
             )}
           </div>
-          <div>
-            <span className={styles.overline}>{t('artistStudio.title')}</span>
-            <h1 className={styles.title}>
-              {artist?.name || profile?.name || t('artistStudio.title')}
-            </h1>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6, flexWrap: 'wrap' }}>
-              {artist?.isVerified && (
-                <span className={`${styles.badge} ${styles.badgeAccent}`}>
-                  <Icon name="Check" size={12} /> {t('artistStudio.verifiedArtist')}
-                </span>
-              )}
-              {artist?.genre && <span className={styles.badge}>{artist.genre}</span>}
-              <span className={styles.metaLabel} style={{ margin: 0 }}>
-                {t('artistStudio.followersCount', {
-                  count: (stats?.followersCount ?? 0).toLocaleString(),
-                })}
-              </span>
-            </div>
-          </div>
-        </div>
+        }
+        overline={t('artistStudio.title')}
+        title={artist?.name || profile?.name || t('artistStudio.title')}
+        meta={
+          <>
+            {artist?.isVerified && (
+              <StatusBadge tone="accent" icon="Check">
+                {t('artistStudio.verifiedArtist')}
+              </StatusBadge>
+            )}
+            {artist?.genre && <StatusBadge>{artist.genre}</StatusBadge>}
+            <span className={styles.metaLabel}>
+              {t('artistStudio.followersCount', {
+                count: (stats?.followersCount ?? 0).toLocaleString(),
+              })}
+            </span>
+          </>
+        }
+        actions={
+          <>
+            <Link
+              to={`/profile/${encodeURIComponent(profile?.username || artist?.username || 'me')}`}
+              className={artistUi.btn}
+            >
+              <span>{t('artistStudio.publicProfile')}</span>
+              <Icon name="ArrowUpRight" size={15} />
+            </Link>
+            <button type="button" className={artistUi.btn} onClick={loadAll} disabled={loading}>
+              {t('artistStudio.refresh')}
+            </button>
+          </>
+        }
+      />
 
-        <div className={styles.headerActions}>
-          <Link
-            to={`/profile/${encodeURIComponent(profile?.username || artist?.username || 'me')}`}
-            className={styles.btn}
-          >
-            <span>{t('artistStudio.publicProfile')}</span>
-            <Icon name="ArrowUpRight" size={15} />
-          </Link>
-          <button type="button" className={styles.btn} onClick={loadAll} disabled={loading}>
-            {t('artistStudio.refresh')}
-          </button>
-        </div>
-      </header>
+      <SectionTabs
+        ariaLabel={t('artistStudio.sectionsAria')}
+        activeId={activeTab}
+        onSelect={(id) => setActiveTab(id as typeof activeTab)}
+        tabs={[
+          { id: 'stats', icon: 'Headphones', label: t('artistStudio.tabs.stats') },
+          { id: 'tracks', icon: 'Music', label: t('artistStudio.tabs.tracks', { count: tracks.length }) },
+          {
+            id: 'playlists',
+            icon: 'Playlist',
+            label: t('artistStudio.tabs.playlists', { count: playlists.length }),
+          },
+          {
+            id: 'moderation',
+            icon: 'AlertTriangle',
+            label: `Moderation${unreadModCount > 0 ? ` (${unreadModCount})` : ''}`,
+          },
+          { id: 'profile', icon: 'User', label: t('artistStudio.tabs.profile') },
+        ]}
+      />
 
-      <nav className={styles.tabs} aria-label={t('artistStudio.sectionsAria')}>
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === 'stats' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('stats')}
-        >
-          <Icon name="Headphones" size={16} />
-          <span>{t('artistStudio.tabs.stats')}</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === 'tracks' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('tracks')}
-        >
-          <Icon name="Music" size={16} />
-          <span>{t('artistStudio.tabs.tracks', { count: tracks.length })}</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === 'playlists' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('playlists')}
-        >
-          <Icon name="Playlist" size={16} />
-          <span>{t('artistStudio.tabs.playlists', { count: playlists.length })}</span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === 'moderation' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('moderation')}
-        >
-          <Icon name="AlertTriangle" size={16} />
-          <span>
-            Moderation{unreadModCount > 0 ? ` (${unreadModCount})` : ''}
-          </span>
-        </button>
-        <button
-          type="button"
-          className={`${styles.tab} ${activeTab === 'profile' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('profile')}
-        >
-          <Icon name="User" size={16} />
-          <span>{t('artistStudio.tabs.profile')}</span>
-        </button>
-      </nav>
-
-      {error && <div className={styles.alertError}>{error}</div>}
-      {notice && <div className={styles.alertSuccess}>{notice}</div>}
+      {error && <ErrorState message={error} />}
+      {notice && <SuccessNotice>{notice}</SuccessNotice>}
 
       {loading && !stats ? (
-        <div className={styles.card}>
-          <p className={styles.cardSub}>{t('artistStudio.loading')}</p>
-        </div>
+        <LoadingState cards={5} label={t('artistStudio.loading')} />
       ) : (
         <>
           {activeTab === 'stats' && (
             <>
-              <section className={styles.kpiGrid} aria-label={t('artistStudio.kpiAria')}>
-                <div className={styles.kpiCard}>
-                  <span className={styles.kpiLabel}>{t('artistStudio.kpi.followers')}</span>
-                  <span className={`${styles.kpiValue} ${styles.kpiAccent}`}>
-                    {(stats?.followersCount ?? 0).toLocaleString()}
-                  </span>
-                </div>
-                <div className={styles.kpiCard}>
-                  <span className={styles.kpiLabel}>{t('artistStudio.kpi.totalPlays')}</span>
-                  <span className={styles.kpiValue}>
-                    {(stats?.totalPlays ?? 0).toLocaleString()}
-                  </span>
-                </div>
-                <div className={styles.kpiCard}>
-                  <span className={styles.kpiLabel}>{t('artistStudio.kpi.trackLikes')}</span>
-                  <span className={styles.kpiValue}>
-                    {(stats?.totalLikes ?? 0).toLocaleString()}
-                  </span>
-                </div>
-                <div className={styles.kpiCard}>
-                  <span className={styles.kpiLabel}>{t('artistStudio.kpi.publishedTracks')}</span>
-                  <span className={styles.kpiValue}>
-                    {(stats?.tracksCount ?? 0).toLocaleString()}
-                  </span>
-                </div>
-                <div className={styles.kpiCard}>
-                  <span className={styles.kpiLabel}>{t('artistStudio.kpi.playlists')}</span>
-                  <span className={styles.kpiValue}>
-                    {(stats?.playlistsCount ?? 0).toLocaleString()}
-                  </span>
-                </div>
-              </section>
+              <StatGrid ariaLabel={t('artistStudio.kpiAria')}>
+                <StatCard
+                  icon="Users"
+                  label={t('artistStudio.kpi.followers')}
+                  value={(stats?.followersCount ?? 0).toLocaleString()}
+                />
+                <StatCard
+                  icon="Play"
+                  label={t('artistStudio.kpi.totalPlays')}
+                  value={(stats?.totalPlays ?? 0).toLocaleString()}
+                />
+                <StatCard
+                  icon="Heart"
+                  label={t('artistStudio.kpi.trackLikes')}
+                  value={(stats?.totalLikes ?? 0).toLocaleString()}
+                />
+                <StatCard
+                  icon="Music"
+                  label={t('artistStudio.kpi.publishedTracks')}
+                  value={(stats?.tracksCount ?? 0).toLocaleString()}
+                />
+                <StatCard
+                  icon="Playlist"
+                  label={t('artistStudio.kpi.playlists')}
+                  value={(stats?.playlistsCount ?? 0).toLocaleString()}
+                />
+              </StatGrid>
 
               <section className={styles.statsGrid}>
                 <div className={styles.card}>
@@ -485,9 +466,7 @@ const ArtistStudioPage: React.FC = () => {
                     <p className={styles.cardSub}>{t('artistStudio.topTracks.subtitle')}</p>
                   </div>
                   {(stats?.topTracks?.length || 0) === 0 ? (
-                    <div className={styles.emptyState}>
-                      {t('artistStudio.topTracks.empty')}
-                    </div>
+                    <EmptyState title={t('artistStudio.topTracks.empty')} />
                   ) : (
                     <div className={styles.list}>
                       {stats!.topTracks.map((track) => {
@@ -525,9 +504,7 @@ const ArtistStudioPage: React.FC = () => {
                     <p className={styles.cardSub}>{t('artistStudio.recentFollowers.subtitle')}</p>
                   </div>
                   {(stats?.recentFollowers?.length || 0) === 0 ? (
-                    <div className={styles.emptyState}>
-                      {t('artistStudio.recentFollowers.empty')}
-                    </div>
+                    <EmptyState icon="Users" title={t('artistStudio.recentFollowers.empty')} />
                   ) : (
                     <div className={styles.list}>
                       {stats!.recentFollowers.map((f) => (
@@ -651,7 +628,6 @@ const ArtistStudioPage: React.FC = () => {
                         aria-readonly="true"
                         className={styles.input}
                         value={durationDisplayValue}
-                        style={{ opacity: 0.85, cursor: 'default' }}
                       />
                     </div>
                     <div className={styles.field}>
@@ -704,9 +680,7 @@ const ArtistStudioPage: React.FC = () => {
                 </div>
 
                 {tracks.length === 0 ? (
-                  <div className={styles.emptyState}>
-                    {t('artistStudio.tracks.empty')}
-                  </div>
+                  <EmptyState title={t('artistStudio.tracks.empty')} />
                 ) : (
                   <div className={styles.list}>
                     {tracks.map((track) => (
@@ -720,9 +694,7 @@ const ArtistStudioPage: React.FC = () => {
                           <div className={styles.trackTitle}>
                             {track.title}{' '}
                             {track.isPremiumOnly && (
-                              <span className={`${styles.badge} ${styles.badgeAccent}`} style={{ marginLeft: 6 }}>
-                                PRO
-                              </span>
+                              <StatusBadge tone="accent">PRO</StatusBadge>
                             )}
                           </div>
                           <div className={styles.trackMeta}>
@@ -833,25 +805,23 @@ const ArtistStudioPage: React.FC = () => {
                 </div>
 
                 {playlists.length === 0 ? (
-                  <div className={styles.emptyState}>
-                    {t('artistStudio.playlists.empty')}
-                  </div>
+                  <EmptyState icon="Playlist" title={t('artistStudio.playlists.empty')} />
                 ) : (
                   <div className={styles.playlistGrid}>
                     {playlists.map((pl) => (
                       <div key={pl.id} className={styles.playlistCard}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                          <strong style={{ color: 'var(--text-primary)' }}>{pl.name}</strong>
-                          <span className={`${styles.badge} ${pl.isPublic ? styles.badgeApproved : ''}`}>
+                        <div className={styles.rowBetween}>
+                          <strong className={styles.itemTitle}>{pl.name}</strong>
+                          <StatusBadge tone={pl.isPublic ? 'success' : 'neutral'}>
                             {pl.isPublic
                               ? t('artistStudio.playlists.publicBadge')
                               : t('artistStudio.playlists.privateBadge')}
-                          </span>
+                          </StatusBadge>
                         </div>
                         <span className={styles.trackMeta}>
                           {t('artistStudio.playlists.trackCount', { count: pl.trackCount })}
                         </span>
-                        <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
+                        <div className={styles.rowActions}>
                           <Link to={`/playlist/${pl.id}`} className={styles.btnGhost}>
                             {t('artistStudio.playlists.openButton')}
                           </Link>
@@ -872,7 +842,7 @@ const ArtistStudioPage: React.FC = () => {
           )}
 
           {activeTab === 'profile' && (
-            <div className={styles.card} style={{ maxWidth: 680 }}>
+            <div className={`${styles.card} ${styles.narrowCard}`}>
               <div>
                 <h2 className={styles.cardTitle}>{t('artistStudio.profile.title')}</h2>
                 <p className={styles.cardSub}>{t('artistStudio.profile.subtitle')}</p>
@@ -935,40 +905,31 @@ const ArtistStudioPage: React.FC = () => {
           )}
 
           {activeTab === 'moderation' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className={artistUi.stack}>
               <section className={styles.card}>
-                <h2 className={styles.cardTitle}>Moderation Notifications</h2>
-                <p className={styles.cardSub}>
-                  Updates from the Resonance Trust &amp; Safety team regarding your tracks.
-                </p>
-                {artistNotifications.length === 0 ? (
-                  <p className={styles.cardSub} style={{ marginTop: 12 }}>
-                    No moderation notifications. All your tracks are in good standing.
+                <div>
+                  <h2 className={styles.cardTitle}>Moderation Notifications</h2>
+                  <p className={styles.cardSub}>
+                    Updates from the Resonance Trust &amp; Safety team regarding your tracks.
                   </p>
+                </div>
+                {artistNotifications.length === 0 ? (
+                  <EmptyState
+                    icon="Check"
+                    title="No moderation notifications"
+                    description="All your tracks are in good standing."
+                  />
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>
+                  <div className={styles.list}>
                     {artistNotifications.map((notif) => (
                       <div
                         key={notif.id}
-                        style={{
-                          padding: 12,
-                          borderRadius: 10,
-                          border: '1px solid var(--border-subtle)',
-                          background: notif.isRead ? 'var(--bg-tertiary)' : 'rgba(231, 194, 107, 0.08)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'flex-start',
-                          gap: 12,
-                        }}
+                        className={`${styles.noticeRow} ${notif.isRead ? '' : styles.noticeUnread}`}
                       >
                         <div>
-                          <strong style={{ display: 'block', color: 'var(--text-primary)' }}>
-                            {notif.title}
-                          </strong>
-                          <p style={{ margin: '4px 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                            {notif.message}
-                          </p>
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          <strong className={styles.itemTitle}>{notif.title}</strong>
+                          <p className={styles.itemBody}>{notif.message}</p>
+                          <span className={styles.trackMeta}>
                             {notif.trackTitle ? `Track: ${notif.trackTitle} · ` : ''}
                             {new Date(notif.createdAt).toLocaleString()}
                           </span>
@@ -976,7 +937,7 @@ const ArtistStudioPage: React.FC = () => {
                         {!notif.isRead && (
                           <button
                             type="button"
-                            className={styles.btn}
+                            className={artistUi.btn}
                             onClick={async () => {
                               await reportingApi.markArtistNotificationRead(notif.id).catch(() => {});
                               setArtistNotifications((prev) =>
@@ -997,51 +958,29 @@ const ArtistStudioPage: React.FC = () => {
               <section className={styles.card}>
                 <h2 className={styles.cardTitle}>Track Moderation Status</h2>
                 {artistReports.length === 0 ? (
-                  <p className={styles.cardSub} style={{ marginTop: 12 }}>
-                    No reports filed on your tracks.
-                  </p>
+                  <EmptyState
+                    icon="Check"
+                    title="No reports filed on your tracks"
+                  />
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+                  <div className={styles.list}>
                     {artistReports.map((rep) => (
-                      <div
-                        key={rep.id}
-                        style={{
-                          padding: 12,
-                          borderRadius: 10,
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-tertiary)',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          flexWrap: 'wrap',
-                          gap: 8,
-                        }}
-                      >
+                      <div key={rep.id} className={styles.noticeRow}>
                         <div>
-                          <strong style={{ color: 'var(--text-primary)' }}>
+                          <strong className={styles.itemTitle}>
                             {rep.track?.title || 'Track'}
                           </strong>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          <div className={styles.trackMeta}>
                             Reason: {String(rep.category || '').replace(/_/g, ' ')} · Track state:{' '}
                             <strong>{rep.track?.moderationStatus || 'ACTIVE'}</strong>
                           </div>
                           {rep.resolutionSummary && (
-                            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                              Outcome: {rep.resolutionSummary}
-                            </div>
+                            <p className={styles.itemBody}>Outcome: {rep.resolutionSummary}</p>
                           )}
                         </div>
-                        <span
-                          style={{
-                            alignSelf: 'center',
-                            padding: '3px 10px',
-                            borderRadius: 999,
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            border: '1px solid var(--border-strong)',
-                          }}
-                        >
+                        <StatusBadge tone={statusTone(rep.status)}>
                           {String(rep.status || '').replace(/_/g, ' ')}
-                        </span>
+                        </StatusBadge>
                       </div>
                     ))}
                   </div>
@@ -1051,7 +990,7 @@ const ArtistStudioPage: React.FC = () => {
           )}
         </>
       )}
-    </div>
+    </ArtistLayout>
   );
 };
 

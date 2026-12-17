@@ -161,6 +161,8 @@
 .billingToggle {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 4px;
   border-radius: 999px;
   background: var(--bg-tertiary);
@@ -169,6 +171,7 @@
 }
 
 .toggleBtn {
+  min-height: 36px;
   padding: 6px 14px;
   border-radius: 999px;
   border: none;
@@ -193,7 +196,7 @@
   font-weight: 700;
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(11, 11, 13, 0.18);
+  background: var(--surface-subtle);
 }
 
 .plansGrid {
@@ -342,7 +345,7 @@
 }
 
 .comparisonTable tbody tr:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--surface-subtle);
 }
 
 .comparisonTable tr:last-child td {
@@ -418,19 +421,23 @@
 .errorBox {
   padding: 14px 16px;
   border-radius: 10px;
-  background: rgba(255, 122, 110, 0.14);
-  border: 1px solid rgba(255, 122, 110, 0.4);
-  color: #ffc5bf;
+  background: var(--status-error-bg);
+  border: 1px solid var(--status-error-border);
+  color: var(--status-error);
   font-size: 13px;
   margin-bottom: 18px;
 }
 
 @media (max-width: 640px) {
   .page {
-    padding: 14px 14px 48px;
+    padding: 4px 0 40px;
   }
 
   .hero {
-    padding: 24px 18px;
+    padding: 20px 16px;
+  }
+
+  .billingToggle {
+    border-radius: 14px;
   }
 }

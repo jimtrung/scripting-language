@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import type { RootState } from '../../store/store';
@@ -19,9 +19,25 @@ import styles from './Layout.module.css';
 const Layout = () => {
   const location = useLocation();
   const isFullBleedPage = location.pathname.startsWith('/messages');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   useAudioPlayer(audioRef);
   useMessagingRealtime();
+
+  // Close mobile drawer on route change
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  // Close mobile drawer on Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   const isExpanded = useSelector((state: RootState) => state.player.isExpanded);
   const contextMenu = useSelector((state: RootState) => state.ui.contextMenu);
@@ -88,9 +104,24 @@ const Layout = () => {
         Skip to content
       </a>
 
-      {/* Sidebar */}
-      <aside className={styles.sidebarArea}>
-        <Sidebar />
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className={styles.drawerBackdrop}
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Sidebar / Mobile Drawer */}
+      <aside
+        className={`${styles.sidebarArea} ${mobileMenuOpen ? styles.sidebarAreaOpen : ''}`}
+        aria-label="Sidebar navigation"
+      >
+        <Sidebar
+          onNavigate={() => setMobileMenuOpen(false)}
+          onCloseDrawer={() => setMobileMenuOpen(false)}
+        />
       </aside>
 
       {/* Main Content */}
@@ -117,7 +148,10 @@ const Layout = () => {
 
       {/* Mobile Bottom Navigation */}
       <div className={styles.mobileNavArea}>
-        <MobileNav />
+        <MobileNav
+          menuOpen={mobileMenuOpen}
+          onToggleMenu={() => setMobileMenuOpen((v) => !v)}
+        />
       </div>
 
       {isExpanded && <ExpandedPlayer />}

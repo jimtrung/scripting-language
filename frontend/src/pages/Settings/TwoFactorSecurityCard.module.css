@@ -61,9 +61,9 @@
 }
 
 .badgeEnabled {
-  background: rgba(95, 215, 165, 0.14);
+  background: var(--status-success-bg);
   color: var(--status-active);
-  border: 1px solid rgba(95, 215, 165, 0.3);
+  border: 1px solid var(--status-success-border);
 }
 
 .badgeEnabled .badgeDot {
@@ -101,13 +101,14 @@
 }
 
 .panelDanger {
-  border-color: rgba(255, 122, 110, 0.32);
+  border-color: var(--status-error-border);
 }
 
 .panelHeader {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 
@@ -133,7 +134,7 @@
 }
 
 .qrFrame {
-  background: #ffffff;
+  background: var(--surface-qr);
   padding: 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
@@ -175,6 +176,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-3);
   background: var(--bg-secondary);
@@ -195,7 +197,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-tertiary);
@@ -278,8 +281,8 @@
 .warningBanner {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-sm);
-  background: rgba(231, 194, 107, 0.12);
-  border: 1px solid rgba(231, 194, 107, 0.32);
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
   color: var(--status-warning);
   font-size: 0.8125rem;
   line-height: 1.45;
@@ -320,11 +323,11 @@
 
 .dangerBtn {
   color: var(--status-error) !important;
-  border-color: rgba(255, 122, 110, 0.45) !important;
+  border-color: var(--status-error-border) !important;
 }
 
 .dangerBtn:hover {
-  background: rgba(255, 122, 110, 0.12) !important;
+  background: var(--status-error-bg) !important;
 }
 
 /* Responsive */
@@ -332,6 +335,11 @@
   .headerRow {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .panel {
+    margin: 0 var(--space-3) var(--space-3);
+    padding: var(--space-4);
   }
 
   .setupGrid {

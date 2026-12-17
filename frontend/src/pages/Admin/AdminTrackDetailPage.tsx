@@ -104,7 +104,7 @@ const AdminTrackDetailPage = () => {
                   label: formatBucketLabel(r.bucket),
                   value: Number(r.uniqueListeners || 0),
                 }))}
-                color="#8AB4FF"
+                color="var(--chart-2)"
               />
             </section>
           </div>
@@ -120,7 +120,7 @@ const AdminTrackDetailPage = () => {
                   title: b.label,
                   value: Number(b.count || 0),
                 }))}
-                color="#5FD7A5"
+                color="var(--chart-3)"
                 valueFormatter={(v) => `${v} plays`}
               />
             </section>
@@ -133,7 +133,7 @@ const AdminTrackDetailPage = () => {
                   label: formatBucketLabel(r.bucket),
                   value: Number(r.likes || 0),
                 }))}
-                color="#FF6A4D"
+                color="var(--chart-5)"
               />
             </section>
           </div>
