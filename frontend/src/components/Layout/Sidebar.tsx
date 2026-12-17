@@ -9,6 +9,7 @@ import styles from './Sidebar.module.css';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../hooks/useAuth';
 import { useCatalogue } from '../../hooks/useCatalogue';
+import MessageNotificationsMenu from './MessageNotificationsMenu';
 
 const WaveMark = () => (
   <svg viewBox="0 0 28 28" focusable="false" aria-hidden="true">
@@ -22,6 +23,9 @@ const Sidebar = () => {
   const { profile } = useAuth();
   const currentUserId = profile?.userId || (profile as any)?.id || null;
   const likedSongIds = useSelector((state: RootState) => state.ui.likedSongIds);
+  const totalUnreadMessages = useSelector(
+    (state: RootState) => state.messaging.totalUnreadCount,
+  );
   const { playlists: dbPlaylists } = useCatalogue();
 
   const ownPlaylists = dbPlaylists.filter(
@@ -34,13 +38,16 @@ const Sidebar = () => {
 
   return (
     <aside className={styles.sidebar}>
-      <Link to="/" className={styles.brand} aria-label="Resonance — home">
-        <span className={styles.brandMark}>
-          <WaveMark />
-        </span>
-        <span className={styles.brandText}>resonance</span>
-        <span className={styles.brandTag}>beta</span>
-      </Link>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Link to="/" className={styles.brand} aria-label="Resonance — home">
+          <span className={styles.brandMark}>
+            <WaveMark />
+          </span>
+          <span className={styles.brandText}>resonance</span>
+          <span className={styles.brandTag}>beta</span>
+        </Link>
+        <MessageNotificationsMenu />
+      </div>
 
       <nav className={styles.navBox} aria-label="Primary">
         <ul className={styles.navList}>
@@ -60,6 +67,27 @@ const Sidebar = () => {
             <NavLink to="/library" className={navItemClass}>
               <Icon name="Library" size={20} />
               <span>{t('common.library')}</span>
+            </NavLink>
+          </li>
+          <li>
+            <NavLink to="/messages" className={navItemClass}>
+              <Icon name="Message" size={20} />
+              <span>{t('common.messages', { defaultValue: 'Messages' })}</span>
+              {totalUnreadMessages > 0 && (
+                <span
+                  style={{
+                    marginLeft: 'auto',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '1px 7px',
+                    borderRadius: 999,
+                    background: 'var(--accent-primary)',
+                    color: 'var(--accent-ink)',
+                  }}
+                >
+                  {totalUnreadMessages > 99 ? '99+' : totalUnreadMessages}
+                </span>
+              )}
             </NavLink>
           </li>
           <li>
@@ -90,12 +118,20 @@ const Sidebar = () => {
             </NavLink>
           </li>
           {profile?.role === 'artist' && (
-            <li>
-              <NavLink to="/artist/studio" className={navItemClass}>
-                <Icon name="Mic" size={20} />
-                <span>{t('common.artistStudio')}</span>
-              </NavLink>
-            </li>
+            <>
+              <li>
+                <NavLink to="/artist/analytics" className={navItemClass}>
+                  <Icon name="Headphones" size={20} />
+                  <span>{t('common.artistDashboard', { defaultValue: 'Artist Analytics' })}</span>
+                </NavLink>
+              </li>
+              <li>
+                <NavLink to="/artist/studio" className={navItemClass}>
+                  <Icon name="Mic" size={20} />
+                  <span>{t('common.artistStudio')}</span>
+                </NavLink>
+              </li>
+            </>
           )}
           {profile?.role === 'listener' && (
             <li>

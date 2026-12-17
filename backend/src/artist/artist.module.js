@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ArtistController } from './artist.controller';
+import { ArtistAnalyticsController } from './artist-analytics.controller';
 import { ArtistService } from './artist.service';
+import { ArtistAnalyticsService } from './artist-analytics.service';
+import { AnalyticsAggregationService } from './analytics-aggregation.service';
 
 @Module({
-  controllers: [ArtistController],
-  providers: [ArtistService],
-  exports: [ArtistService],
+  controllers: [ArtistController, ArtistAnalyticsController],
+  providers: [ArtistService, ArtistAnalyticsService, AnalyticsAggregationService],
+  exports: [ArtistService, ArtistAnalyticsService, AnalyticsAggregationService],
 })
 export class ArtistModule {}

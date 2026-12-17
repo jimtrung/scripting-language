@@ -60,12 +60,18 @@ export function useAudioPlayer(audioRef: React.RefObject<HTMLAudioElement | null
       trackDuration: number,
     ) => {
       if (!trackId) return;
+      const mappedType =
+        eventType === 'complete'
+          ? 'PLAY_COMPLETED'
+          : eventType === 'skip'
+            ? 'PLAY_SKIPPED'
+            : 'PLAY_PROGRESS';
       http
-        .post(`/track/${encodeURIComponent(trackId)}/playback-event`, {
+        .post(`/api/tracks/${encodeURIComponent(trackId)}/play-events`, {
           session_id: PLAYBACK_SESSION_ID,
           play_index: playIndexRef.current,
-          event_type: eventType,
-          listen_duration: Math.round(listenDuration),
+          event_type: mappedType,
+          listening_duration: Math.round(listenDuration),
           playback_position: Math.round(playbackPosition),
           track_duration: Math.round(trackDuration),
         })

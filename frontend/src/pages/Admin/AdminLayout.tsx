@@ -34,6 +34,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/admin/music': 'Tracks & Analytics',
   '/admin/playlists': 'Playlists & Analytics',
   '/admin/premium': 'Premium & Payments',
+  '/admin/discounts': 'Discount Codes',
   '/admin/backups': 'Database Backups',
   '/admin/audit-logs': 'Audit Logs',
 };
@@ -100,6 +101,7 @@ const AdminLayoutShell = () => {
           title: t('admin.groups.monetizationSecurity'),
           items: [
             { to: '/admin/premium', label: t('admin.nav.premium'), icon: 'Headphones' },
+            { to: '/admin/discounts', label: t('admin.nav.discounts', { defaultValue: 'Discounts' }), icon: 'Check' },
             { to: '/admin/backups', label: t('admin.nav.backups'), icon: 'Lock' },
             { to: '/admin/audit-logs', label: t('admin.nav.auditLogs'), icon: 'Settings' },
           ],

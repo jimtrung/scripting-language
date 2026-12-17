@@ -5,6 +5,7 @@ import {
   UserSubscription,
   SubscriptionHistory,
   Payment,
+  DiscountRedemption,
 } from '../database/models';
 
 const SWEEP_INTERVAL_MS = 10 * 60 * 1000; // every 10 minutes
@@ -80,9 +81,32 @@ export class PremiumJobsService {
       },
     );
 
+    // 3. Release expired discount reservations so coupon slots are freed promptly
+    let releasedReservationsCount = 0;
+    try {
+      const [released] = await DiscountRedemption.update(
+        {
+          status: 'expired',
+          released_at: now,
+          release_reason: 'Checkout reservation expired',
+          updated_at: now,
+        },
+        {
+          where: {
+            status: 'reserved',
+            reservation_expires_at: { [Op.lte]: now },
+          },
+        },
+      );
+      releasedReservationsCount = Number(released || 0);
+    } catch {
+      releasedReservationsCount = 0;
+    }
+
     return {
       expiredSubscriptions: elapsedSubs.length,
       expiredPayments: Number(expiredPaymentsCount || 0),
+      releasedReservations: Number(releasedReservationsCount || 0),
     };
   }
 }

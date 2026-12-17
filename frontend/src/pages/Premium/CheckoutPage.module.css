@@ -328,3 +328,110 @@
     grid-template-columns: 1fr;
   }
 }
+
+.discountBox {
+  margin: 14px 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+}
+
+.discountInputRow {
+  display: flex;
+  gap: 8px;
+}
+
+.discountInput {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.discountInput:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.discountApplyBtn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.discountApplyBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.discountFeedbackOk {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--status-success-bg, rgba(95, 215, 165, 0.14));
+  border: 1px solid var(--status-success-border, rgba(95, 215, 165, 0.38));
+  color: var(--status-success, #5FD7A5);
+  font-size: 12px;
+}
+
+.discountFeedbackErr {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--status-error-bg, rgba(255, 122, 110, 0.14));
+  border: 1px solid var(--status-error-border, rgba(255, 122, 110, 0.4));
+  color: var(--status-error, #FF7A6E);
+  font-size: 12px;
+}
+
+.discountRemoveBtn {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.availableChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.availableChip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.availableChip:hover {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}

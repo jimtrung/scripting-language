@@ -52,6 +52,7 @@ describe('Backend ORM & SQL Injection Static Guard', () => {
   it('forbids importing raw SQL pool.js in application services, controllers, and guards', () => {
     const ALLOWED_POOL_IMPORTERS = new Set([
       'database/analytics-schema.js',
+      'database/messaging-schema.js',
     ]);
     const violations = [];
 

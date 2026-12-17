@@ -486,6 +486,68 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_artist_applications_one_pending_per_user
   WHERE status = 'pending';
 
 -- -----------------------------------------------------------------------------
+-- 5c. Real-time Messaging System (Conversations, Participants, Messages)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  participant_pair_key TEXT UNIQUE,
+  last_message_id UUID,
+  last_message_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_last_message_at
+  ON conversations (last_message_at DESC NULLS LAST, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS conversation_participants (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  last_read_at TIMESTAMPTZ,
+  last_read_message_id UUID,
+  marked_unread BOOLEAN NOT NULL DEFAULT FALSE,
+  is_muted BOOLEAN NOT NULL DEFAULT FALSE,
+  is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  cleared_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (conversation_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_user
+  ON conversation_participants (user_id, is_archived, is_pinned);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_conversation
+  ON conversation_participants (conversation_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message_type TEXT NOT NULL DEFAULT 'TEXT' CHECK (message_type IN ('TEXT', 'TRACK', 'PLAYLIST', 'ARTIST')),
+  content TEXT NOT NULL DEFAULT '',
+  metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  reply_to_message_id UUID REFERENCES messages(id) ON DELETE SET NULL,
+  edited_at TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  deleted_for_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_conversation_created
+  ON messages (conversation_id, created_at DESC, id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_messages_sender
+  ON messages (sender_id);
+
+CREATE INDEX IF NOT EXISTS idx_messages_reply_to
+  ON messages (reply_to_message_id)
+  WHERE reply_to_message_id IS NOT NULL;
+
+-- -----------------------------------------------------------------------------
 -- 6. Canonical Seed Data (Idempotent)
 -- -----------------------------------------------------------------------------
 INSERT INTO subscription_features (code, name, description) VALUES

@@ -717,3 +717,58 @@ Repository hiện **chưa có tệp `LICENSE`**. Tệp `backend/package.json` kh
   - [`backend/README.md`](backend/README.md)
   - [`frontend/README.md`](frontend/README.md) | [`frontend/README.vi.md`](frontend/README.vi.md)
   - [`mock/README.md`](mock/README.md)
+
+
+---
+
+## Real-Time Messaging System
+
+Resonance includes a private, real-time direct messaging system connecting listeners and artists with built-in music sharing (tracks, playlists, and artist profiles).
+
+### Database Schema & Migrations
+
+Messages and conversations are persisted in PostgreSQL (`conversations`, `conversation_participants`, `messages`) via pure Sequelize ORM models in `backend/src/database/models/index.js`:
+
+- Automatic idempotent schema verification runs on backend startup (`ensureMessagingSchema()`).
+- Manual migration command:
+  ```bash
+  cd backend && npm run db:migrate:messaging
+  ```
+
+### REST API Endpoints (`/api/*`, proxied via `/backend/api/*`)
+
+All endpoints require a valid authenticated JWT (`access_token` HttpOnly cookie or `Authorization: Bearer <token>`). Cookie-authenticated mutations require the `X-CSRF-Token` double-submit header.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/conversations` | List user's conversations (`?search=<username>`) with unread counts and presence |
+| `POST` | `/api/conversations` | Start or retrieve existing 1:1 conversation (`targetUserId`, `username`, or `artistId`) |
+| `GET` | `/api/conversations/:id` | Get a single conversation (membership verified) |
+| `DELETE` | `/api/conversations/:id` | Hide/delete conversation from the caller's inbox |
+| `GET` | `/api/conversations/:id/messages` | Cursor-paginated message history (`?cursor=&limit=30`) |
+| `POST` | `/api/conversations/:id/messages` | Send a `TEXT`, `TRACK`, `PLAYLIST`, or `ARTIST` message |
+| `PATCH` | `/api/messages/:id` | Edit own message content |
+| `DELETE` | `/api/messages/:id?scope=self\|everyone` | Delete message for self or for everyone (sender only) |
+| `POST` | `/api/messages/:id/read` | Mark message and prior messages as read |
+| `POST` | `/api/conversations/:id/read` | Mark conversation as read |
+| `POST` | `/api/conversations/:id/pin` | Toggle or set pinned status |
+| `POST` | `/api/conversations/:id/mute` | Toggle or set muted status |
+| `POST` | `/api/conversations/:id/unread` | Mark conversation as unread |
+| `GET` | `/api/users/:id/messaging-status` | Check online status, last seen, and existing conversation ID |
+| `GET` | `/api/messaging/users/search?q=` | Search listeners and artists to start a new chat |
+
+### WebSocket Events (Socket.IO)
+
+- **Endpoint**: `/socket.io` (proxied behind Nginx/Cloudflare at `/backend/socket.io/` and `/socket.io/` with `Upgrade` / `Connection: upgrade` headers).
+- **Scaling**: Automatically attaches `@socket.io/redis-adapter` using the configured Redis instance when available, falling back to the in-memory adapter in single-instance / test environments.
+- **Client → Server**: `conversation:join`, `conversation:leave`, `message:send`, `message:edit`, `message:delete`, `typing:start`, `typing:stop`, `message:read`, `presence:heartbeat`.
+- **Server → Client**: `message:new`, `message:updated`, `message:deleted`, `conversation:updated`, `conversation:state`, `typing:update`, `read:update`, `presence:update`, `notification:message`.
+
+### Messaging Security Controls
+
+- **Authentication**: Every REST request and Socket.IO handshake verifies the JWT access token; unauthenticated sockets are disconnected before joining any room.
+- **Sender Integrity**: `sender_id` is always derived from the verified JWT session — client-supplied sender IDs are ignored.
+- **Authorization & Anti-Enumeration**: Every conversation/message read or mutation checks `conversation_participants` membership. Unauthorized and non-existent conversation UUIDs return identical `403` responses to prevent conversation enumeration.
+- **Content Sanitization & Size Limits**: Message text is sanitized against `<script>`/HTML injection and control characters, and capped at 2,000 characters (Socket.IO payload limit: 100 KB).
+- **Rate Limiting**: Dedicated per-user rate limiters guard both REST (`POST /api/conversations*`, configurable via `RATE_LIMIT_MESSAGING_MAX`) and WebSocket (`message:send`, configurable via `RATE_LIMIT_MSG_WS_MAX`) traffic.
+- **Scoped Presence & Privacy**: Online/offline broadcasts are emitted only to peers who share an existing conversation, and sensitive user fields (email, password hash, tokens) are never included in REST or WebSocket messaging payloads.

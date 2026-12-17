@@ -10,6 +10,8 @@ import { createCsrfMiddleware } from './security/csrf.middleware';
 import { MAX_AUDIO_BYTES } from './security/file-validation';
 import { ensurePublicReadBucket } from './storage/rustfs';
 import { ensureAnalyticsSchema } from './database/analytics-schema';
+import { ensureMessagingSchema } from './database/messaging-schema';
+import { MessagingGateway } from './messaging/messaging.gateway';
 
 function buildAllowedOrigins() {
   const defaults = [
@@ -197,6 +199,12 @@ async function bootstrap() {
     max: envInt('RATE_LIMIT_UPLOAD_MAX', 20),
     message: 'Too many upload requests. Please try again later.',
   });
+  const messagingSendLimiter = createRateLimiter({
+    name: 'api-messaging-send',
+    windowMs: envInt('RATE_LIMIT_MESSAGING_WINDOW_MS', 60 * 1000),
+    max: envInt('RATE_LIMIT_MESSAGING_MAX', 60),
+    message: 'You are sending messages too quickly. Please slow down.',
+  });
   const generalApiLimiter = createRateLimiter({
     name: 'api-general',
     windowMs: envInt('RATE_LIMIT_GENERAL_WINDOW_MS', 60 * 1000),
@@ -219,6 +227,9 @@ async function bootstrap() {
   app.use('/search', searchLimiter);
   app.use('/track', (req, res, next) =>
     req.method === 'POST' ? uploadLimiter(req, res, next) : next(),
+  );
+  app.use('/api/conversations', (req, res, next) =>
+    req.method === 'POST' ? messagingSendLimiter(req, res, next) : next(),
   );
   app.use(generalApiLimiter);
 
@@ -243,10 +254,19 @@ async function bootstrap() {
     }
   });
 
-  // Ensure additive schema columns, analytics tables, and indexes exist before accepting traffic
+  // Ensure additive schema columns, analytics tables, and messaging tables exist before accepting traffic
   await ensureAnalyticsSchema().catch((err) => {
     console.warn('[DB] Startup analytics schema check skipped:', err?.message || err);
   });
+  await ensureMessagingSchema().catch((err) => {
+    console.warn('[DB] Startup messaging schema check skipped:', err?.message || err);
+  });
+
+  // Attach Socket.IO real-time messaging gateway to the HTTP server
+  const messagingGateway = app.get(MessagingGateway);
+  if (messagingGateway && typeof messagingGateway.attachToServer === 'function') {
+    messagingGateway.attachToServer(app.getHttpServer(), allowedOrigins);
+  }
 
   const port = Number(process.env.PORT ?? 3000);
   const host = process.env.HOST || '0.0.0.0';

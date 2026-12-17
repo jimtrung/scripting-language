@@ -36,6 +36,15 @@ describe('Sequelize ORM Layer', () => {
       'SubscriptionHistory',
       'PaymentTransaction',
       'PaymentWebhookEvent',
+      'Discount',
+      'DiscountRedemption',
+      'TrackDailyAnalytics',
+      'Conversation',
+      'ConversationParticipant',
+      'Message',
+      'Conversation',
+      'ConversationParticipant',
+      'Message',
     ];
 
     for (const name of expectedModels) {
@@ -51,8 +60,14 @@ describe('Sequelize ORM Layer', () => {
     expect(models.SubscriptionHistory.getTableName()).toBe('subscription_history');
     expect(models.PaymentTransaction.getTableName()).toBe('payment_transactions');
     expect(models.PaymentWebhookEvent.getTableName()).toBe('payment_webhook_events');
+    expect(models.Discount.getTableName()).toBe('discounts');
+    expect(models.DiscountRedemption.getTableName()).toBe('discount_redemptions');
+    expect(models.TrackDailyAnalytics.getTableName()).toBe('track_daily_analytics');
     expect(models.UserSession.getTableName()).toBe('user_sessions');
     expect(models.DatabaseBackup.getTableName()).toBe('database_backups');
+    expect(models.Conversation.getTableName()).toBe('conversations');
+    expect(models.ConversationParticipant.getTableName()).toBe('conversation_participants');
+    expect(models.Message.getTableName()).toBe('messages');
   });
 
   it('configures key ORM associations between entities', () => {
@@ -65,6 +80,17 @@ describe('Sequelize ORM Layer', () => {
     expect(models.Playlist.associations.tracks).toBeDefined();
     expect(models.UserSubscription.associations.plan).toBeDefined();
     expect(models.UserSubscription.associations.payments).toBeDefined();
+    expect(models.Conversation.associations.participants).toBeDefined();
+    expect(models.Conversation.associations.messages).toBeDefined();
+    expect(models.Discount.associations.redemptions).toBeDefined();
+    expect(models.DiscountRedemption.associations.discount).toBeDefined();
+    expect(models.Track.associations.dailyAnalytics).toBeDefined();
+    expect(models.Message.associations.sender).toBeDefined();
+    expect(models.Message.associations.replyTo).toBeDefined();
+    expect(models.Conversation.associations.participants).toBeDefined();
+    expect(models.Conversation.associations.messages).toBeDefined();
+    expect(models.Message.associations.sender).toBeDefined();
+    expect(models.Message.associations.replyTo).toBeDefined();
   });
 
   it('routes pool.query() through Sequelize parameterized bind queries', async () => {

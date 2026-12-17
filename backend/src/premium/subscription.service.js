@@ -175,10 +175,17 @@ export class SubscriptionService {
 
   async checkout(
     userId,
-    { billingInterval = 'monthly', provider = 'vnpay', idempotencyKey = null } = {},
+    {
+      billingInterval = 'monthly',
+      provider = 'vnpay',
+      idempotencyKey = null,
+      discountCode = null,
+      discount_code = null,
+    } = {},
   ) {
     const interval = normalizeInterval(billingInterval);
     const plan = await this._getActivePlanByInterval(interval);
+    const appliedDiscountCode = discountCode || discount_code || null;
 
     const active = await UserSubscription.findOne({
       where: {
@@ -205,17 +212,28 @@ export class SubscriptionService {
     });
     const pendingSub = toPlain(pendingSubModel);
 
-    const payment = await this.paymentService.createPayment({
-      userId,
-      subscriptionId: pendingSub.id,
-      planId: plan.id,
-      billingInterval: interval,
-      provider,
-      amount: plan.price,
-      currency: plan.currency,
-      idempotencyKey,
-      description: `Resonance Premium (${interval === 'yearly' ? 'Yearly' : 'Monthly'})`,
-    });
+    let payment;
+    try {
+      payment = await this.paymentService.createPayment({
+        userId,
+        subscriptionId: pendingSub.id,
+        planId: plan.id,
+        productCode: plan.code,
+        billingInterval: interval,
+        provider,
+        amount: plan.price,
+        currency: plan.currency,
+        idempotencyKey,
+        discountCode: appliedDiscountCode,
+        description: `Resonance Premium (${interval === 'yearly' ? 'Yearly' : 'Monthly'})`,
+      });
+    } catch (err) {
+      await UserSubscription.update(
+        { status: 'Expired', updated_at: new Date() },
+        { where: { id: pendingSub.id, status: 'Pending' } },
+      ).catch(() => {});
+      throw err;
+    }
 
     return {
       subscription: pendingSub,
@@ -225,12 +243,25 @@ export class SubscriptionService {
       checkoutUrl: payment.checkout_url,
       qrCodeUrl: payment.qr_code_url,
       bankInfo: payment.bank_info,
+      pricing: {
+        original_amount: Number(payment.original_amount ?? plan.price),
+        discount_amount: Number(payment.discount_amount || 0),
+        final_amount: Number(payment.amount),
+        discount_code: payment.discount_code || null,
+        currency: payment.currency || plan.currency,
+      },
     };
   }
 
   async switchBillingInterval(
     userId,
-    { billingInterval, provider = 'vnpay', idempotencyKey = null } = {},
+    {
+      billingInterval,
+      provider = 'vnpay',
+      idempotencyKey = null,
+      discountCode = null,
+      discount_code = null,
+    } = {},
   ) {
     const targetInterval = normalizeInterval(billingInterval);
     const targetPlan = await this._getActivePlanByInterval(targetInterval);
@@ -289,11 +320,13 @@ export class SubscriptionService {
       userId,
       subscriptionId: active.id,
       planId: targetPlan.id,
+      productCode: targetPlan.code,
       billingInterval: 'yearly',
       provider,
       amount: targetPlan.price,
       currency: targetPlan.currency,
       idempotencyKey,
+      discountCode: discountCode || discount_code || null,
       description: 'Resonance Premium — Switch to Yearly Billing',
     });
 
@@ -306,6 +339,13 @@ export class SubscriptionService {
       checkoutUrl: payment.checkout_url,
       qrCodeUrl: payment.qr_code_url,
       bankInfo: payment.bank_info,
+      pricing: {
+        original_amount: Number(payment.original_amount ?? targetPlan.price),
+        discount_amount: Number(payment.discount_amount || 0),
+        final_amount: Number(payment.amount),
+        discount_code: payment.discount_code || null,
+        currency: payment.currency || targetPlan.currency,
+      },
     };
   }
 
@@ -399,8 +439,15 @@ export class SubscriptionService {
 
   async renew(
     userId,
-    { billingInterval = null, provider = 'vnpay', idempotencyKey = null } = {},
+    {
+      billingInterval = null,
+      provider = 'vnpay',
+      idempotencyKey = null,
+      discountCode = null,
+      discount_code = null,
+    } = {},
   ) {
+    const appliedDiscountCode = discountCode || discount_code || null;
     const subModel = await UserSubscription.findOne({
       where: {
         user_id: userId,
@@ -416,6 +463,7 @@ export class SubscriptionService {
         billingInterval: billingInterval || 'monthly',
         provider,
         idempotencyKey,
+        discountCode: appliedDiscountCode,
       });
     }
 
@@ -427,11 +475,13 @@ export class SubscriptionService {
       userId,
       subscriptionId: sub.id,
       planId: plan.id,
+      productCode: plan.code,
       billingInterval: interval,
       provider,
       amount: plan.price,
       currency: plan.currency,
       idempotencyKey,
+      discountCode: appliedDiscountCode,
       description: `Resonance Premium Renewal (${interval === 'yearly' ? 'Yearly' : 'Monthly'})`,
     });
 
@@ -443,6 +493,13 @@ export class SubscriptionService {
       checkoutUrl: payment.checkout_url,
       qrCodeUrl: payment.qr_code_url,
       bankInfo: payment.bank_info,
+      pricing: {
+        original_amount: Number(payment.original_amount ?? plan.price),
+        discount_amount: Number(payment.discount_amount || 0),
+        final_amount: Number(payment.amount),
+        discount_code: payment.discount_code || null,
+        currency: payment.currency || plan.currency,
+      },
     };
   }
 

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { authApi } from '../../api/auth.api';
 import { artistApi } from '../../api/artist.api';
+import { messagingApi } from '../../api/messaging.api';
 import { mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { Icon } from '../../components/Icons/Icons';
@@ -34,6 +35,7 @@ const ProfilePage = () => {
   const [loadingArtistContent, setLoadingArtistContent] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isFollowPending, setIsFollowPending] = useState(false);
+  const [isMessagePending, setIsMessagePending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -276,6 +278,27 @@ const ProfilePage = () => {
     }
   };
 
+  const handleStartMessage = async () => {
+    if (!profile || isCurrentUser || isMessagePending) return;
+    setIsMessagePending(true);
+    setActionError(null);
+    try {
+      const payload = profile.userId
+        ? { targetUserId: profile.userId }
+        : profile.username
+          ? { username: profile.username }
+          : { artistId: profile.artistId || profile.id };
+      const conv = await messagingApi.createOrGetConversation(payload);
+      navigate(`/messages/${conv.id}`);
+    } catch (err: any) {
+      setActionError(
+        err?.response?.data?.message || 'Unable to start a conversation with this user.',
+      );
+    } finally {
+      setIsMessagePending(false);
+    }
+  };
+
   const handleCopyLink = async () => {
     setActionError(null);
     try {
@@ -461,6 +484,14 @@ const ProfilePage = () => {
                     {isFollowing ? t('profile.unfollow') : t('profile.follow')}
                   </Button>
                 )}
+                <Button
+                  variant={isArtistProfile ? 'outline' : 'primary'}
+                  onClick={handleStartMessage}
+                  disabled={isMessagePending}
+                >
+                  <Icon name="Message" size={16} />
+                  {isMessagePending ? 'Opening…' : t('profile.message')}
+                </Button>
                 <button
                   type="button"
                   className={styles.iconAction}

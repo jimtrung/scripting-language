@@ -223,7 +223,11 @@ export class AuthService {
     }
 
     const foundModel = await User.findOne({ where: { username } });
-    const foundUser = foundModel ? foundModel.get({ plain: true }) : null;
+    const foundUser = foundModel
+      ? typeof foundModel.get === 'function'
+        ? foundModel.get({ plain: true })
+        : foundModel
+      : null;
 
     if (!foundUser || !foundUser.password) {
       logSecurityEvent(
@@ -970,7 +974,7 @@ export class AuthService {
       throw new HttpException('User not found', HttpStatus.NOT_FOUND);
     }
 
-    return user.get({ plain: true });
+    return typeof user.get === 'function' ? user.get({ plain: true }) : user;
   }
 
   _generateToken(user) {

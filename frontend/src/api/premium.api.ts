@@ -85,6 +85,10 @@ export interface PaymentRecord {
   provider: PaymentProviderType | string;
   status: 'Pending' | 'Processing' | 'Succeeded' | 'Failed' | 'Cancelled' | 'Expired' | 'Refunded' | 'PartiallyRefunded' | string;
   amount: number;
+  originalAmount?: number | null;
+  discountAmount?: number;
+  discountId?: string | null;
+  discountCode?: string | null;
   refundedAmount?: number;
   currency: string;
   referenceCode: string;
@@ -106,6 +110,13 @@ export interface CheckoutResponse {
   checkoutUrl?: string | null;
   qrCodeUrl?: string | null;
   bankInfo?: BankTransferInfo | null;
+  pricing?: {
+    originalAmount: number;
+    discountAmount: number;
+    finalAmount: number;
+    discountCode: string | null;
+    currency: string;
+  };
 }
 
 export function formatVnd(amount: number | string | null | undefined): string {
@@ -157,6 +168,7 @@ export const premiumApi = {
     billingInterval: BillingInterval;
     provider: PaymentProviderType;
     idempotencyKey?: string;
+    discountCode?: string;
   }): Promise<CheckoutResponse> => {
     const res = await http.post('/api/subscriptions/checkout', payload);
     return res.data;
@@ -166,6 +178,7 @@ export const premiumApi = {
     billingInterval: BillingInterval;
     provider?: PaymentProviderType;
     idempotencyKey?: string;
+    discountCode?: string;
   }): Promise<any> => {
     const res = await http.post('/api/subscriptions/switch-interval', payload);
     return res.data;
@@ -185,6 +198,7 @@ export const premiumApi = {
     billingInterval?: BillingInterval;
     provider: PaymentProviderType;
     idempotencyKey?: string;
+    discountCode?: string;
   }): Promise<CheckoutResponse> => {
     const res = await http.post('/api/subscriptions/renew', payload);
     return res.data;

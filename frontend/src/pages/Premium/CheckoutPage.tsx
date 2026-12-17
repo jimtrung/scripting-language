@@ -11,6 +11,11 @@ import {
   type PremiumBillingPlan,
   type PaymentRecord,
 } from '../../api/premium.api';
+import {
+  discountApi,
+  type AvailableDiscountItem,
+  type DiscountValidationResult,
+} from '../../api/discount.api';
 import styles from './CheckoutPage.module.css';
 
 function formatCountdown(expiresAt: string | null | undefined, expiredLabel: string): string {
@@ -44,8 +49,13 @@ const CheckoutPage = () => {
 
   const [plans, setPlans] = useState<PremiumBillingPlan[]>([]);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>(initialInterval);
+  const initialProviderParam = searchParams.get('provider');
   const initialProvider: PaymentProviderType =
-    searchParams.get('provider') === 'momo' ? 'momo' : 'vnpay';
+    initialProviderParam === 'momo'
+      ? 'momo'
+      : initialProviderParam === 'bank_transfer'
+      ? 'bank_transfer'
+      : 'vnpay';
   const [provider, setProvider] = useState<PaymentProviderType>(initialProvider);
   const [payment, setPayment] = useState<PaymentRecord | null>(null);
   const [countdown, setCountdown] = useState('');
@@ -55,11 +65,18 @@ const CheckoutPage = () => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Server-validated discount state
+  const [discountInput, setDiscountInput] = useState('');
+  const [appliedDiscount, setAppliedDiscount] = useState<DiscountValidationResult | null>(null);
+  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [validatingDiscount, setValidatingDiscount] = useState(false);
+  const [availableDiscounts, setAvailableDiscounts] = useState<AvailableDiscountItem[]>([]);
+
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
 
   useEffect(() => {
     idempotencyKeyRef.current = createIdempotencyKey();
-  }, [billingInterval, provider]);
+  }, [billingInterval, provider, appliedDiscount?.code]);
 
   useEffect(() => {
     let active = true;
@@ -120,6 +137,65 @@ const CheckoutPage = () => {
     return computeYearlySavings(monthlyPlan.price, yearlyPlan.price);
   }, [monthlyPlan, yearlyPlan]);
 
+  // Fetch eligible discounts for the selected billing interval
+  useEffect(() => {
+    if (payment) return;
+    let active = true;
+    discountApi
+      .getAvailableDiscounts(billingInterval)
+      .then((list) => {
+        if (active) setAvailableDiscounts(list.slice(0, 4));
+      })
+      .catch(() => {
+        if (active) setAvailableDiscounts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [billingInterval, payment]);
+
+  // Re-validate applied discount whenever billing interval changes
+  const applyDiscountCode = useCallback(
+    async (rawCode?: string) => {
+      const code = (rawCode ?? discountInput).trim().toUpperCase();
+      if (!code) {
+        setDiscountError('Please enter a discount code.');
+        return;
+      }
+      setValidatingDiscount(true);
+      setDiscountError(null);
+      try {
+        const result = await discountApi.validateCode({
+          code,
+          billingInterval,
+        });
+        setAppliedDiscount(result);
+        setDiscountInput(result.code);
+      } catch (err: any) {
+        setAppliedDiscount(null);
+        setDiscountError(err?.response?.data?.message || 'Invalid or ineligible discount code.');
+      } finally {
+        setValidatingDiscount(false);
+      }
+    },
+    [discountInput, billingInterval],
+  );
+
+  const appliedCodeRef = useRef<string | null>(null);
+  appliedCodeRef.current = appliedDiscount?.code || null;
+
+  useEffect(() => {
+    if (appliedCodeRef.current && !payment) {
+      applyDiscountCode(appliedCodeRef.current);
+    }
+  }, [billingInterval]);
+
+  const handleRemoveDiscount = () => {
+    setAppliedDiscount(null);
+    setDiscountError(null);
+    setDiscountInput('');
+  };
+
   const refreshStatus = useCallback(async () => {
     if (!payment?.id) return;
     try {
@@ -164,6 +240,7 @@ const CheckoutPage = () => {
         billingInterval,
         provider,
         idempotencyKey: idempotencyKeyRef.current,
+        ...(appliedDiscount?.code ? { discountCode: appliedDiscount.code } : {}),
       };
       const res =
         mode === 'switch'
@@ -292,6 +369,16 @@ const CheckoutPage = () => {
                     {t('checkout.momoDesc', { defaultValue: 'Ví điện tử MoMo / QR' })}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  className={`${styles.optionBtn} ${provider === 'bank_transfer' ? styles.optionBtnActive : ''}`}
+                  onClick={() => setProvider('bank_transfer')}
+                >
+                  <span className={styles.optionTitle}>{t('checkout.vietqrTitle')}</span>
+                  <span className={styles.optionMeta}>
+                    {t('checkout.vietqrDesc', { defaultValue: 'VietQR / Bank Transfer' })}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -314,6 +401,100 @@ const CheckoutPage = () => {
               <span>{t('checkout.paymentMethodLabel')}</span>
               <strong>{providerLabel(provider)}</strong>
             </div>
+            <div className={styles.summaryLine}>
+              <span>Original price</span>
+              <strong>
+                {appliedDiscount
+                  ? formatVnd(appliedDiscount.originalAmount)
+                  : selectedPlan
+                  ? formatVnd(selectedPlan.price)
+                  : '—'}
+              </strong>
+            </div>
+
+            <div className={styles.discountBox}>
+              <span className={styles.label} style={{ marginBottom: 6 }}>
+                Discount Code
+              </span>
+              <div className={styles.discountInputRow}>
+                <input
+                  type="text"
+                  className={styles.discountInput}
+                  placeholder="ENTER CODE"
+                  aria-label="Discount code"
+                  value={discountInput}
+                  onChange={(e) => {
+                    setDiscountInput(e.target.value.toUpperCase());
+                    if (discountError) setDiscountError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      applyDiscountCode();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.discountApplyBtn}
+                  disabled={validatingDiscount || !discountInput.trim()}
+                  onClick={() => applyDiscountCode()}
+                >
+                  {validatingDiscount ? 'Checking...' : 'Apply'}
+                </button>
+              </div>
+
+              {appliedDiscount && (
+                <div className={styles.discountFeedbackOk} role="status">
+                  <span>
+                    Code <strong>{appliedDiscount.code}</strong> applied (
+                    {appliedDiscount.discountType === 'percentage'
+                      ? `${appliedDiscount.discountValue}% off`
+                      : `-${formatVnd(appliedDiscount.discountAmount)}`}
+                    )
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.discountRemoveBtn}
+                    onClick={handleRemoveDiscount}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+
+              {discountError && (
+                <div className={styles.discountFeedbackErr} role="alert">
+                  {discountError}
+                </div>
+              )}
+
+              {!appliedDiscount && availableDiscounts.length > 0 && (
+                <div className={styles.availableChips}>
+                  {availableDiscounts.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      className={styles.availableChip}
+                      onClick={() => applyDiscountCode(d.code)}
+                    >
+                      {d.code} · -
+                      {d.discountType === 'percentage'
+                        ? `${d.discountValue}%`
+                        : formatVnd(d.discountValue)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {appliedDiscount && (
+              <div className={styles.summaryLine} style={{ color: 'var(--status-success, #5FD7A5)' }}>
+                <span>Discount ({appliedDiscount.code})</span>
+                <strong>-{formatVnd(appliedDiscount.discountAmount)}</strong>
+              </div>
+            )}
+
             {billingInterval === 'yearly' && savings.savedAmount > 0 && (
               <div className={styles.summaryLine} style={{ color: 'var(--accent-primary)' }}>
                 <span>{t('checkout.annualSavings')}</span>
@@ -323,7 +504,13 @@ const CheckoutPage = () => {
 
             <div className={styles.summaryTotal}>
               <span>{t('checkout.totalDue')}</span>
-              <span>{selectedPlan ? formatVnd(selectedPlan.price) : '—'}</span>
+              <span>
+                {appliedDiscount
+                  ? formatVnd(appliedDiscount.finalAmount)
+                  : selectedPlan
+                  ? formatVnd(selectedPlan.price)
+                  : '—'}
+              </span>
             </div>
 
             <button

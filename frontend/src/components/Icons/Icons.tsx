@@ -16,7 +16,8 @@ export type IconName =
   | 'Expand' | 'Collapse' | 'Fullscreen' | 'Queue' | 'User' | 'Settings'
   | 'MoreHorizontal' | 'Smile' | 'AlertTriangle' | 'Bell' | 'Check' | 'CheckCheck' | 'SignIn'
   | 'Mail' | 'Lock' | 'Eye' | 'EyeOff'
-  | 'ArrowUpRight';
+  | 'ArrowUpRight'
+  | 'Pin' | 'BellOff' | 'Edit' | 'Trash' | 'Reply' | 'Share';
 
 export const Icons: Record<IconName, FC> = {
   // Navigation
@@ -329,6 +330,42 @@ export const Icons: Record<IconName, FC> = {
   ArrowUpRight: () => (
     <svg viewBox="0 0 24 24" fill="currentColor">
       <path d="M7 17.59 16.59 8H9V6h12v12h-2V9.41L8.41 19 7 17.59z" />
+    </svg>
+  ),
+
+  Pin: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z" />
+    </svg>
+  ),
+
+  BellOff: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M20 18.69L7.84 6.14 5.27 3.49 4 4.76l2.8 2.8v.01c-.52.99-.8 2.16-.8 3.42v5l-2 2v1h13.73l2 2L21 19.72l-1-1.03zM12 22c1.11 0 2-.89 2-2h-4c0 1.11.89 2 2 2zm6-7.32V11c0-3.08-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68c-.15.03-.29.08-.42.12-.1.03-.2.07-.3.11h-.01c-.01 0-.01 0-.02.01-.23.09-.46.2-.68.31 0 0-.01 0-.01.01L18 14.68z" />
+    </svg>
+  ),
+
+  Edit: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 000-1.41l-2.34-2.34a.996.996 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
+    </svg>
+  ),
+
+  Trash: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+    </svg>
+  ),
+
+  Reply: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z" />
+    </svg>
+  ),
+
+  Share: () => (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z" />
     </svg>
   ),
 };

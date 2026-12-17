@@ -24,12 +24,15 @@ import AdminPlaylistDetailPage from '@/pages/Admin/AdminPlaylistDetailPage';
 import AdminAuditLogsPage from '@/pages/Admin/AdminAuditLogsPage';
 import AdminArtistApplicationsPage from '@/pages/Admin/AdminArtistApplicationsPage';
 import AdminPremiumSection from '@/pages/Admin/AdminPremiumSection';
+import AdminDiscountsPage from '@/pages/Admin/AdminDiscountsPage';
 import AdminBackupsPage from '@/pages/Admin/AdminBackupsPage';
 import PremiumPage from '@/pages/Premium/PremiumPage';
 import CheckoutPage from '@/pages/Premium/CheckoutPage';
 import SubscriptionPage from '@/pages/Premium/SubscriptionPage';
 import BecomeArtistPage from '@/pages/Artist/BecomeArtistPage';
 import ArtistStudioPage from '@/pages/Artist/ArtistStudioPage';
+import MessagesPage from '@/pages/Messages/MessagesPage';
+import ArtistAnalyticsPage from '@/pages/Artist/ArtistAnalyticsPage';
 import { ProtectedRoute } from './guards/ProtectedRoute';
 import { AdminProtectedRoute } from './guards/AdminProtectedRoute';
 import { ArtistProtectedRoute } from './guards/ArtistProtectedRoute';
@@ -56,6 +59,8 @@ export const AppRoutes: React.FC = () => {
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/library/liked" element={<LibraryPage />} />
           <Route path="/playlist/:id" element={<PlaylistPage />} />
+          <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/messages/:conversationId" element={<MessagesPage />} />
           <Route path="/profile/:username" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/premium" element={<PremiumPage />} />
@@ -66,6 +71,16 @@ export const AppRoutes: React.FC = () => {
           </Route>
           <Route element={<ArtistProtectedRoute />}>
             <Route path="/artist/studio" element={<ArtistStudioPage />} />
+            <Route path="/artist/analytics" element={<ArtistAnalyticsPage section="overview" />} />
+            <Route path="/artist/analytics/tracks" element={<ArtistAnalyticsPage section="tracks" />} />
+            <Route
+              path="/artist/analytics/tracks/:trackId"
+              element={<ArtistAnalyticsPage section="track-detail" />}
+            />
+            <Route
+              path="/artist/analytics/engagement"
+              element={<ArtistAnalyticsPage section="engagement" />}
+            />
           </Route>
         </Route>
 
@@ -90,6 +105,7 @@ export const AppRoutes: React.FC = () => {
               <Route path="playlists" element={<AdminPlaylistsPage />} />
               <Route path="playlists/:id" element={<AdminPlaylistDetailPage />} />
               <Route path="premium" element={<AdminPremiumSection />} />
+              <Route path="discounts" element={<AdminDiscountsPage />} />
               <Route path="backups" element={<AdminBackupsPage />} />
               <Route path="audit-logs" element={<AdminAuditLogsPage />} />
             </Route>

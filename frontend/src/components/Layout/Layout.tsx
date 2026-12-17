@@ -7,15 +7,18 @@ import { togglePlay, setProgress } from '../../store/playerSlice';
 import { setLikedSongIds } from '../../store/uiSlice';
 import { trackApi } from '../../api/track.api';
 import Sidebar from './Sidebar';
+import MobileNav from './MobileNav';
 import PlayerBar from '../Player/PlayerBar';
 import ExpandedPlayer from '../Player/ExpandedPlayer';
 import ContextMenu from '../Shared/ContextMenu';
 import PremiumUpgradeModal from '../Premium/PremiumUpgradeModal';
+import { useMessagingRealtime } from '../../hooks/useMessagingRealtime';
 import styles from './Layout.module.css';
 
 const Layout = () => {
   const audioRef = useRef<HTMLAudioElement>(null);
   useAudioPlayer(audioRef);
+  useMessagingRealtime();
 
   const isExpanded = useSelector((state: RootState) => state.player.isExpanded);
   const contextMenu = useSelector((state: RootState) => state.ui.contextMenu);
@@ -100,6 +103,11 @@ const Layout = () => {
           <PlayerBar />
         </footer>
       )}
+
+      {/* Mobile Bottom Navigation */}
+      <div className={styles.mobileNavArea}>
+        <MobileNav />
+      </div>
 
       {isExpanded && <ExpandedPlayer />}
 

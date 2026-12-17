@@ -239,6 +239,10 @@ export const Payment = sequelize.define(
     provider: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.TEXT, allowNull: false },
     amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    original_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: true },
+    discount_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    discount_id: { type: DataTypes.UUID, allowNull: true },
+    discount_code: { type: DataTypes.TEXT, allowNull: true },
     refunded_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
     currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
     reference_code: { type: DataTypes.TEXT, allowNull: false, unique: true },
@@ -353,6 +357,7 @@ export const ListeningEvent = sequelize.define(
     is_qualified_stream: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     completed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     skipped: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    completion_percentage: { type: DataTypes.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
     dedupe_key: { type: DataTypes.TEXT, allowNull: true },
   },
   { tableName: 'listening_events', timestamps: false },
@@ -430,6 +435,134 @@ export const PaymentWebhookEvent = sequelize.define(
     processed_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },
   { tableName: 'payment_webhook_events', timestamps: false },
+);
+
+export const Discount = sequelize.define(
+  'Discount',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    code: { type: DataTypes.TEXT, allowNull: false, unique: true },
+    description: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    discount_type: { type: DataTypes.TEXT, allowNull: false },
+    discount_value: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    min_purchase_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false, defaultValue: 0 },
+    max_discount_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: true },
+    max_total_redemptions: { type: DataTypes.INTEGER, allowNull: true },
+    max_redemptions_per_user: { type: DataTypes.INTEGER, allowNull: true, defaultValue: 1 },
+    starts_at: { type: DataTypes.DATE, allowNull: true },
+    expires_at: { type: DataTypes.DATE, allowNull: true },
+    is_active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+    is_archived: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    first_time_only: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    applicable_products: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: ['premium_monthly', 'premium_yearly'],
+    },
+    created_by: { type: DataTypes.UUID, allowNull: true },
+  },
+  { tableName: 'discounts', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const DiscountRedemption = sequelize.define(
+  'DiscountRedemption',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    discount_id: { type: DataTypes.UUID, allowNull: false },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    payment_id: { type: DataTypes.UUID, allowNull: true, unique: true },
+    subscription_id: { type: DataTypes.UUID, allowNull: true },
+    status: { type: DataTypes.TEXT, allowNull: false },
+    original_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    discount_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    final_amount: { type: DataTypes.DECIMAL(14, 2), allowNull: false },
+    currency: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'VND' },
+    reserved_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    reservation_expires_at: { type: DataTypes.DATE, allowNull: false },
+    confirmed_at: { type: DataTypes.DATE, allowNull: true },
+    released_at: { type: DataTypes.DATE, allowNull: true },
+    release_reason: { type: DataTypes.TEXT, allowNull: true },
+  },
+  {
+    tableName: 'discount_redemptions',
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+);
+
+export const TrackDailyAnalytics = sequelize.define(
+  'TrackDailyAnalytics',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    track_id: { type: DataTypes.UUID, allowNull: false },
+    analytics_date: { type: DataTypes.DATEONLY, allowNull: false },
+    total_plays: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    qualified_plays: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    unique_listeners: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    anonymous_sessions: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    total_listening_time: { type: DataTypes.BIGINT, allowNull: false, defaultValue: 0 },
+    likes: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    playlist_additions: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    completed_plays: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    skipped_plays: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  { tableName: 'track_daily_analytics', timestamps: false },
+);
+
+// ---------------------------------------------------------------------------
+// Real-time Messaging Models
+// ---------------------------------------------------------------------------
+
+export const Conversation = sequelize.define(
+  'Conversation',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    participant_pair_key: { type: DataTypes.TEXT, allowNull: true, unique: true },
+    last_message_id: { type: DataTypes.UUID, allowNull: true },
+    last_message_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  { tableName: 'conversations', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
+);
+
+export const ConversationParticipant = sequelize.define(
+  'ConversationParticipant',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    conversation_id: { type: DataTypes.UUID, allowNull: false },
+    user_id: { type: DataTypes.UUID, allowNull: false },
+    last_read_at: { type: DataTypes.DATE, allowNull: true },
+    last_read_message_id: { type: DataTypes.UUID, allowNull: true },
+    marked_unread: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    is_muted: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    is_pinned: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    is_archived: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    cleared_at: { type: DataTypes.DATE, allowNull: true },
+  },
+  {
+    tableName: 'conversation_participants',
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
+);
+
+export const Message = sequelize.define(
+  'Message',
+  {
+    id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
+    conversation_id: { type: DataTypes.UUID, allowNull: false },
+    sender_id: { type: DataTypes.UUID, allowNull: false },
+    message_type: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'TEXT' },
+    content: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    metadata_json: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    reply_to_message_id: { type: DataTypes.UUID, allowNull: true },
+    edited_at: { type: DataTypes.DATE, allowNull: true },
+    deleted_at: { type: DataTypes.DATE, allowNull: true },
+    deleted_for_user_ids: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  },
+  { tableName: 'messages', timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' },
 );
 
 // ---------------------------------------------------------------------------
@@ -519,6 +652,46 @@ SubscriptionHistory.belongsTo(UserSubscription, { foreignKey: 'subscription_id',
 Payment.hasMany(PaymentTransaction, { foreignKey: 'payment_id', as: 'transactions' });
 PaymentTransaction.belongsTo(Payment, { foreignKey: 'payment_id', as: 'payment' });
 
+Conversation.hasMany(ConversationParticipant, { foreignKey: 'conversation_id', as: 'participants' });
+ConversationParticipant.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+
+User.hasMany(ConversationParticipant, { foreignKey: 'user_id', as: 'conversationMemberships' });
+ConversationParticipant.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+Conversation.hasMany(Message, { foreignKey: 'conversation_id', as: 'messages' });
+Message.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+
+User.hasMany(Message, { foreignKey: 'sender_id', as: 'sentMessages' });
+Message.belongsTo(User, { foreignKey: 'sender_id', as: 'sender' });
+
+Message.belongsTo(Message, { foreignKey: 'reply_to_message_id', as: 'replyTo' });
+
+Discount.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+Discount.hasMany(DiscountRedemption, { foreignKey: 'discount_id', as: 'redemptions' });
+DiscountRedemption.belongsTo(Discount, { foreignKey: 'discount_id', as: 'discount' });
+DiscountRedemption.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+DiscountRedemption.belongsTo(Payment, { foreignKey: 'payment_id', as: 'payment' });
+DiscountRedemption.belongsTo(UserSubscription, { foreignKey: 'subscription_id', as: 'subscription' });
+Payment.belongsTo(Discount, { foreignKey: 'discount_id', as: 'discount' });
+Payment.hasOne(DiscountRedemption, { foreignKey: 'payment_id', as: 'discountRedemption' });
+
+Track.hasMany(TrackDailyAnalytics, { foreignKey: 'track_id', as: 'dailyAnalytics' });
+TrackDailyAnalytics.belongsTo(Track, { foreignKey: 'track_id', as: 'track' });
+
+Conversation.hasMany(ConversationParticipant, { foreignKey: 'conversation_id', as: 'participants' });
+ConversationParticipant.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+
+User.hasMany(ConversationParticipant, { foreignKey: 'user_id', as: 'conversationMemberships' });
+ConversationParticipant.belongsTo(User, { foreignKey: 'user_id', as: 'user' });
+
+Conversation.hasMany(Message, { foreignKey: 'conversation_id', as: 'messages' });
+Message.belongsTo(Conversation, { foreignKey: 'conversation_id', as: 'conversation' });
+
+User.hasMany(Message, { foreignKey: 'sender_id', as: 'sentMessages' });
+Message.belongsTo(User, { foreignKey: 'sender_id', as: 'sender' });
+
+Message.belongsTo(Message, { foreignKey: 'reply_to_message_id', as: 'replyTo' });
+
 export const models = {
   User,
   Profile,
@@ -543,8 +716,17 @@ export const models = {
   DatabaseBackup,
   ListeningEvent,
   TrackStat,
+  TrackDailyAnalytics,
   AdminAuditLog,
   SubscriptionHistory,
   PaymentTransaction,
   PaymentWebhookEvent,
+  Discount,
+  DiscountRedemption,
+  Conversation,
+  ConversationParticipant,
+  Message,
+  Conversation,
+  ConversationParticipant,
+  Message,
 };

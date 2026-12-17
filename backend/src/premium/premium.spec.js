@@ -376,7 +376,11 @@ describe('Single-Plan Subscription Lifecycle & Entitlements', () => {
     jest.spyOn(Payment, 'update').mockResolvedValueOnce([2]);
 
     const summary = await jobs.runMaintenanceSweep();
-    expect(summary).toEqual({ expiredSubscriptions: 1, expiredPayments: 2 });
+    expect(summary).toEqual({
+      expiredSubscriptions: 1,
+      expiredPayments: 2,
+      releasedReservations: 0,
+    });
   });
 
   it('blocks Free user from Premium-only stream and blocks non-admin on AdminPremiumController', async () => {

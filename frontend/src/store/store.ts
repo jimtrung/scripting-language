@@ -3,12 +3,14 @@ import { useDispatch, useSelector, type TypedUseSelectorHook } from 'react-redux
 import playerReducer from './slices/playerSlice';
 import uiReducer from './slices/uiSlice';
 import homeDataReducer from './slices/homeDataSlice';
+import messagingReducer from './slices/messagingSlice';
 
 export const store = configureStore({
   reducer: {
     player: playerReducer,
     ui: uiReducer,
     homeData: homeDataReducer,
+    messaging: messagingReducer,
   },
 });
 

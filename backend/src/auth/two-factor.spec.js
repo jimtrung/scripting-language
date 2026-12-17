@@ -27,7 +27,7 @@ import {
 } from './jwt-auth.guard';
 import { createRateLimiter, resetRateLimiters } from '../security/rate-limit';
 import { createCsrfMiddleware, CSRF_COOKIE_NAME } from '../security/csrf.middleware';
-import { User, UserTwoFactor, UserRecoveryCode } from '../database/models';
+import { User, UserTwoFactor, UserRecoveryCode, RefreshToken } from '../database/models';
 import * as orm from '../database/orm';
 import * as pool from '../database/pool';
 
@@ -436,19 +436,12 @@ describe('Google Authenticator TOTP 2FA — Comprehensive Security & Flow Suite'
       };
       const authService = new AuthService(twoFactorService, sessionService);
 
-      // Mock pool.query for signin user lookup & refresh token insert
-      jest.spyOn(pool, 'query').mockImplementation(async (sql) => {
-        if (sql.includes('FROM users WHERE username')) {
-          return { rows: [dbUsers.get(userId)] };
-        }
-        if (sql.includes('FROM users WHERE id')) {
-          return { rows: [dbUsers.get(userId)] };
-        }
-        if (sql.includes('INSERT INTO refresh_tokens')) {
-          return { rows: [] };
-        }
-        return { rows: [] };
+      // Mock Sequelize models for signin user lookup & refresh token insert
+      jest.spyOn(User, 'findOne').mockImplementation(async ({ where }) => {
+        if (where?.username === 'alice') return dbUsers.get(userId);
+        return null;
       });
+      jest.spyOn(RefreshToken, 'create').mockResolvedValue({});
 
       // Enable 2FA for Alice
       const setup = await twoFactorService.beginSetup(userId);
@@ -536,11 +529,7 @@ describe('Google Authenticator TOTP 2FA — Comprehensive Security & Flow Suite'
         }),
       };
 
-      jest.spyOn(pool, 'query').mockImplementation(async (sql) => {
-        if (sql.includes('FROM users WHERE id')) return { rows: [dbUsers.get(userId)] };
-        if (sql.includes('INSERT INTO refresh_tokens')) return { rows: [] };
-        return { rows: [] };
-      });
+      jest.spyOn(RefreshToken, 'create').mockResolvedValue({});
 
       const controller = new AuthController(
         authService,

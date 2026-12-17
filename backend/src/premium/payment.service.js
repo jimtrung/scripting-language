@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import {
   Injectable,
+  Dependencies,
+  Optional,
   BadRequestException,
   NotFoundException,
   ForbiddenException,
@@ -17,6 +19,7 @@ import {
 } from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
 import { getPaymentProvider } from './payment-provider';
+import { DiscountService } from './discount.service';
 import { logSecurityEvent } from '../security/security-logger';
 import { sendEmail } from '../auth/mailer';
 
@@ -48,17 +51,24 @@ export function computePeriodEnd(startDate, billingInterval) {
 }
 
 @Injectable()
+@Dependencies([Optional(), DiscountService])
 export class PaymentService {
+  constructor(discountService) {
+    this.discountService = discountService || new DiscountService();
+  }
+
   async createPayment({
     userId,
     subscriptionId = null,
     planId = null,
+    productCode = null,
     billingInterval = 'monthly',
     provider = 'vnpay',
     amount,
     currency = 'VND',
     description = 'Resonance Premium Subscription',
     idempotencyKey = null,
+    discountCode = null,
   }) {
     if (!isUuid(userId)) {
       throw new BadRequestException('Valid userId is required');
@@ -85,66 +95,237 @@ export class PaymentService {
     const expiresAt = new Date(
       Date.now() + (PAYMENT_TTL_MS[provider] || 15 * 60 * 1000),
     );
+    const cleanDiscountCode =
+      typeof discountCode === 'string' && discountCode.trim() ? discountCode.trim() : null;
 
-    const providerImpl = getPaymentProvider(provider);
-    const providerResult = await providerImpl.createPayment({
-      paymentId,
-      referenceCode,
-      amount: numericAmount,
-      currency,
-      description,
-    });
+    if (!cleanDiscountCode) {
+      const providerImpl = getPaymentProvider(provider);
+      const providerResult = await providerImpl.createPayment({
+        paymentId,
+        referenceCode,
+        amount: numericAmount,
+        currency,
+        description,
+      });
 
-    const inserted = await withOrmTransaction(async (transaction) => {
-      const payModel = await Payment.create(
-        {
-          id: paymentId,
-          user_id: userId,
-          subscription_id: subscriptionId,
-          plan_id: planId,
-          billing_interval: billingInterval,
-          provider,
-          status: 'Pending',
-          amount: numericAmount,
+      const inserted = await withOrmTransaction(async (transaction) => {
+        const payModel = await Payment.create(
+          {
+            id: paymentId,
+            user_id: userId,
+            subscription_id: subscriptionId,
+            plan_id: planId,
+            billing_interval: billingInterval,
+            provider,
+            status: 'Pending',
+            amount: numericAmount,
+            original_amount: numericAmount,
+            discount_amount: 0,
+            discount_id: null,
+            discount_code: null,
+            currency,
+            reference_code: referenceCode,
+            idempotency_key: idempotencyKey || null,
+            provider_order_id: providerResult.providerOrderId || referenceCode,
+            checkout_url: providerResult.checkoutUrl || null,
+            qr_code_url: providerResult.qrCodeUrl || null,
+            bank_info: providerResult.bankInfo || {},
+            description,
+            expires_at: expiresAt,
+          },
+          { transaction },
+        );
+
+        await PaymentTransaction.create(
+          {
+            payment_id: paymentId,
+            transaction_type: 'charge',
+            provider,
+            amount: numericAmount,
+            currency,
+            status: 'Pending',
+            raw_payload: { referenceCode, expiresAt },
+          },
+          { transaction },
+        );
+
+        return toPlain(payModel);
+      });
+
+      logSecurityEvent('payment_created', {
+        paymentId: inserted.id,
+        userId,
+        provider,
+        amount: numericAmount,
+        currency,
+        referenceCode,
+      });
+
+      return inserted;
+    }
+
+    // With discount code: atomically reserve discount + create payment inside a DB transaction
+    const resolvedProductCode =
+      productCode ||
+      (String(billingInterval || 'monthly').toLowerCase() === 'yearly' ||
+      String(billingInterval || 'monthly').toLowerCase() === 'annual'
+        ? 'premium_yearly'
+        : 'premium_monthly');
+
+    const { payment: reservedPayment, reservation } = await withOrmTransaction(
+      async (transaction) => {
+        const res = await this.discountService.reserveDiscountForCheckout({
+          code: cleanDiscountCode,
+          userId,
+          productCode: resolvedProductCode,
+          originalAmount: numericAmount,
           currency,
-          reference_code: referenceCode,
-          idempotency_key: idempotencyKey || null,
+          paymentId,
+          subscriptionId,
+          reservationExpiresAt: expiresAt,
+          transaction,
+        });
+
+        const isFreeCheckout = res.finalAmount <= 0;
+        const now = new Date();
+
+        const payModel = await Payment.create(
+          {
+            id: paymentId,
+            user_id: userId,
+            subscription_id: subscriptionId,
+            plan_id: planId,
+            billing_interval: billingInterval,
+            provider,
+            status: isFreeCheckout ? 'Succeeded' : 'Pending',
+            amount: res.finalAmount,
+            original_amount: res.originalAmount,
+            discount_amount: res.discountAmount,
+            discount_id: res.discount.id,
+            discount_code: res.discount.code,
+            currency,
+            reference_code: referenceCode,
+            idempotency_key: idempotencyKey || null,
+            provider_order_id: referenceCode,
+            checkout_url: null,
+            qr_code_url: null,
+            bank_info: isFreeCheckout ? { mode: 'full_discount' } : {},
+            description,
+            expires_at: expiresAt,
+            paid_at: isFreeCheckout ? now : null,
+          },
+          { transaction },
+        );
+
+        await PaymentTransaction.create(
+          {
+            payment_id: paymentId,
+            transaction_type: 'charge',
+            provider,
+            amount: res.finalAmount,
+            currency,
+            status: isFreeCheckout ? 'Succeeded' : 'Pending',
+            raw_payload: {
+              referenceCode,
+              expiresAt,
+              discountCode: res.discount.code,
+              originalAmount: res.originalAmount,
+              discountAmount: res.discountAmount,
+              finalAmount: res.finalAmount,
+            },
+          },
+          { transaction },
+        );
+
+        const plainPay = toPlain(payModel);
+        if (isFreeCheckout) {
+          await this.discountService.confirmRedemptionForPayment(paymentId, transaction);
+          if (subscriptionId) {
+            await this._activateSubscription(transaction, plainPay, now);
+          }
+        }
+
+        return { payment: plainPay, reservation: res };
+      },
+    );
+
+    if (reservedPayment.status === 'Succeeded') {
+      logSecurityEvent('payment_created', {
+        paymentId: reservedPayment.id,
+        userId,
+        provider,
+        amount: 0,
+        originalAmount: reservation.originalAmount,
+        discountAmount: reservation.discountAmount,
+        discountCode: reservation.discount.code,
+        currency,
+        referenceCode,
+      });
+      return reservedPayment;
+    }
+
+    // Call external payment gateway outside the DB lock with the server-calculated finalAmount
+    try {
+      const providerImpl = getPaymentProvider(provider);
+      const providerResult = await providerImpl.createPayment({
+        paymentId,
+        referenceCode,
+        amount: reservation.finalAmount,
+        currency,
+        description,
+      });
+
+      await Payment.update(
+        {
           provider_order_id: providerResult.providerOrderId || referenceCode,
           checkout_url: providerResult.checkoutUrl || null,
           qr_code_url: providerResult.qrCodeUrl || null,
           bank_info: providerResult.bankInfo || {},
-          description,
-          expires_at: expiresAt,
+          updated_at: new Date(),
         },
-        { transaction },
+        { where: { id: paymentId } },
       );
 
-      await PaymentTransaction.create(
-        {
-          payment_id: paymentId,
-          transaction_type: 'charge',
-          provider,
-          amount: numericAmount,
-          currency,
-          status: 'Pending',
-          raw_payload: { referenceCode, expiresAt },
-        },
-        { transaction },
-      );
+      const finalPayment = {
+        ...reservedPayment,
+        provider_order_id: providerResult.providerOrderId || referenceCode,
+        checkout_url: providerResult.checkoutUrl || null,
+        qr_code_url: providerResult.qrCodeUrl || null,
+        bank_info: providerResult.bankInfo || {},
+      };
 
-      return toPlain(payModel);
-    });
+      logSecurityEvent('payment_created', {
+        paymentId: finalPayment.id,
+        userId,
+        provider,
+        amount: reservation.finalAmount,
+        originalAmount: reservation.originalAmount,
+        discountAmount: reservation.discountAmount,
+        discountCode: reservation.discount.code,
+        currency,
+        referenceCode,
+      });
 
-    logSecurityEvent('payment_created', {
-      paymentId: inserted.id,
-      userId,
-      provider,
-      amount: numericAmount,
-      currency,
-      referenceCode,
-    });
-
-    return inserted;
+      return finalPayment;
+    } catch (providerErr) {
+      await withOrmTransaction(async (transaction) => {
+        await Payment.update(
+          {
+            status: 'Failed',
+            failure_reason: providerErr?.message || 'Payment provider initialization failed',
+            updated_at: new Date(),
+          },
+          { where: { id: paymentId }, transaction },
+        );
+        await this.discountService.releaseRedemptionForPayment(
+          paymentId,
+          providerErr?.message || 'Provider creation failed',
+          transaction,
+          'released',
+        );
+      }).catch(() => {});
+      throw providerErr;
+    }
   }
 
   async getPaymentById(paymentId, actor) {
@@ -179,6 +360,9 @@ export class PaymentService {
         { where: { id: paymentId, status: 'Pending' } },
       );
       if (updatedCount > 0) {
+        await this.discountService
+          .releaseRedemptionForPayment(paymentId, 'Payment expired', undefined, 'expired')
+          .catch(() => {});
         return { ...payment, status: 'Expired' };
       }
     }
@@ -578,17 +762,32 @@ export class PaymentService {
       );
 
       let activatedSubscription = null;
-      if (status === 'Succeeded' && payment.subscription_id) {
-        activatedSubscription = await this._activateSubscription(
-          transaction,
-          updatedPayment,
-          resolvedPaidAt,
-        );
-      } else if (status !== 'Succeeded' && payment.subscription_id) {
-        await UserSubscription.update(
-          { status: 'Expired', updated_at: now },
-          { where: { id: payment.subscription_id, status: 'Pending' }, transaction },
-        );
+      if (status === 'Succeeded') {
+        if (payment.discount_id) {
+          await this.discountService.confirmRedemptionForPayment(payment.id, transaction);
+        }
+        if (payment.subscription_id) {
+          activatedSubscription = await this._activateSubscription(
+            transaction,
+            updatedPayment,
+            resolvedPaidAt,
+          );
+        }
+      } else {
+        if (payment.discount_id) {
+          await this.discountService.releaseRedemptionForPayment(
+            payment.id,
+            failureReason || `Payment ${status}`,
+            transaction,
+            status === 'Expired' ? 'expired' : 'released',
+          );
+        }
+        if (payment.subscription_id) {
+          await UserSubscription.update(
+            { status: 'Expired', updated_at: now },
+            { where: { id: payment.subscription_id, status: 'Pending' }, transaction },
+          );
+        }
       }
 
       return {
