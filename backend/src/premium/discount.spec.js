@@ -20,7 +20,7 @@ import {
 import { DiscountService, computeDiscountAmounts } from './discount.service';
 import { AdminDiscountController } from './discount.controller';
 import { PaymentService } from './payment.service';
-import { VnpayPaymentProvider } from './payment-provider';
+import { MomoPaymentProvider } from './payment-provider';
 import { PremiumJobsService } from './premium-jobs.service';
 import { getJwtSecret, getJwtIssuer, getJwtAudience } from '../auth/jwt-auth.guard';
 
@@ -297,10 +297,11 @@ describe('Discount Management & Redemption Lifecycle', () => {
       ).rejects.toThrow(/redemption limit/i);
     });
 
-    it('confirms redemption on verified VNPay success and releases on failure', async () => {
-      process.env.VNPAY_TMN_CODE = 'TEST_TMN';
-      process.env.VNPAY_HASH_SECRET = 'test_secret_key_123456';
-      const vnpay = new VnpayPaymentProvider();
+    it('confirms redemption on verified MoMo success and releases on cancellation', async () => {
+      process.env.MOMO_PARTNER_CODE = 'MOMO_TEST_PARTNER';
+      process.env.MOMO_ACCESS_KEY = 'momo_test_access_key';
+      process.env.MOMO_SECRET_KEY = 'test_secret_key_123456';
+      const momo = new MomoPaymentProvider();
       const paymentService = new PaymentService(discountService);
       const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
       jest.spyOn(sequelize, 'transaction').mockImplementation(async (cb) => cb(fakeTx));
@@ -332,7 +333,7 @@ describe('Discount Management & Redemption Lifecycle', () => {
         subscription_id: SUB_ID,
         plan_id: 'plan-1',
         billing_interval: 'monthly',
-        provider: 'vnpay',
+        provider: 'momo',
         status,
         amount: 39000,
         currency: 'VND',
@@ -353,33 +354,56 @@ describe('Discount Management & Redemption Lifecycle', () => {
       });
 
       // 1. Payment success confirms discount redemption
-      jest.spyOn(Payment, 'findOne').mockResolvedValueOnce(makePaymentModel('Pending'));
-      const okParams = {
-        vnp_TxnRef: 'RESDISC01',
-        vnp_Amount: '3900000',
-        vnp_CurrCode: 'VND',
-        vnp_ResponseCode: '00',
-        vnp_TransactionStatus: '00',
-        vnp_TransactionNo: '99001',
+      jest
+        .spyOn(Payment, 'findOne')
+        .mockResolvedValueOnce(makePaymentModel('Pending'))
+        .mockResolvedValueOnce(null);
+      const okPayload = {
+        partnerCode: 'MOMO_TEST_PARTNER',
+        orderId: 'RESDISC01',
+        requestId: 'RESDISC01-1',
+        amount: 39000,
+        orderInfo: 'Resonance Premium',
+        orderType: 'momo_wallet',
+        transId: 99001,
+        resultCode: 0,
+        message: 'Successful.',
+        payType: 'qr',
+        responseTime: 1765000000000,
+        extraData: '',
       };
-      okParams.vnp_SecureHash = vnpay.buildSecureHash(okParams, process.env.VNPAY_HASH_SECRET);
-      const okRes = await paymentService.handleVnpayIpn(okParams);
+      okPayload.signature = momo.buildCallbackSignature(
+        okPayload,
+        process.env.MOMO_ACCESS_KEY,
+        process.env.MOMO_SECRET_KEY,
+      );
+      const okRes = await paymentService.handleMomoCallback(okPayload);
       expect(okRes.status).toBe('Succeeded');
       expect(confirmSpy).toHaveBeenCalledWith(PAYMENT_ID, fakeTx);
 
-      // 2. Payment failure releases discount reservation
+      // 2. Payment cancellation releases discount reservation
       jest.spyOn(Payment, 'findOne').mockResolvedValueOnce(makePaymentModel('Pending'));
-      const failParams = {
-        vnp_TxnRef: 'RESDISC01',
-        vnp_Amount: '3900000',
-        vnp_CurrCode: 'VND',
-        vnp_ResponseCode: '24',
-        vnp_TransactionStatus: '24',
-        vnp_TransactionNo: '99002',
+      const cancelPayload = {
+        partnerCode: 'MOMO_TEST_PARTNER',
+        orderId: 'RESDISC01',
+        requestId: 'RESDISC01-2',
+        amount: 39000,
+        orderInfo: 'Resonance Premium',
+        orderType: 'momo_wallet',
+        transId: 99002,
+        resultCode: 1006,
+        message: 'User cancelled',
+        payType: 'qr',
+        responseTime: 1765000000000,
+        extraData: '',
       };
-      failParams.vnp_SecureHash = vnpay.buildSecureHash(failParams, process.env.VNPAY_HASH_SECRET);
-      const failRes = await paymentService.handleVnpayIpn(failParams);
-      expect(failRes.status).toBe('Cancelled');
+      cancelPayload.signature = momo.buildCallbackSignature(
+        cancelPayload,
+        process.env.MOMO_ACCESS_KEY,
+        process.env.MOMO_SECRET_KEY,
+      );
+      const cancelRes = await paymentService.handleMomoCallback(cancelPayload);
+      expect(cancelRes.status).toBe('Cancelled');
       expect(releaseSpy).toHaveBeenCalledWith(PAYMENT_ID, expect.any(String), fakeTx, 'released');
     });
 

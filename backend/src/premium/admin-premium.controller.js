@@ -79,7 +79,7 @@ export class AdminPremiumController {
   @HttpCode(HttpStatus.OK)
   async reconcilePayment(id, body, req) {
     const actor = await requireRole(req, ['admin']);
-    return this.paymentService.reconcileBankTransfer(id, actor, {
+    return this.paymentService.reconcilePayment(id, actor, {
       providerTransId: body?.providerTransId || null,
       note: body?.notes || body?.note || '',
       paidAt: body?.paid_at || body?.paidAt || null,

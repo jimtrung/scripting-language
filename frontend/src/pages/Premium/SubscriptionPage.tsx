@@ -413,7 +413,10 @@ const SubscriptionPage = () => {
               }}
             >
               <option value="">{t('subscription.allProviders')}</option>
-              <option value="vnpay">{t('checkout.vnpayTitle')}</option>
+              <option value="sepay">
+                {t('checkout.sepayTitle', { defaultValue: 'Bank Transfer (SePay VietQR)' })}
+              </option>
+              <option value="momo">{t('checkout.momoTitle')}</option>
             </select>
 
             <select
@@ -453,11 +456,11 @@ const SubscriptionPage = () => {
                         {p.billingInterval === 'yearly' ? t('premium.yearly') : t('premium.monthly')})
                       </td>
                       <td>
-                        {p.provider === 'vnpay'
-                          ? t('checkout.vnpayTitle')
+                        {p.provider === 'sepay'
+                          ? t('checkout.sepayTitle', { defaultValue: 'Bank Transfer (SePay VietQR)' })
                           : p.provider === 'momo'
                           ? t('checkout.momoTitle')
-                          : t('checkout.vietqrTitle')}
+                          : p.provider}
                       </td>
                       <td>{formatVnd(p.amount)}</td>
                       <td>

@@ -198,7 +198,7 @@ func newMockNestJSServer(t *testing.T) *httptest.Server {
 			pid := uuid.NewString()
 			paymentsToUser[pid] = uid
 			w.WriteHeader(http.StatusCreated)
-			_, _ = fmt.Fprintf(w, `{"subscription":{"id":"%s","status":"Pending"},"payment":{"id":"%s","status":"Pending","reference_code":"REF-%s","amount":59000,"provider":"vnpay"}}`, uuid.NewString(), pid, pid[:6])
+			_, _ = fmt.Fprintf(w, `{"subscription":{"id":"%s","status":"Pending"},"payment":{"id":"%s","status":"Pending","reference_code":"REF-%s","amount":59000,"provider":"momo"}}`, uuid.NewString(), pid, pid[:6])
 
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/admin/payments/") && strings.HasSuffix(r.URL.Path, "/reconcile"):
 			if tok != "admin-tok" {

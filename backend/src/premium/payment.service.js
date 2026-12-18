@@ -5,6 +5,7 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Op, isUuid, withOrmTransaction } from '../database/orm';
 import {
@@ -17,15 +18,18 @@ import {
   SubscriptionHistory,
 } from '../database/models';
 import { parseOptionalTimestamp } from '../database/timestamp';
-import { getPaymentProvider } from './payment-provider';
+import {
+  getPaymentProvider,
+  SUPPORTED_PAYMENT_PROVIDERS,
+  maskAccountNumber,
+} from './payment-provider';
 import { DiscountService } from './discount.service';
 import { logSecurityEvent } from '../security/security-logger';
 import { sendEmail } from '../auth/mailer';
 
 const PAYMENT_TTL_MS = {
-  vnpay: 15 * 60 * 1000,
   momo: 15 * 60 * 1000,
-  bank_transfer: 30 * 60 * 1000,
+  sepay: 30 * 60 * 1000,
 };
 
 function toPlain(item) {
@@ -33,9 +37,13 @@ function toPlain(item) {
 }
 
 function generateReferenceCode() {
-  const ts = Date.now().toString(36).toUpperCase();
-  const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
-  return `RES${ts}${rand}`;
+  const prefix = (process.env.SEPAY_PAYMENT_CODE_PREFIX || 'RES')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '') || 'RES';
+  // Fixed-length 10-char uppercase alphanumeric suffix (fits SePay payment-code structure min=max)
+  const rand = crypto.randomBytes(5).toString('hex').toUpperCase();
+  return `${prefix}${rand}`;
 }
 
 export function computePeriodEnd(startDate, billingInterval) {
@@ -62,7 +70,7 @@ export class PaymentService {
     planId = null,
     productCode = null,
     billingInterval = 'monthly',
-    provider = 'vnpay',
+    provider = 'momo',
     amount,
     currency = 'VND',
     description = 'Resonance Premium Subscription',
@@ -72,9 +80,13 @@ export class PaymentService {
     if (!isUuid(userId)) {
       throw new BadRequestException('Valid userId is required');
     }
-    if (!['vnpay', 'momo', 'bank_transfer'].includes(provider)) {
-      throw new BadRequestException('Unsupported payment provider');
+    const normalizedProvider = String(provider || 'sepay').trim().toLowerCase();
+    if (!SUPPORTED_PAYMENT_PROVIDERS.includes(normalizedProvider)) {
+      throw new BadRequestException(
+        'Unsupported payment provider. Supported providers: momo, sepay.',
+      );
     }
+    provider = normalizedProvider;
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount < 0) {
       throw new BadRequestException('Payment amount must be a non-negative number');
@@ -487,52 +499,6 @@ export class PaymentService {
     };
   }
 
-  async handleVnpayIpn(params) {
-    const provider = getPaymentProvider('vnpay');
-    const sigCheck = provider.verifyCallback(params);
-    const eventId = `vnpay:${params?.vnp_TxnRef || 'unknown'}:${params?.vnp_TransactionNo || params?.vnp_PayDate || 'none'}`;
-
-    if (!sigCheck.valid) {
-      logSecurityEvent(
-        'payment_webhook_invalid_signature',
-        { provider: 'vnpay', eventId, reason: sigCheck.reason },
-        'high',
-      );
-      throw new BadRequestException(sigCheck.reason || 'Invalid VNPay signature');
-    }
-
-    const responseCode = String(params.vnp_ResponseCode || '');
-    const transStatus = String(params.vnp_TransactionStatus || responseCode);
-    const succeeded = responseCode === '00' && transStatus === '00';
-    const mappedStatus = succeeded
-      ? 'Succeeded'
-      : responseCode === '24'
-        ? 'Cancelled'
-        : 'Failed';
-
-    const amountVnd = Number(params.vnp_Amount || 0) / 100;
-
-    const outcome = await this._processVerifiedCallback({
-      provider: 'vnpay',
-      eventId,
-      referenceCode: params.vnp_TxnRef,
-      providerTransId: String(params.vnp_TransactionNo || ''),
-      amount: amountVnd,
-      currency: params.vnp_CurrCode || 'VND',
-      status: mappedStatus,
-      failureReason: succeeded
-        ? null
-        : `VNPay responseCode=${responseCode}`,
-      rawPayload: params,
-    });
-
-    return {
-      ...outcome,
-      RspCode: outcome.duplicate ? '02' : '00',
-      Message: outcome.duplicate ? 'Order already confirmed' : 'Confirm Success',
-    };
-  }
-
   async handleMomoCallback(payload) {
     const provider = getPaymentProvider('momo');
     const sigCheck = provider.verifyCallback(payload);
@@ -567,35 +533,319 @@ export class PaymentService {
     });
   }
 
-  async handleBankWebhook(payload, signatureHeader) {
-    const provider = getPaymentProvider('bank_transfer');
-    const sigCheck = provider.verifyCallback(payload, signatureHeader);
-    const eventId = `bank:${payload?.eventId || payload?.providerTransId || payload?.referenceCode}`;
+  /**
+   * Handle SePay Webhook (POST /api/payments/webhook/sepay).
+   * Follows .agents/skills/sepay/references/webhook.md & integration-design.md:
+   * - Authenticates via HMAC-SHA256 (X-SePay-Signature + X-SePay-Timestamp over rawBody)
+   *   or API Key (Authorization: Apikey <SEPAY_WEBHOOK_SECRET>). Fails closed on empty secret -> 401.
+   * - Deduplicates on SePay payload `id` (`sepay:<id>`), repeating the stored verdict on replays.
+   * - Matches ONLY on `payload.code` (case-insensitive) — never regex-parses `content`.
+   * - Verifies `transferType === 'in'`, expected receiving account (if configured), exact integer VND
+   *   amount, non-expired status, and unique provider transaction ID.
+   * - Uses conditional atomic update (`WHERE id = ? AND status = 'Pending' AND amount = ?`).
+   * - Replies 200 `{ success: true }` ONLY when this transfer moved the order to Succeeded;
+   *   replies 200 `{ success: false }` for unmatched / wrong-amount / expired / second-payment transfers
+   *   so my.sepay.vn labels them "Thất bại" for review without retrying.
+   */
+  async handleSepayWebhook(payload, { headers = {}, rawBody = null } = {}) {
+    const provider = getPaymentProvider('sepay');
+    const authCheck = provider.verifyCallback({ headers, rawBody });
 
-    if (!sigCheck.valid) {
+    if (!authCheck.valid) {
       logSecurityEvent(
         'payment_webhook_invalid_signature',
-        { provider: 'bank_transfer', eventId, reason: sigCheck.reason },
+        { provider: 'sepay', reason: authCheck.reason },
         'high',
       );
-      throw new BadRequestException(sigCheck.reason || 'Invalid signature');
+      throw new UnauthorizedException(authCheck.reason || 'Unauthorized SePay webhook');
     }
 
-    const status = payload.status === 'Succeeded' ? 'Succeeded' : 'Failed';
-    return this._processVerifiedCallback({
-      provider: 'bank_transfer',
-      eventId,
-      referenceCode: payload.referenceCode,
-      providerTransId: String(payload.providerTransId || ''),
-      amount: Number(payload.amount),
-      currency: payload.currency || 'VND',
-      status,
-      failureReason: status === 'Succeeded' ? null : payload.message || 'Transfer failed',
-      rawPayload: payload,
+    if (!payload || typeof payload !== 'object') {
+      throw new BadRequestException('Invalid SePay webhook payload');
+    }
+
+    const sepayId =
+      payload.id !== undefined && payload.id !== null && String(payload.id).trim() !== ''
+        ? String(payload.id).trim()
+        : null;
+    if (!sepayId) {
+      throw new BadRequestException('Missing SePay transaction id');
+    }
+
+    const eventId = `sepay:${sepayId}`;
+    const bankRef =
+      typeof payload.referenceCode === 'string' && payload.referenceCode.trim()
+        ? payload.referenceCode.trim()
+        : null;
+    const transferType = String(payload.transferType || '').trim().toLowerCase();
+    const rawCode = typeof payload.code === 'string' && payload.code.trim() ? payload.code.trim().toUpperCase() : null;
+    const transferAmount = Number(payload.transferAmount);
+    const maskedAccount = maskAccountNumber(payload.accountNumber);
+
+    // Parse Vietnam time (UTC+7) transactionDate: "YYYY-MM-DD HH:mm:ss"
+    let paidAt = null;
+    if (typeof payload.transactionDate === 'string' && payload.transactionDate.trim()) {
+      const rawDate = payload.transactionDate.trim();
+      paidAt = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(rawDate)
+        ? `${rawDate.replace(' ', 'T')}+07:00`
+        : rawDate;
+    }
+    const effectivePaidAt = parseOptionalTimestamp(paidAt) ? new Date(parseOptionalTimestamp(paidAt)) : new Date();
+
+    const cfg = provider.getConfig();
+    const expectedAccount = cfg.accountNumber ? cfg.accountNumber.replace(/\s+/g, '') : '';
+    const incomingAccount = String(payload.accountNumber || '').replace(/\s+/g, '');
+
+    const result = await withOrmTransaction(async (transaction) => {
+      // 1. Idempotency check on SePay event id — repeat exact stored verdict on replay
+      const existingEvent = await PaymentWebhookEvent.findOne({
+        where: { event_id: eventId },
+        transaction,
+      });
+      if (existingEvent) {
+        const plainEvt = toPlain(existingEvent);
+        const storedVerdict = Boolean(plainEvt?.payload?.__verdict);
+        return {
+          success: storedVerdict,
+          duplicate: true,
+          status: storedVerdict ? 'already_processed_paid' : 'already_processed_unmatched',
+        };
+      }
+
+      const recordUnmatched = async (reason, paymentId = null) => {
+        const auditPayload = {
+          ...payload,
+          __verdict: false,
+          __status: 'unmatched',
+          __reason: reason,
+          __bankReferenceCode: bankRef,
+        };
+        try {
+          await PaymentWebhookEvent.create(
+            {
+              provider: 'sepay',
+              event_id: eventId,
+              payment_id: paymentId,
+              signature_valid: true,
+              payload: auditPayload,
+            },
+            { transaction },
+          );
+        } catch (err) {
+          if (err?.name === 'SequelizeUniqueConstraintError') {
+            return { success: false, duplicate: true, status: 'already_processed_unmatched' };
+          }
+          throw err;
+        }
+        logSecurityEvent(
+          'payment_webhook_unmatched',
+          {
+            provider: 'sepay',
+            eventId,
+            paymentId,
+            code: rawCode,
+            amount: Number.isFinite(transferAmount) ? Math.round(transferAmount) : null,
+            account: maskedAccount,
+            reason,
+          },
+          'warn',
+        );
+        return { success: false, duplicate: false, status: 'unmatched', reason };
+      };
+
+      // 2. Validate transfer direction, receiving account, payment code, and positive integer amount
+      if (transferType !== 'in') {
+        return recordUnmatched('non_incoming_transfer');
+      }
+      if (expectedAccount && incomingAccount && incomingAccount !== expectedAccount) {
+        return recordUnmatched('unexpected_receiving_account');
+      }
+      if (!rawCode) {
+        return recordUnmatched('missing_payment_code');
+      }
+      if (!Number.isFinite(transferAmount) || transferAmount <= 0) {
+        return recordUnmatched('invalid_transfer_amount');
+      }
+
+      // 3. Look up order by code (case-insensitive) inside transaction with row lock
+      const paymentModel = await Payment.findOne({
+        where: { reference_code: { [Op.iLike]: rawCode } },
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (!paymentModel) {
+        return recordUnmatched('unknown_payment_reference');
+      }
+      const payment = toPlain(paymentModel);
+
+      // 4. Already paid (second transfer for a paid order) -> store unmatched, reply success: false
+      if (payment.status === 'Succeeded') {
+        return recordUnmatched('order_already_paid', payment.id);
+      }
+
+      // 5. Expired or cancelled order -> follow recommended policy (store unmatched, reply success: false)
+      const isExpiredByTime =
+        payment.status === 'Pending' &&
+        payment.expires_at &&
+        new Date(payment.expires_at).getTime() <= effectivePaidAt.getTime();
+      if (payment.status === 'Expired' || payment.status === 'Cancelled' || isExpiredByTime) {
+        if (isExpiredByTime) {
+          await Payment.update(
+            { status: 'Expired', updated_at: new Date() },
+            { where: { id: payment.id, status: 'Pending' }, transaction },
+          );
+          if (payment.discount_id) {
+            await this.discountService.releaseRedemptionForPayment(
+              payment.id,
+              'Payment expired',
+              transaction,
+              'expired',
+            );
+          }
+        }
+        return recordUnmatched('payment_expired_or_cancelled', payment.id);
+      }
+
+      // 6. Exact integer VND amount check
+      const expectedAmount = Math.round(Number(payment.amount));
+      const receivedAmount = Math.round(transferAmount);
+      if (expectedAmount !== receivedAmount) {
+        return recordUnmatched('amount_mismatch', payment.id);
+      }
+
+      // 7. Dedupe provider transaction ID across orders
+      const providerTransId = `SEPAY-${sepayId}`;
+      const existingTrans = await Payment.findOne({
+        where: {
+          provider: 'sepay',
+          provider_trans_id: providerTransId,
+          id: { [Op.ne]: payment.id },
+        },
+        attributes: ['id'],
+        transaction,
+      });
+      if (existingTrans) {
+        return recordUnmatched('duplicate_provider_trans_id', payment.id);
+      }
+
+      // 8. Conditional atomic transition: only the writer that moves Pending -> Succeeded runs fulfilment
+      const now = new Date();
+      const [affectedRows] = await Payment.update(
+        {
+          status: 'Succeeded',
+          provider_trans_id: providerTransId,
+          paid_at: effectivePaidAt,
+          updated_at: now,
+        },
+        {
+          where: {
+            id: payment.id,
+            status: 'Pending',
+            amount: payment.amount,
+          },
+          transaction,
+        },
+      );
+
+      if (!affectedRows) {
+        return recordUnmatched('concurrent_state_transition', payment.id);
+      }
+
+      // 9. Store verified event with verdict = true
+      try {
+        await PaymentWebhookEvent.create(
+          {
+            provider: 'sepay',
+            event_id: eventId,
+            payment_id: payment.id,
+            signature_valid: true,
+            payload: {
+              ...payload,
+              __verdict: true,
+              __status: 'processed',
+              __bankReferenceCode: bankRef,
+            },
+          },
+          { transaction },
+        );
+      } catch (err) {
+        if (err?.name === 'SequelizeUniqueConstraintError') {
+          return { success: true, duplicate: true, status: 'already_processed_paid' };
+        }
+        throw err;
+      }
+
+      const updatedPayment = {
+        ...payment,
+        status: 'Succeeded',
+        provider_trans_id: providerTransId,
+        paid_at: effectivePaidAt,
+        updated_at: now,
+      };
+
+      await PaymentTransaction.create(
+        {
+          payment_id: payment.id,
+          transaction_type: 'callback',
+          provider: 'sepay',
+          provider_trans_id: providerTransId,
+          amount: receivedAmount,
+          currency: 'VND',
+          status: 'Succeeded',
+          raw_payload: {
+            sepayId,
+            bankReferenceCode: bankRef,
+            gateway: payload.gateway || null,
+            account: maskedAccount,
+            transactionDate: payload.transactionDate || null,
+          },
+          created_at: effectivePaidAt,
+        },
+        { transaction },
+      );
+
+      if (payment.discount_id) {
+        await this.discountService.confirmRedemptionForPayment(payment.id, transaction);
+      }
+
+      let activatedSubscription = null;
+      if (payment.subscription_id) {
+        activatedSubscription = await this._activateSubscription(
+          transaction,
+          updatedPayment,
+          paidAt,
+        );
+      }
+
+      logSecurityEvent('payment_confirmed', {
+        provider: 'sepay',
+        eventId,
+        paymentId: payment.id,
+        code: rawCode,
+        amount: receivedAmount,
+        account: maskedAccount,
+      });
+
+      return {
+        success: true,
+        duplicate: false,
+        status: 'Succeeded',
+        payment: updatedPayment,
+        subscription: activatedSubscription,
+      };
     });
+
+    // Side-effect email runs asynchronously outside the transaction
+    if (result.success && !result.duplicate && result.payment) {
+      this._notifyPaymentOutcome(result.payment).catch((err) => {
+        console.error('[PaymentService] Failed to send payment email:', err?.message || err);
+      });
+    }
+
+    return result;
   }
 
-  async reconcileBankTransfer(paymentId, adminActor, { providerTransId = null, note = '', paidAt = null } = {}) {
+  async reconcilePayment(paymentId, adminActor, { providerTransId = null, note = '', paidAt = null } = {}) {
     if (!isUuid(paymentId)) {
       throw new NotFoundException('Payment not found');
     }
@@ -764,9 +1014,56 @@ export class PaymentService {
         transaction,
       });
       if (!paymentModel) {
+        logSecurityEvent(
+          'payment_webhook_unknown_reference',
+          { provider, eventId, referenceCode },
+          'medium',
+        );
         throw new NotFoundException(`Payment reference "${referenceCode}" not found`);
       }
       const payment = toPlain(paymentModel);
+
+      if (payment.status === 'Succeeded') {
+        await PaymentWebhookEvent.create(
+          {
+            provider,
+            event_id: eventId,
+            payment_id: payment.id,
+            signature_valid: true,
+            payload: rawPayload || {},
+          },
+          { transaction },
+        ).catch(() => {});
+        return { duplicate: true, status: 'already_succeeded', payment };
+      }
+
+      if (transactionType !== 'reconciliation') {
+        const isExpiredByTime =
+          payment.status === 'Pending' &&
+          payment.expires_at &&
+          new Date(payment.expires_at).getTime() <= Date.now();
+        if (payment.status === 'Expired' || payment.status === 'Cancelled' || isExpiredByTime) {
+          if (isExpiredByTime) {
+            await paymentModel.update({ status: 'Expired', updated_at: new Date() }, { transaction });
+            if (payment.discount_id) {
+              await this.discountService.releaseRedemptionForPayment(
+                payment.id,
+                'Payment expired',
+                transaction,
+                'expired',
+              );
+            }
+          }
+          logSecurityEvent(
+            'payment_webhook_expired_payment',
+            { provider, eventId, paymentId: payment.id, status: payment.status },
+            'high',
+          );
+          throw new BadRequestException(
+            'Payment has expired or been cancelled and cannot be confirmed automatically',
+          );
+        }
+      }
 
       if (
         Math.round(Number(payment.amount)) !== Math.round(Number(amount)) ||
@@ -786,19 +1083,42 @@ export class PaymentService {
         throw new BadRequestException('Payment amount or currency mismatch');
       }
 
-      await PaymentWebhookEvent.create(
-        {
-          provider,
-          event_id: eventId,
-          payment_id: payment.id,
-          signature_valid: true,
-          payload: rawPayload || {},
-        },
-        { transaction },
-      );
+      if (providerTransId && status === 'Succeeded') {
+        const existingTrans = await Payment.findOne({
+          where: {
+            provider,
+            provider_trans_id: providerTransId,
+            id: { [Op.ne]: payment.id },
+          },
+          attributes: ['id'],
+          transaction,
+        });
+        if (existingTrans) {
+          logSecurityEvent(
+            'payment_duplicate_provider_trans_id',
+            { provider, eventId, paymentId: payment.id, existingPaymentId: existingTrans.id },
+            'high',
+          );
+          throw new BadRequestException('Provider transaction ID has already been processed');
+        }
+      }
 
-      if (payment.status === 'Succeeded') {
-        return { duplicate: true, status: 'already_succeeded', payment };
+      try {
+        await PaymentWebhookEvent.create(
+          {
+            provider,
+            event_id: eventId,
+            payment_id: payment.id,
+            signature_valid: true,
+            payload: rawPayload || {},
+          },
+          { transaction },
+        );
+      } catch (err) {
+        if (err?.name === 'SequelizeUniqueConstraintError') {
+          return { duplicate: true, status: 'already_processed', payment };
+        }
+        throw err;
       }
 
       const resolvedPaidAt = parseOptionalTimestamp(paidAt);

@@ -40,6 +40,7 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
+    rawBody: true,
   });
 
   // Hide Express framework fingerprint & trust reverse proxy (Nginx/Caddy/Cloudflare)
@@ -81,7 +82,14 @@ async function bootstrap() {
     next();
   });
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf;
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // HTTP security headers
@@ -212,6 +220,12 @@ async function bootstrap() {
     max: envInt('RATE_LIMIT_REPORTS_MAX', 10),
     message: 'Too many track reports submitted. Please wait before submitting another report.',
   });
+  const paymentCreateLimiter = createRateLimiter({
+    name: 'api-payment-create',
+    windowMs: envInt('RATE_LIMIT_PAYMENT_WINDOW_MS', 15 * 60 * 1000),
+    max: envInt('RATE_LIMIT_PAYMENT_MAX', 20),
+    message: 'Too many payment creation requests. Please wait before trying again.',
+  });
   const generalApiLimiter = createRateLimiter({
     name: 'api-general',
     windowMs: envInt('RATE_LIMIT_GENERAL_WINDOW_MS', 60 * 1000),
@@ -241,6 +255,17 @@ async function bootstrap() {
   app.use('/api/tracks', (req, res, next) =>
     req.method === 'POST' && req.url.includes('/reports')
       ? reportSubmitLimiter(req, res, next)
+      : next(),
+  );
+  app.use('/api/payments/create', (req, res, next) =>
+    req.method === 'POST' ? paymentCreateLimiter(req, res, next) : next(),
+  );
+  app.use('/api/subscriptions', (req, res, next) =>
+    req.method === 'POST' &&
+    (req.url.startsWith('/checkout') ||
+      req.url.startsWith('/renew') ||
+      req.url.startsWith('/switch-interval'))
+      ? paymentCreateLimiter(req, res, next)
       : next(),
   );
   app.use(generalApiLimiter);

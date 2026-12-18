@@ -128,12 +128,12 @@ func (c *Client) GetSubscriptionPlans(ctx context.Context) ([]SubscriptionPlanDT
 }
 
 // CheckoutSubscription calls POST /api/subscriptions/checkout as the target user.
-// Creates a Pending subscription and Pending VNPay payment with idempotency support.
+// Creates a Pending subscription and Pending MoMo payment with idempotency support.
 func (c *Client) CheckoutSubscription(ctx context.Context, userToken, billingInterval, idempotencyKey string) (*CheckoutResponse, error) {
 	var resp CheckoutResponse
 	err := c.DoJSON(ctx, http.MethodPost, "/api/subscriptions/checkout", map[string]any{
 		"billingInterval": billingInterval,
-		"provider":        "vnpay",
+		"provider":        "momo",
 		"idempotencyKey":  idempotencyKey,
 	}, &resp, RequestOptions{
 		Token:          userToken,

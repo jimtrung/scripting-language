@@ -177,7 +177,7 @@ export class SubscriptionService {
     userId,
     {
       billingInterval = 'monthly',
-      provider = 'vnpay',
+      provider = 'momo',
       idempotencyKey = null,
       discountCode = null,
       discount_code = null,
@@ -268,7 +268,7 @@ export class SubscriptionService {
     userId,
     {
       billingInterval,
-      provider = 'vnpay',
+      provider = 'momo',
       idempotencyKey = null,
       discountCode = null,
       discount_code = null,
@@ -463,7 +463,7 @@ export class SubscriptionService {
     userId,
     {
       billingInterval = null,
-      provider = 'vnpay',
+      provider = 'momo',
       idempotencyKey = null,
       discountCode = null,
       discount_code = null,

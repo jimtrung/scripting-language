@@ -18,10 +18,8 @@ const EXEMPT_PREFIXES = [
   '/auth/2fa/verify',
   '/auth/2fa/recovery',
   '/auth/2fa/verify-login',
-  '/api/payments/vnpay/ipn',
-  '/api/payments/vnpay/return',
   '/api/payments/momo/callback',
-  '/api/payments/bank-transfer/webhook',
+  '/api/payments/webhook/sepay',
 ];
 
 export function generateCsrfToken() {

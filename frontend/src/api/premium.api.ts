@@ -1,7 +1,7 @@
 import { http } from './http';
 
 export type BillingInterval = 'monthly' | 'yearly';
-export type PaymentProviderType = 'vnpay' | 'bank_transfer' | 'momo';
+export type PaymentProviderType = 'momo' | 'sepay';
 
 export interface PlanFeature {
   code: string;
@@ -62,13 +62,17 @@ export interface MySubscriptionResponse {
   entitlements: EntitlementSummary;
 }
 
-export interface BankTransferInfo {
+export interface PaymentGatewayInfo {
   mode?: string;
-  bankBin?: string;
+  provider?: string;
+  env?: string;
+  bankCode?: string;
   bankName?: string;
   accountNo?: string;
+  accountNumber?: string;
   accountName?: string;
   transferContent?: string;
+  deeplink?: string | null;
   instructions?: string;
 }
 
@@ -96,7 +100,7 @@ export interface PaymentRecord {
   providerTransId?: string | null;
   checkoutUrl?: string | null;
   qrCodeUrl?: string | null;
-  bankInfo?: BankTransferInfo | null;
+  bankInfo?: PaymentGatewayInfo | null;
   failureReason?: string | null;
   expiresAt?: string | null;
   paidAt?: string | null;
@@ -112,7 +116,7 @@ export interface CheckoutResponse {
   billingInterval: BillingInterval;
   checkoutUrl?: string | null;
   qrCodeUrl?: string | null;
-  bankInfo?: BankTransferInfo | null;
+  bankInfo?: PaymentGatewayInfo | null;
   pricing?: {
     originalAmount: number;
     discountAmount: number;
@@ -208,15 +212,6 @@ export const premiumApi = {
   },
 
   // Payments
-  verifyVnpayReturn: async (params: Record<string, string>): Promise<{
-    duplicate?: boolean;
-    status?: string;
-    payment?: PaymentRecord;
-  }> => {
-    const res = await http.post('/api/payments/vnpay/ipn', params);
-    return res.data;
-  },
-
   getPayment: async (id: string): Promise<PaymentRecord> => {
     const res = await http.get(`/api/payments/${encodeURIComponent(id)}`);
     return res.data;

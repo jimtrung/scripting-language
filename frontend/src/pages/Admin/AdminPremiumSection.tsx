@@ -440,7 +440,7 @@ const AdminPremiumSection = () => {
                               onClick={() =>
                                 setReconcileModal({
                                   payment: p,
-                                  notes: 'Verified against VNPay statement',
+                                  notes: 'Verified against MoMo statement',
                                 })
                               }
                             >

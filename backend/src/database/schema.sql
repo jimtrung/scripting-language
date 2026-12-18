@@ -385,7 +385,7 @@ CREATE TABLE IF NOT EXISTS payments (
   subscription_id UUID REFERENCES user_subscriptions(id) ON DELETE SET NULL,
   plan_id UUID REFERENCES subscription_plans(id) ON DELETE SET NULL,
   billing_interval TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_interval IN ('monthly', 'yearly', 'annual')),
-  provider TEXT NOT NULL CHECK (provider IN ('vnpay', 'momo', 'bank_transfer')),
+  provider TEXT NOT NULL CHECK (provider IN ('momo', 'sepay', 'vnpay', 'bank_transfer')),
   status TEXT NOT NULL CHECK (status IN ('Pending', 'Processing', 'Succeeded', 'Failed', 'Cancelled', 'Expired', 'Refunded', 'PartiallyRefunded')),
   amount NUMERIC(14, 2) NOT NULL CHECK (amount >= 0),
   refunded_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (refunded_amount >= 0),
@@ -409,6 +409,10 @@ CREATE INDEX IF NOT EXISTS idx_payments_user_created
   ON payments(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_payments_status_expires
   ON payments(status, expires_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_provider_trans_id
+  ON payments(provider, provider_trans_id)
+  WHERE provider_trans_id IS NOT NULL AND provider_trans_id <> '';
 
 CREATE TABLE IF NOT EXISTS payment_transactions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

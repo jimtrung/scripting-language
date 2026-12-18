@@ -50,26 +50,6 @@ export class PaymentController {
   }
 
   /**
-   * Public VNPay IPN callback (authenticated strictly via HMAC-SHA512 signature).
-   * Supports both GET query parameters (official VNPay IPN spec) and POST body.
-   */
-  @Get('vnpay/ipn')
-  @Bind(Query())
-  @HttpCode(HttpStatus.OK)
-  async vnpayIpnGet(queryParams) {
-    return this.paymentService.handleVnpayIpn(queryParams || {});
-  }
-
-  @Post('vnpay/ipn')
-  @Bind(Body(), Query())
-  @HttpCode(HttpStatus.OK)
-  async vnpayIpnPost(body, queryParams) {
-    const payload =
-      body && Object.keys(body).length > 0 ? body : queryParams || {};
-    return this.paymentService.handleVnpayIpn(payload);
-  }
-
-  /**
    * Public MoMo IPN callback (authenticated strictly via HMAC-SHA256 signature).
    */
   @Post('momo/callback')
@@ -80,16 +60,18 @@ export class PaymentController {
   }
 
   /**
-   * Public Bank Transfer / VietQR webhook (authenticated strictly via HMAC-SHA256 signature).
+   * Public SePay Webhook (authenticated via HMAC-SHA256 over rawBody or `Authorization: Apikey`).
+   * Replies 200 `{ success: true }` only when the transfer paid an order,
+   * 200 `{ success: false }` for unmatched / invalid-amount / expired / duplicate-payment transfers,
+   * and 401 on invalid/missing authentication.
    */
-  @Post('bank-transfer/webhook')
+  @Post('webhook/sepay')
   @Bind(Body(), Req())
   @HttpCode(HttpStatus.OK)
-  async bankWebhook(body, req) {
-    const signatureHeader =
-      req?.headers?.['x-webhook-signature'] ||
-      req?.headers?.['x-signature'] ||
-      null;
-    return this.paymentService.handleBankWebhook(body || {}, signatureHeader);
+  async sepayWebhook(body, req) {
+    return this.paymentService.handleSepayWebhook(body || {}, {
+      headers: req?.headers || {},
+      rawBody: req?.rawBody ?? null,
+    });
   }
 }

@@ -194,6 +194,10 @@ export async function ensureAnalyticsSchema() {
        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
      )`,
     `CREATE INDEX IF NOT EXISTS idx_user_violations_user ON user_violations(user_id, created_at DESC)`,
+    // Non-destructive SePay provider support + unique provider transaction ID enforcement
+    `ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_provider_check`,
+    `ALTER TABLE payments ADD CONSTRAINT payments_provider_check CHECK (provider IN ('momo', 'sepay', 'vnpay', 'bank_transfer'))`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_payments_provider_trans_id ON payments(provider, provider_trans_id) WHERE provider_trans_id IS NOT NULL AND provider_trans_id <> ''`,
   ];
 
   for (const sql of statements) {

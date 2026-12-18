@@ -121,7 +121,7 @@ describe('CheckoutPage — Discount Code, 0-VND Activation & Yearly Savings', ()
         userId: 'user-1',
         planId: 'plan-m',
         billingInterval: 'monthly',
-        provider: 'vnpay',
+        provider: 'momo',
         status: 'Succeeded',
         amount: 0,
         originalAmount: 59000,
@@ -205,5 +205,18 @@ describe('CheckoutPage — Discount Code, 0-VND Activation & Yearly Savings', ()
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('This discount code has expired');
+  });
+
+  it('displays MoMo as the only payment option with no VietQR or VNPay choices', async () => {
+    render(
+      <MemoryRouter initialEntries={['/premium/checkout?interval=monthly']}>
+        <CheckoutPage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByLabelText('Discount code');
+    expect(screen.getAllByText('checkout.momoTitle').length).toBeGreaterThan(0);
+    expect(screen.queryByText('checkout.vnpayTitle')).toBeNull();
+    expect(screen.queryByText('checkout.vietqrTitle')).toBeNull();
   });
 });

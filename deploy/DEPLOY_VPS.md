@@ -41,7 +41,7 @@ cp .env.production.example .env.production
 nano .env.production
 ```
 
-Generate strong secrets for `JWT_SECRET`, `DB_PASSWORD`, `RUSTFS_SECRET_KEY`, and `BANK_WEBHOOK_SECRET`:
+Generate strong secrets for `JWT_SECRET`, `DB_PASSWORD`, and `RUSTFS_SECRET_KEY`:
 ```bash
 openssl rand -hex 32
 ```
@@ -85,7 +85,7 @@ Run Caddy on the host (or host Nginx + Certbot) to terminate HTTPS automatically
    ```
 3. Reload Caddy: `sudo systemctl reload caddy`.
 
-Your VNPay IPN URL is now `https://jimtrung.xyz/api/payments/vnpay/ipn` (and MoMo IPN is `https://jimtrung.xyz/api/payments/momo/callback`).
+Your MoMo IPN callback URL is now `https://jimtrung.xyz/api/payments/momo/callback`.
 
 ---
 
