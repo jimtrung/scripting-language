@@ -34,8 +34,8 @@ describe('MoMo Payment Provider (HMAC-SHA256)', () => {
     process.env = {
       ...OLD_ENV,
       MOMO_PARTNER_CODE: 'MOMO_TEST_PARTNER',
-      MOMO_ACCESS_KEY: 'momo_test_access_key',
-      MOMO_SECRET_KEY: 'momo_test_secret_key_123456',
+      MOMO_ACCESS_KEY: 'momo-test-access', // gitleaks:allow
+      MOMO_SECRET_KEY: 'momo-test-fixture', // gitleaks:allow
       MOMO_ENDPOINT: 'https://test-payment.momo.vn/v2/gateway/api/create',
       MOMO_REDIRECT_URL: 'http://localhost:5173/premium/checkout',
       MOMO_IPN_URL: 'http://localhost:3000/api/payments/momo/callback',
@@ -127,8 +127,8 @@ describe('PaymentService MoMo integrity, provider enforcement & lifecycle', () =
 
   beforeEach(() => {
     process.env.MOMO_PARTNER_CODE = 'MOMO_TEST_PARTNER';
-    process.env.MOMO_ACCESS_KEY = 'momo_test_access_key';
-    process.env.MOMO_SECRET_KEY = 'momo_test_secret_key_123456';
+    process.env.MOMO_ACCESS_KEY = 'momo-test-access'; // gitleaks:allow
+    process.env.MOMO_SECRET_KEY = 'momo-test-fixture'; // gitleaks:allow
     service = new PaymentService();
     momo = new MomoPaymentProvider();
   });

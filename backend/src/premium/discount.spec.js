@@ -299,8 +299,8 @@ describe('Discount Management & Redemption Lifecycle', () => {
 
     it('confirms redemption on verified MoMo success and releases on cancellation', async () => {
       process.env.MOMO_PARTNER_CODE = 'MOMO_TEST_PARTNER';
-      process.env.MOMO_ACCESS_KEY = 'momo_test_access_key';
-      process.env.MOMO_SECRET_KEY = 'test_secret_key_123456';
+      process.env.MOMO_ACCESS_KEY = 'momo-test-access'; // gitleaks:allow
+      process.env.MOMO_SECRET_KEY = 'momo-test-fixture'; // gitleaks:allow
       const momo = new MomoPaymentProvider();
       const paymentService = new PaymentService(discountService);
       const fakeTx = { LOCK: { UPDATE: 'UPDATE' } };
