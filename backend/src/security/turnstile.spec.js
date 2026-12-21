@@ -54,7 +54,7 @@ describe('Cloudflare Turnstile Integration & Security Suite', () => {
     const result = await svc.verify(token, {
       remoteIp: '203.0.113.10',
       expectedAction: 'signup',
-      idempotencyKey: 'req-12345678',
+      idempotencyKey: 'req-0000',
     });
 
     expect(result).toEqual({ verified: true, provider: 'turnstile' });
@@ -63,7 +63,7 @@ describe('Cloudflare Turnstile Integration & Security Suite', () => {
     expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
     expect(init.body).toContain('secret=test-turnstile-secret-key');
     expect(init.body).toContain(`response=${token}`);
-    expect(init.body).toContain('idempotency_key=req-12345678');
+    expect(init.body).toContain('idempotency_key=req-0000');
   });
 
   it('rejects an invalid Turnstile token', async () => {
