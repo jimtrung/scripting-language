@@ -156,7 +156,7 @@ const PremiumPage = () => {
         {loading ? (
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>{t('premium.loadingPricing')}</p>
         ) : activePlan ? (
-          <article className={`${styles.planCard} ${styles.planCardFeatured}`} style={{ maxWidth: 640 }}>
+          <article className={`${styles.planCard} ${styles.planCardFeatured}`}>
             <div className={styles.planTop}>
               <h3 className={styles.planName}>{t('premium.planHeading')}</h3>
               <span className={styles.planTag}>

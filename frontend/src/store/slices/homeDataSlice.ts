@@ -42,6 +42,9 @@ export const homeDataSlice = createSlice({
         state.playlists[idx] = action.payload;
       }
     },
+    removePlaylist: (state, action: PayloadAction<string>) => {
+      state.playlists = state.playlists.filter((p) => p.id !== action.payload);
+    },
     clearHomeData: (state) => {
       state.playlists = [];
       state.tracks = [];
@@ -51,6 +54,6 @@ export const homeDataSlice = createSlice({
   },
 });
 
-export const { setHomeData, addPlaylist, upsertPlaylist, clearHomeData } =
+export const { setHomeData, addPlaylist, upsertPlaylist, removePlaylist, clearHomeData } =
   homeDataSlice.actions;
 export default homeDataSlice.reducer;

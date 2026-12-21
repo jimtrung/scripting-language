@@ -14,7 +14,6 @@ import { useTranslation } from 'react-i18next';
 
 interface Settings {
   autoplay: boolean;
-  explicitContent: boolean;
 }
 
 const SettingsPage = () => {
@@ -25,7 +24,6 @@ const SettingsPage = () => {
 
   const [settings, setSettings] = useState<Settings>({
     autoplay: autoplayEnabled,
-    explicitContent: false,
   });
 
   useEffect(() => {
@@ -181,18 +179,6 @@ const SettingsPage = () => {
             <button
               className={`${styles.toggle} ${settings.autoplay ? styles.on : ''}`}
               onClick={() => handleToggle('autoplay')}
-            >
-              <span className={styles.toggleThumb} />
-            </button>
-          </div>
-          <div className={styles.settingRow}>
-            <div className={styles.settingInfo}>
-              <span className={styles.settingLabel}>{t('settings.explicit')}</span>
-              <span className={styles.settingDesc}>{t('settings.explicitDesc')}</span>
-            </div>
-            <button
-              className={`${styles.toggle} ${settings.explicitContent ? styles.on : ''}`}
-              onClick={() => handleToggle('explicitContent')}
             >
               <span className={styles.toggleThumb} />
             </button>

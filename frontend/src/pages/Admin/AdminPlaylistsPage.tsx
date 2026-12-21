@@ -6,7 +6,7 @@ import { ConfirmDialog } from './components/AdminDialog';
 import { AdminPagination } from './components/AdminPagination';
 import { AdminLoadingSkeleton, AdminEmptyState, AdminErrorState } from './components/AdminState';
 import { useAdminToast } from './components/AdminToast';
-import { DateRangeFilter, HorizontalRankBars, formatDurationCompact } from './components/AdminCharts';
+import { DateRangeFilter, HorizontalRankBars } from './components/AdminCharts';
 import { badgeClassForTone, getStatusBadgeTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
@@ -200,7 +200,6 @@ const AdminPlaylistsPage = () => {
                     <th>{t('admin.playlists.colTracks')}</th>
                     <th>{t('admin.playlists.colStreams')}</th>
                     <th>{t('admin.playlists.colListeners')}</th>
-                    <th>{t('admin.playlists.colListenTime')}</th>
                     <th>{t('admin.playlists.colStatus')}</th>
                     <th>{t('admin.playlists.colActions')}</th>
                   </tr>
@@ -225,9 +224,6 @@ const AdminPlaylistsPage = () => {
                       <td className={styles.monoCell}>{pl.trackCount}</td>
                       <td className={styles.monoCell}>{Number(pl.totalStreams || 0).toLocaleString(locale)}</td>
                       <td className={styles.monoCell}>{Number(pl.uniqueListeners || 0).toLocaleString(locale)}</td>
-                      <td className={styles.monoCell}>
-                        {formatDurationCompact(pl.totalListenDuration, i18n.language)}
-                      </td>
                       <td>
                         <span className={badgeClassForTone(styles, getStatusBadgeTone(pl.status))}>
                           {statusLabel(pl.status)}

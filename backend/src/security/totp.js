@@ -5,7 +5,7 @@ import QRCode from 'qrcode';
 export const TOTP_STEP_SECONDS = 30;
 export const TOTP_DIGITS = 6;
 export const TOTP_ALGORITHM = 'SHA1';
-export const DEFAULT_TOTP_WINDOW = 1;
+export const DEFAULT_TOTP_WINDOW = 2;
 export const DEFAULT_RECOVERY_CODE_COUNT = 10;
 
 function normalizeBase32(str) {

@@ -137,6 +137,7 @@ export class TwoFactorService {
         {
           two_factor_pending_secret_encrypted: encryptedPending,
           two_factor_enabled: false,
+          two_factor_last_used_step: null,
         },
         { where: { user_id: userId } },
       );
@@ -188,7 +189,7 @@ export class TwoFactorService {
 
     const pendingSecret = decryptTotpSecret(row.two_factor_pending_secret_encrypted);
     const check = verifyTotp(pendingSecret, cleanCode, {
-      window: 1,
+      window: 2,
       lastUsedStep: row.two_factor_last_used_step,
     });
     if (!check.valid) {
@@ -263,7 +264,7 @@ export class TwoFactorService {
 
       const secret = decryptTotpSecret(row.two_factor_secret_encrypted);
       const check = verifyTotp(secret, cleanCode, {
-        window: 1,
+        window: 2,
         lastUsedStep: row.two_factor_last_used_step,
       });
       if (!check.valid) {

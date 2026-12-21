@@ -123,6 +123,85 @@
   color: var(--accent-primary);
 }
 
+.moreMenuWrapper {
+  position: relative;
+}
+
+.moreDropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 180px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.moreDropdownItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  text-align: left;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.moreDropdownItem:hover {
+  background-color: var(--bg-hover);
+}
+
+.moreDropdownDanger {
+  color: #ef4444;
+}
+
+.moreDropdownDanger:hover {
+  background-color: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+}
+
+.deleteModalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.deleteModalText {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.deleteModalError {
+  font-size: 0.84rem;
+  color: #ef4444;
+}
+
+.deleteModalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.deleteConfirmBtn {
+  background-color: #ef4444 !important;
+  color: #ffffff !important;
+}
+
+.deleteConfirmBtn:hover:not(:disabled) {
+  background-color: #dc2626 !important;
+}
+
 .karaokeBadge {
   display: flex;
   align-items: center;

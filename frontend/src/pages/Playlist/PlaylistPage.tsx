@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { RootState } from '../../store/store';
 import { setQueue, setIsPlaying, toggleShuffle } from '../../store/playerSlice';
 import { openPremiumGate } from '../../store/uiSlice';
-import { upsertPlaylist } from '../../store/homeDataSlice';
+import { upsertPlaylist, removePlaylist } from '../../store/homeDataSlice';
 import { getCoverUrl } from '../../utils/urlUtil';
 import { getImageVariantUrl } from '../../utils/imageVariants';
 import { Icon } from '../../components/Icons/Icons';
@@ -15,7 +15,7 @@ import { useCatalogue } from '../../hooks/useCatalogue';
 import { useAuth } from '../../hooks/useAuth';
 import type { Track, Playlist } from '../../types';
 import styles from './PlaylistPage.module.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { playlistApi, mapPlaylistDTOToPlaylist } from '../../api/playlist.api';
 
 const PlaylistPage = () => {
@@ -31,33 +31,59 @@ const PlaylistPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAddTracksModal, setShowAddTracksModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletingPlaylist, setDeletingPlaylist] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const [trackSearch, setTrackSearch] = useState('');
   const [addingTrackId, setAddingTrackId] = useState<string | null>(null);
   const { tracks: catalogueTracks } = useCatalogue();
   const { profile } = useAuth();
 
   useEffect(() => {
+    if (!showMoreMenu) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowMoreMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [showMoreMenu]);
+
+  useEffect(() => {
     if (!id) return;
-    
+
     setLoading(true);
     setError(null);
-    
+
     // Try to fetch specific playlist first
-    playlistApi.getById(id)
-      .then(dto => {
+    playlistApi
+      .getById(id)
+      .then((dto) => {
         console.log('Playlist loaded from DB:', dto);
         setDbPlaylist(mapPlaylistDTOToPlaylist(dto));
       })
-      .catch(err => {
+      .catch((err) => {
         console.error('Error loading playlist by ID:', err);
         console.error('Attempted to fetch: /playlist/' + id);
         console.error('Error details:', err.response?.status, err.response?.data);
-        
+
         // Fallback: try to fetch all playlists and find it
         console.log('Falling back to getAll()...');
-        return playlistApi.getAll()
-          .then(dtos => {
-            const found = dtos.find(d => d.id === id);
+        return playlistApi
+          .getAll()
+          .then((dtos) => {
+            const found = dtos.find((d) => d.id === id);
             if (found) {
               console.log('Found playlist in getAll():', found);
               setDbPlaylist(mapPlaylistDTOToPlaylist(found));
@@ -66,7 +92,7 @@ const PlaylistPage = () => {
               setError('Playlist not found');
             }
           })
-          .catch(err2 => {
+          .catch((err2) => {
             console.error('Error fetching all playlists:', err2);
             setError('Failed to load playlist');
           });
@@ -77,7 +103,7 @@ const PlaylistPage = () => {
   }, [id]);
 
   let playlist: Playlist | undefined = dbPlaylist || undefined;
-  
+
   if (!playlist) {
     const userPlaylist = userPlaylists.find((p) => p.id === id);
     if (userPlaylist) {
@@ -135,6 +161,35 @@ const PlaylistPage = () => {
     }
   };
 
+  const handleCopyPlaylistLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Ignore clipboard errors in restricted environments
+    }
+    setShowMoreMenu(false);
+  };
+
+  const handleDeletePlaylist = async () => {
+    if (!playlist?.id || !canEditPlaylist) return;
+    setDeletingPlaylist(true);
+    setDeleteError(null);
+    try {
+      await playlistApi.delete(playlist.id);
+      dispatch(removePlaylist(playlist.id));
+      setShowDeleteModal(false);
+      navigate('/library');
+    } catch (err: any) {
+      setDeleteError(
+        err?.response?.data?.message || 'Failed to delete playlist. Please try again.',
+      );
+    } finally {
+      setDeletingPlaylist(false);
+    }
+  };
+
   const filteredAddableTracks = catalogueTracks.filter((t) => {
     const inPlaylist = tracks.some((existing) => existing.id === t.id);
     if (inPlaylist) return false;
@@ -147,20 +202,33 @@ const PlaylistPage = () => {
   });
 
   // Use playlist cover from database (which is first track's cover), or calculate from first track
-  const rawCoverUrl = playlist.cover && playlist.cover.startsWith('http') 
-    ? playlist.cover 
-    : (playlist.cover ? getCoverUrl(playlist.cover) : (tracks.length > 0 ? getCoverUrl(tracks[0]?.coverUrl) : undefined));
+  const rawCoverUrl =
+    playlist.cover && playlist.cover.startsWith('http')
+      ? playlist.cover
+      : playlist.cover
+        ? getCoverUrl(playlist.cover)
+        : tracks.length > 0
+          ? getCoverUrl(tracks[0]?.coverUrl)
+          : undefined;
   const coverUrl = getImageVariantUrl(rawCoverUrl, 300);
-  
-  const coverStyle = coverUrl 
-    ? { backgroundImage: `url(${coverUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+
+  const coverStyle = coverUrl
+    ? {
+        backgroundImage: `url(${coverUrl})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      }
     : {};
 
   const handlePlayAll = () => {
     if (tracks.length > 0) {
       const isUserPremium = Boolean(profile?.isPremium || (profile as any)?.is_premium);
       const first = tracks[0];
-      if (first && Boolean(first.isPremiumOnly || (first as any).is_premium_only) && !isUserPremium) {
+      if (
+        first &&
+        Boolean(first.isPremiumOnly || (first as any).is_premium_only) &&
+        !isUserPremium
+      ) {
         dispatch(openPremiumGate(first));
         return;
       }
@@ -168,7 +236,6 @@ const PlaylistPage = () => {
       dispatch(setIsPlaying(true));
     }
   };
-
 
   const totalDuration = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
   const formatTotalDuration = (seconds: number): string => {
@@ -225,10 +292,46 @@ const PlaylistPage = () => {
             <span>Add Tracks</span>
           </Button>
         )}
-        <button className={styles.moreBtn}>
-          <Icon name="More" size={22} />
-        </button>
-
+        <div className={styles.moreMenuWrapper} ref={moreMenuRef}>
+          <button
+            type="button"
+            className={styles.moreBtn}
+            aria-label="More playlist options"
+            aria-haspopup="menu"
+            aria-expanded={showMoreMenu}
+            onClick={() => setShowMoreMenu((prev) => !prev)}
+          >
+            <Icon name="More" size={22} />
+          </button>
+          {showMoreMenu && (
+            <div className={styles.moreDropdown} role="menu">
+              <button
+                type="button"
+                className={styles.moreDropdownItem}
+                role="menuitem"
+                onClick={handleCopyPlaylistLink}
+              >
+                <Icon name="Link" size={16} />
+                <span>{copiedLink ? 'Link copied' : 'Copy link'}</span>
+              </button>
+              {canEditPlaylist && (
+                <button
+                  type="button"
+                  className={`${styles.moreDropdownItem} ${styles.moreDropdownDanger}`}
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setDeleteError(null);
+                    setShowDeleteModal(true);
+                  }}
+                >
+                  <Icon name="Trash" size={16} />
+                  <span>Delete playlist</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Track List */}
@@ -325,6 +428,41 @@ const PlaylistPage = () => {
                 No matching tracks available to add.
               </p>
             )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Playlist Confirmation Modal */}
+      <Modal
+        isOpen={showDeleteModal}
+        onClose={() => !deletingPlaylist && setShowDeleteModal(false)}
+        title="Delete playlist"
+      >
+        <div className={styles.deleteModalBody}>
+          <p className={styles.deleteModalText}>
+            Are you sure you want to delete <strong>{playlist.name}</strong>? This action cannot be
+            undone.
+          </p>
+          {deleteError && <p className={styles.deleteModalError}>{deleteError}</p>}
+          <div className={styles.deleteModalActions}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deletingPlaylist}
+              onClick={() => setShowDeleteModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className={styles.deleteConfirmBtn}
+              disabled={deletingPlaylist}
+              onClick={handleDeletePlaylist}
+            >
+              {deletingPlaylist ? 'Deleting...' : 'Delete'}
+            </Button>
           </div>
         </div>
       </Modal>

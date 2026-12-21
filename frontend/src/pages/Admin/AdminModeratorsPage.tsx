@@ -410,6 +410,7 @@ const AdminModeratorsPage: React.FC = () => {
       {/* Moderator Activity Modal */}
       <AdminDialog
         open={activityModal.open}
+        size="xl"
         title={t('adminModerators.activityModalTitle', { username: activityModal.mod?.username || '' })}
         description={t('adminModerators.activityModalDesc')}
         onClose={() => setActivityModal((prev) => ({ ...prev, open: false }))}
@@ -429,16 +430,16 @@ const AdminModeratorsPage: React.FC = () => {
                   <th>{t('moderator.colAction')}</th>
                   <th>{t('moderator.colTarget')}</th>
                   <th>{t('moderator.colReason')}</th>
-                  <th>{t('moderator.colTimestamp')}</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>{t('moderator.colTimestamp')}</th>
                 </tr>
               </thead>
               <tbody>
                 {activityModal.items.map((item) => (
                   <tr key={item.id}>
-                    <td>{item.action}</td>
-                    <td>{item.targetType}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{item.action}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{item.targetType}</td>
                     <td>{item.detailsJson?.reason || '—'}</td>
-                    <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    <td style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                       {new Date(item.createdAt).toLocaleString()}
                     </td>
                   </tr>

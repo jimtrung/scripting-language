@@ -7,7 +7,7 @@ interface AdminDialogProps {
   open: boolean;
   title: string;
   description?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -32,7 +32,13 @@ export const AdminDialog: React.FC<AdminDialogProps> = ({
   if (!open) return null;
 
   const sizeClass =
-    size === 'lg' ? styles.modalLg : size === 'md' ? styles.modalMd : '';
+    size === 'xl'
+      ? styles.modalXl
+      : size === 'lg'
+        ? styles.modalLg
+        : size === 'md'
+          ? styles.modalMd
+          : '';
 
   return (
     <div
