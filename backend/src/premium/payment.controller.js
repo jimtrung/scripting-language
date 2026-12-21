@@ -10,11 +10,16 @@ import {
   Req,
   HttpCode,
   HttpStatus,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { requireAuth } from '../auth/jwt-auth.guard';
 import { CaptchaService } from '../security/captcha.service';
 import { getClientIp } from '../security/security-logger';
+import { isUuid } from '../database/orm';
+import { SubscriptionPlan, UserSubscription } from '../database/models';
 
 @Controller('api/payments')
 @Dependencies(PaymentService, CaptchaService)
@@ -36,7 +41,85 @@ export class PaymentController {
       this.captchaService.extractToken(req, body),
       { remoteIp, expectedAction: 'payment_create', threshold: 5, windowSec: 300 },
     );
-    return this.paymentService.createPayment({ ...(body || {}), userId });
+
+    const input = body && typeof body === 'object' ? body : {};
+    const subscriptionId = input.subscriptionId || input.subscription_id || null;
+    const requestedPlanId = input.planId || input.plan_id || null;
+    const requestedInterval =
+      String(input.billingInterval || input.billing_interval || 'monthly').toLowerCase() === 'yearly' ||
+      String(input.billingInterval || input.billing_interval || 'monthly').toLowerCase() === 'annual'
+        ? 'yearly'
+        : 'monthly';
+
+    // Never trust client-supplied `amount` or `currency`. Derive authoritative pricing server-side.
+    let authoritativeAmount = null;
+    let authoritativeCurrency = 'VND';
+    let resolvedPlanId = requestedPlanId;
+    let resolvedProductCode = input.productCode || input.product_code || null;
+
+    if (subscriptionId) {
+      if (!isUuid(subscriptionId)) {
+        throw new BadRequestException('Invalid subscriptionId');
+      }
+      const sub = await UserSubscription.findByPk(subscriptionId, {
+        attributes: ['id', 'user_id', 'plan_id', 'amount', 'currency', 'billing_interval'],
+      });
+      if (!sub) {
+        throw new NotFoundException('Subscription not found');
+      }
+      if (sub.user_id !== userId) {
+        throw new ForbiddenException('You do not have permission to pay for this subscription');
+      }
+      resolvedPlanId = sub.plan_id || resolvedPlanId;
+      authoritativeAmount = Number(sub.amount);
+      authoritativeCurrency = sub.currency || 'VND';
+    }
+
+    if (authoritativeAmount === null) {
+      let plan = null;
+      if (resolvedPlanId && isUuid(resolvedPlanId)) {
+        plan = await SubscriptionPlan.findOne({ where: { id: resolvedPlanId, is_active: true } });
+      } else if (resolvedProductCode) {
+        plan = await SubscriptionPlan.findOne({
+          where: { code: String(resolvedProductCode), is_active: true },
+        });
+      } else {
+        const defaultCode = requestedInterval === 'yearly' ? 'premium_yearly' : 'premium_monthly';
+        plan = await SubscriptionPlan.findOne({ where: { code: defaultCode, is_active: true } });
+      }
+      if (!plan) {
+        throw new BadRequestException('Valid active subscription plan is required');
+      }
+      resolvedPlanId = plan.id;
+      resolvedProductCode = plan.code;
+      authoritativeAmount = Number(
+        requestedInterval === 'yearly'
+          ? (plan.price_yearly ?? plan.price_monthly ?? plan.price ?? 0)
+          : (plan.price_monthly ?? plan.price ?? 0),
+      );
+      authoritativeCurrency = plan.currency || 'VND';
+    }
+
+    if (!Number.isFinite(authoritativeAmount) || authoritativeAmount < 0) {
+      throw new BadRequestException('Unable to determine authoritative payment amount');
+    }
+
+    return this.paymentService.createPayment({
+      userId,
+      subscriptionId,
+      planId: resolvedPlanId,
+      productCode: resolvedProductCode,
+      billingInterval: requestedInterval,
+      provider: input.provider || 'sepay',
+      amount: authoritativeAmount,
+      currency: authoritativeCurrency,
+      description:
+        typeof input.description === 'string' && input.description.trim()
+          ? input.description.trim().slice(0, 120)
+          : 'Resonance Premium Subscription',
+      idempotencyKey: input.idempotencyKey || input.idempotency_key || null,
+      discountCode: input.discountCode || input.discount_code || null,
+    });
   }
 
   @Get('history')

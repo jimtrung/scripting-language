@@ -92,6 +92,18 @@ export class PaymentService {
       throw new BadRequestException('Payment amount must be a non-negative number');
     }
 
+    if (subscriptionId) {
+      if (!isUuid(subscriptionId)) {
+        throw new BadRequestException('Invalid subscriptionId');
+      }
+      const ownedSub = await UserSubscription.findByPk(subscriptionId, {
+        attributes: ['id', 'user_id'],
+      });
+      if (ownedSub && ownedSub.user_id && ownedSub.user_id !== userId) {
+        throw new ForbiddenException('You do not have permission to attach a payment to this subscription');
+      }
+    }
+
     if (idempotencyKey) {
       const existing = await Payment.findOne({
         where: { idempotency_key: idempotencyKey, user_id: userId },

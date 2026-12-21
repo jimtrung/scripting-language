@@ -201,13 +201,25 @@ describe('OWASP Top 10:2025 Security Regression Suite', () => {
     });
 
     it('does not leak SMTP credentials in resendVerificationEmail', async () => {
-      const authCtrl = new AuthController({
-        resendVerificationEmail: async () => ({
-          message:
-            'If that email address is registered and unverified, a verification code has been sent.',
-        }),
-      });
-      const res = await authCtrl.resendVerificationEmail({ email: 'user@example.com' });
+      const authCtrl = new AuthController(
+        {
+          resendVerificationEmail: async () => ({
+            message:
+              'If that email address is registered and unverified, a verification code has been sent.',
+          }),
+        },
+        null,
+        null,
+        null,
+        {
+          extractToken: () => 'valid-token',
+          verify: async () => ({ verified: true }),
+        },
+      );
+      const res = await authCtrl.resendVerificationEmail(
+        { headers: {}, ip: '127.0.0.1' },
+        { email: 'user@example.com' },
+      );
       expect(res.relay).toBeUndefined();
       expect(res.target).toBeUndefined();
     });

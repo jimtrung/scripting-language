@@ -144,7 +144,7 @@ export function validateAudioUpload(file) {
 
   const size = file.size ?? file.buffer?.length ?? 0;
   if (size > MAX_AUDIO_BYTES) {
-    throw new BadRequestException('Audio file exceeds maximum size of 50 MB');
+    throw new BadRequestException('Audio file exceeds maximum size of 20 MB');
   }
 
   if (file.buffer && file.buffer.length > 0 && !matchesAudioMagicBytes(file.buffer)) {
