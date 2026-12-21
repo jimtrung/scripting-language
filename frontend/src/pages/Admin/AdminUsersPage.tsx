@@ -10,15 +10,7 @@ import { badgeClassForTone, getRoleBadgeTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
 const PAGE_SIZE = 10;
-const USER_ROLES = ['listener', 'artist', 'moderator', 'admin'] as const;
-type UserRole = (typeof USER_ROLES)[number];
-
-const ROLE_DESC_KEYS: Record<UserRole, string> = {
-  listener: 'admin.users.roleDescListener',
-  artist: 'admin.users.roleDescArtist',
-  moderator: 'admin.users.roleDescModerator',
-  admin: 'admin.users.roleDescAdmin',
-};
+type UserRole = 'listener' | 'artist' | 'moderator' | 'admin';
 
 const AdminUsersPage = () => {
   const { t, i18n } = useTranslation();
@@ -34,8 +26,6 @@ const AdminUsersPage = () => {
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
   const [page, setPage] = useState(1);
 
-  const [roleTarget, setRoleTarget] = useState<any | null>(null);
-  const [nextRole, setNextRole] = useState<UserRole>('listener');
   const [editUser, setEditUser] = useState<any | null>(null);
   const [grantTarget, setGrantTarget] = useState<any | null>(null);
   const [grantInterval, setGrantInterval] = useState<'monthly' | 'yearly'>('monthly');
@@ -102,28 +92,6 @@ const AdminUsersPage = () => {
     () => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
     [filtered, page],
   );
-
-  const handleSaveRole = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!roleTarget) return;
-    setBusy(true);
-    try {
-      await adminApi.changeUserRole(roleTarget.id, nextRole);
-      notify(
-        t('admin.users.roleChangeSuccess', {
-          name: roleTarget.username,
-          role: t(`admin.common.${nextRole}`, { defaultValue: nextRole }),
-        }),
-        'success',
-      );
-      setRoleTarget(null);
-      await load();
-    } catch (err: any) {
-      notify(err?.response?.data?.message || t('admin.users.roleChangeError'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -328,18 +296,6 @@ const AdminUsersPage = () => {
                     </td>
                     <td>
                       <div className={styles.actions}>
-                        <button
-                          type="button"
-                          className={styles.btn}
-                          disabled={isSelf}
-                          title={isSelf ? t('admin.users.cannotChangeOwnRole') : t('admin.users.changeRole')}
-                          onClick={() => {
-                            setRoleTarget(u);
-                            setNextRole(currentRole);
-                          }}
-                        >
-                          {t('admin.users.changeRole')}
-                        </button>
                         {!isPremium ? (
                           <button
                             type="button"
@@ -397,99 +353,6 @@ const AdminUsersPage = () => {
           />
         </div>
       )}
-
-      <AdminDialog
-        open={Boolean(roleTarget)}
-        title={
-          roleTarget
-            ? t('admin.users.changeRoleTitle', { name: roleTarget.username })
-            : t('admin.users.changeRole')
-        }
-        description={t('admin.users.changeRoleDesc')}
-        onClose={() => setRoleTarget(null)}
-      >
-        {roleTarget && (
-          <form onSubmit={handleSaveRole}>
-            <div className={styles.fieldGroup}>
-              <span className={styles.fieldLabel}>{t('admin.users.currentRole')}</span>
-              <div>
-                <span className={badgeClassForTone(styles, getRoleBadgeTone(roleTarget.role))}>
-                  {t(`admin.common.${roleTarget.role || 'listener'}`, {
-                    defaultValue: roleTarget.role || 'listener',
-                  })}
-                </span>
-              </div>
-            </div>
-            <div className={styles.fieldGroup}>
-              <label htmlFor="admin-change-user-role" className={styles.fieldLabel}>
-                {t('admin.users.newRole')}
-              </label>
-              <select
-                id="admin-change-user-role"
-                className={styles.select}
-                value={nextRole}
-                onChange={(e) => setNextRole(e.target.value as UserRole)}
-              >
-                {USER_ROLES.map((roleOpt) => (
-                  <option key={roleOpt} value={roleOpt}>
-                    {t(`admin.common.${roleOpt}`)}
-                  </option>
-                ))}
-              </select>
-              <p className={styles.modalDesc} style={{ marginTop: 6 }}>
-                {t(ROLE_DESC_KEYS[nextRole])}
-              </p>
-            </div>
-            {nextRole === 'admin' && roleTarget.role !== 'admin' && (
-              <p
-                className={styles.modalBodyText}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--status-warning-bg)',
-                  border: '1px solid var(--status-warning-border)',
-                  color: 'var(--status-warning)',
-                  fontSize: '0.8rem',
-                }}
-              >
-                {t('admin.users.roleWarningAdmin')}
-              </p>
-            )}
-            {nextRole === 'moderator' && roleTarget.role !== 'moderator' && (
-              <p
-                className={styles.modalBodyText}
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--status-info-bg)',
-                  border: '1px solid var(--status-info-border)',
-                  color: 'var(--status-info)',
-                  fontSize: '0.8rem',
-                }}
-              >
-                {t('admin.users.roleWarningModerator')}
-              </p>
-            )}
-            <div className={styles.modalActions}>
-              <button
-                type="button"
-                className={styles.btn}
-                onClick={() => setRoleTarget(null)}
-                disabled={busy}
-              >
-                {t('admin.common.cancel')}
-              </button>
-              <button
-                type="submit"
-                className={`${styles.btn} ${styles.btnPrimary}`}
-                disabled={busy || nextRole === (roleTarget.role || 'listener')}
-              >
-                {busy ? t('admin.common.saving') : t('admin.users.confirmRoleChange')}
-              </button>
-            </div>
-          </form>
-        )}
-      </AdminDialog>
 
       <AdminDialog
         open={Boolean(editUser)}

@@ -37,7 +37,7 @@ vi.mock('../../api/admin.api', () => ({
   },
 }));
 
-describe('AdminUsersPage - Change Role', () => {
+describe('AdminUsersPage - Edit User Role', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(adminApi.getUsers).mockResolvedValue([
@@ -58,11 +58,11 @@ describe('AdminUsersPage - Change Role', () => {
         is_premium: false,
       },
     ]);
-    vi.mocked(adminApi.changeUserRole).mockResolvedValue({
+    vi.mocked(adminApi.updateUserRole).mockResolvedValue({
       id: 'user-2',
       username: 'alice',
       role: 'moderator',
-      previous_role: 'listener',
+      is_verified: true,
     });
   });
 
@@ -70,35 +70,35 @@ describe('AdminUsersPage - Change Role', () => {
     cleanup();
   });
 
-  it('disables role change for self and changes another user role via PATCH endpoint', async () => {
+  it('disables role select for self and updates another user role via Edit modal', async () => {
     render(<AdminUsersPage />);
 
     await waitFor(() => {
       expect(screen.getByText('alice')).toBeInTheDocument();
     });
 
-    const changeRoleButtons = screen.getAllByRole('button', { name: 'admin.users.changeRole' });
-    expect(changeRoleButtons).toHaveLength(2);
-    expect(changeRoleButtons[0]).toBeDisabled();
-    expect(changeRoleButtons[1]).toBeEnabled();
+    const editButtons = screen.getAllByRole('button', { name: 'admin.common.edit' });
+    expect(editButtons).toHaveLength(2);
 
-    fireEvent.click(changeRoleButtons[1]);
+    // Self edit: role select should be disabled
+    fireEvent.click(editButtons[0]);
+    const selfRoleSelect = screen.getByLabelText('admin.users.colRole') as HTMLSelectElement;
+    expect(selfRoleSelect).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'admin.common.cancel' }));
 
-    const roleSelect = screen.getByLabelText('admin.users.newRole') as HTMLSelectElement;
+    // Another user edit: role select enabled and saves via updateUserRole
+    fireEvent.click(editButtons[1]);
+    const roleSelect = screen.getByLabelText('admin.users.colRole') as HTMLSelectElement;
+    expect(roleSelect).toBeEnabled();
     expect(roleSelect.value).toBe('listener');
 
-    const submitBtn = screen.getByRole('button', { name: 'admin.users.confirmRoleChange' });
-    expect(submitBtn).toBeDisabled();
-
     fireEvent.change(roleSelect, { target: { value: 'moderator' } });
-    expect(submitBtn).toBeEnabled();
-
-    fireEvent.click(submitBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'admin.users.saveChanges' }));
 
     await waitFor(() => {
-      expect(adminApi.changeUserRole).toHaveBeenCalledWith('user-2', 'moderator');
+      expect(adminApi.updateUserRole).toHaveBeenCalledWith('user-2', 'moderator', true);
     });
-    expect(notifyMock).toHaveBeenCalledWith('admin.users.roleChangeSuccess', 'success');
+    expect(notifyMock).toHaveBeenCalledWith('admin.users.updateSuccess', 'success');
     expect(adminApi.getUsers).toHaveBeenCalledTimes(2);
   });
 });

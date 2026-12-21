@@ -14,12 +14,9 @@ const PAGE_SIZE = 15;
 
 type PerfTab =
   | 'mostStreamed'
-  | 'leastStreamed'
   | 'mostLiked'
   | 'mostSkipped'
-  | 'highestCompletion'
-  | 'gainingPopularity'
-  | 'losingPopularity';
+  | 'highestCompletion';
 
 const AdminMusicPage = () => {
   const { t, i18n } = useTranslation();
@@ -162,29 +159,21 @@ const AdminMusicPage = () => {
           ? Number(r.skipRate || 0)
           : perfTab === 'highestCompletion'
             ? Number(r.completionRate || 0)
-            : perfTab === 'gainingPopularity' || perfTab === 'losingPopularity'
-              ? Math.abs(Number(r.streamDelta || 0))
-              : Number(r.totalStreams || 0),
+            : Number(r.totalStreams || 0),
   }));
 
   const perfTabs: Array<[PerfTab, string]> = isVi
     ? [
         ['mostStreamed', 'Nghe nhiều nhất'],
-        ['leastStreamed', 'Nghe ít nhất'],
         ['mostLiked', 'Yêu thích nhất'],
         ['mostSkipped', 'Bỏ qua nhiều nhất'],
         ['highestCompletion', 'Hoàn thành cao nhất'],
-        ['gainingPopularity', 'Đang tăng mạnh'],
-        ['losingPopularity', 'Đang giảm'],
       ]
     : [
         ['mostStreamed', 'Most Streamed'],
-        ['leastStreamed', 'Least Streamed'],
         ['mostLiked', 'Most Liked'],
         ['mostSkipped', 'Most Skipped'],
         ['highestCompletion', 'Top Completion'],
-        ['gainingPopularity', 'Trending Up'],
-        ['losingPopularity', 'Trending Down'],
       ];
 
   return (

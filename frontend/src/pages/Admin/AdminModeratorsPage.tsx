@@ -12,8 +12,138 @@ import { useAdminToast } from './components/AdminToast';
 import { badgeClassForTone } from './utils/semanticBadges';
 import styles from './AdminLayout.module.css';
 
+const PERMISSION_GROUP_VI: Record<string, string> = {
+  Dashboard: 'Bảng điều khiển',
+  'User Safety': 'An toàn người dùng',
+  'Music Moderation': 'Kiểm duyệt âm nhạc',
+  'Artist Moderation': 'Kiểm duyệt nghệ sĩ',
+  'Playlist Moderation': 'Kiểm duyệt danh sách phát',
+  'Report Management': 'Quản lý báo cáo',
+  Activity: 'Hoạt động & Nhật ký',
+};
+
+const PERMISSION_VI: Record<string, { label: string; description: string }> = {
+  'dashboard.moderation.read': {
+    label: 'Xem bảng điều khiển kiểm duyệt',
+    description: 'Truy cập các chỉ số tổng quan, tác vụ và hàng đợi chờ kiểm duyệt.',
+  },
+  'users.read': {
+    label: 'Xem hồ sơ người dùng',
+    description: 'Tìm kiếm người dùng và kiểm tra trạng thái tài khoản, xác minh công khai.',
+  },
+  'users.violations.read': {
+    label: 'Xem lịch sử vi phạm người dùng',
+    description: 'Kiểm tra lịch sử cảnh báo và tạm khóa của người dùng.',
+  },
+  'users.warn': {
+    label: 'Gửi cảnh báo người dùng',
+    description: 'Gửi cảnh báo vi phạm chính sách cho tài khoản người nghe và nghệ sĩ.',
+  },
+  'users.suspend': {
+    label: 'Tạm khóa tài khoản người dùng',
+    description: 'Tạm khóa tài khoản người nghe/nghệ sĩ vi phạm (không áp dụng với Admin/Kiểm duyệt viên).',
+  },
+  'users.restore': {
+    label: 'Khôi phục tài khoản bị tạm khóa',
+    description: 'Gỡ bỏ trạng thái tạm khóa cho tài khoản người nghe/nghệ sĩ.',
+  },
+  'tracks.read': {
+    label: 'Xem bài hát cần kiểm duyệt',
+    description: 'Duyệt các bài hát đã phát hành, đang ẩn và chờ duyệt kèm nghe thử.',
+  },
+  'tracks.review': {
+    label: 'Kiểm tra thông tin bài hát',
+    description: 'Xem siêu dữ liệu bài hát, ảnh bìa, báo cáo và lịch sử kiểm duyệt.',
+  },
+  'tracks.approve': {
+    label: 'Phê duyệt bài hát',
+    description: 'Phê duyệt bài hát đang chờ hoặc đã xem xét để phát hành.',
+  },
+  'tracks.reject': {
+    label: 'Từ chối bài hát',
+    description: 'Từ chối bài hát kèm lý do kiểm duyệt bắt buộc.',
+  },
+  'tracks.request_changes': {
+    label: 'Yêu cầu chỉnh sửa thông tin',
+    description: 'Yêu cầu nghệ sĩ cập nhật siêu dữ liệu, ghi công hoặc ảnh bìa bài hát.',
+  },
+  'tracks.disable': {
+    label: 'Tạm ẩn bài hát',
+    description: 'Ẩn bài hát vi phạm khỏi phát công khai mà không xóa tệp lưu trữ.',
+  },
+  'tracks.restore': {
+    label: 'Khôi phục bài hát bị ẩn',
+    description: 'Kích hoạt lại bài hát đã tạm ẩn sau khi xác minh.',
+  },
+  'artists.read': {
+    label: 'Xem hồ sơ nghệ sĩ',
+    description: 'Kiểm tra hồ sơ nghệ sĩ và tổng hợp vi phạm nội dung.',
+  },
+  'artists.verification.read': {
+    label: 'Xem đơn đăng ký nghệ sĩ',
+    description: 'Kiểm tra các đơn xác minh nghệ sĩ đang chờ và đã xử lý.',
+  },
+  'artists.verification.approve': {
+    label: 'Phê duyệt xác minh nghệ sĩ',
+    description: 'Chấp thuận đơn đủ điều kiện để người nghe trở thành nghệ sĩ đã xác minh.',
+  },
+  'artists.verification.reject': {
+    label: 'Từ chối xác minh nghệ sĩ',
+    description: 'Từ chối đơn đăng ký nghệ sĩ kèm ghi chú phản hồi bắt buộc.',
+  },
+  'playlists.read': {
+    label: 'Xem danh sách phát công khai',
+    description: 'Duyệt danh sách phát công khai và bị báo cáo (không xem danh sách phát riêng tư).',
+  },
+  'playlists.moderate': {
+    label: 'Kiểm duyệt danh sách phát',
+    description: 'Xem xét danh sách phát công khai bị báo cáo và cập nhật trạng thái kiểm duyệt.',
+  },
+  'playlists.hide': {
+    label: 'Ẩn danh sách phát công khai',
+    description: 'Ẩn danh sách phát công khai vi phạm khỏi trang khám phá.',
+  },
+  'playlists.restore': {
+    label: 'Khôi phục danh sách phát công khai',
+    description: 'Đưa danh sách phát công khai đã ẩn trở lại trạng thái hoạt động.',
+  },
+  'reports.read': {
+    label: 'Xem báo cáo vi phạm',
+    description: 'Xem và lọc các báo cáo bài hát và nội dung do người dùng gửi.',
+  },
+  'reports.review': {
+    label: 'Tiếp nhận & xem xét báo cáo',
+    description: 'Nhận xử lý báo cáo và chuyển sang trạng thái Đang xem xét.',
+  },
+  'reports.resolve': {
+    label: 'Giải quyết báo cáo',
+    description: 'Đánh dấu báo cáo đã xem xét là Đã giải quyết kèm tóm tắt.',
+  },
+  'reports.dismiss': {
+    label: 'Bỏ qua báo cáo',
+    description: 'Bỏ qua các báo cáo trùng lặp hoặc không hợp lệ.',
+  },
+  'reports.escalate': {
+    label: 'Chuyển báo cáo lên Admin',
+    description: 'Chuyển các trường hợp nhạy cảm hoặc pháp lý/bản quyền lên Quản trị viên.',
+  },
+  'reports.notes.create': {
+    label: 'Thêm ghi chú nội bộ',
+    description: 'Ghi lại ghi chú kiểm duyệt nội bộ trên các báo cáo.',
+  },
+  'analytics.moderation.read': {
+    label: 'Xem thống kê kiểm duyệt',
+    description: 'Theo dõi khối lượng hàng đợi và thời gian xử lý kiểm duyệt.',
+  },
+  'audit.moderation.read': {
+    label: 'Xem lịch sử kiểm duyệt cá nhân',
+    description: 'Xem nhật ký kiểm duyệt chỉ đọc của riêng kiểm duyệt viên.',
+  },
+};
+
 const AdminModeratorsPage: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isVi = (i18n.language || 'vi').startsWith('vi');
   const { notify } = useAdminToast();
 
   const [moderators, setModerators] = useState<AdminModeratorRecord[]>([]);
@@ -341,6 +471,7 @@ const AdminModeratorsPage: React.FC = () => {
       {/* Fine-Grained Permission Editor Modal */}
       <AdminDialog
         open={permModal.open}
+        size="md"
         title={t('adminModerators.permModalTitle', { username: permModal.mod?.username || '' })}
         description={t('adminModerators.permModalDesc')}
         onClose={() => setPermModal((prev) => ({ ...prev, open: false }))}
@@ -349,11 +480,12 @@ const AdminModeratorsPage: React.FC = () => {
           {groupedCatalog.map(([group, items]) => (
             <div key={group} style={{ borderBottom: '1px solid var(--border-subtle)', paddingBottom: 10 }}>
               <strong style={{ display: 'block', fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--accent-primary)', marginBottom: 8 }}>
-                {group}
+                {isVi ? PERMISSION_GROUP_VI[group] || group : group}
               </strong>
               <div style={{ display: 'grid', gap: 6 }}>
                 {items.map((p) => {
                   const checked = permModal.selected.has(p.code);
+                  const viMeta = isVi ? PERMISSION_VI[p.code] : undefined;
                   return (
                     <label
                       key={p.code}
@@ -370,10 +502,10 @@ const AdminModeratorsPage: React.FC = () => {
                         }}
                       />
                       <span>
-                        <strong>{p.label}</strong>{' '}
+                        <strong>{viMeta?.label || p.label}</strong>{' '}
                         <code style={{ fontSize: 11, color: 'var(--text-muted)' }}>({p.code})</code>
                         <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                          {p.description}
+                          {viMeta?.description || p.description}
                         </div>
                       </span>
                     </label>
