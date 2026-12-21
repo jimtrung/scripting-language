@@ -129,8 +129,8 @@ export class AuthController {
       );
     }
     await this.captchaService.verify(
-      body?.captchaToken || body?.captcha_token,
-      { remoteIp: getClientIp(req), expectedAction: 'signup' },
+      this.captchaService.extractToken(req, body),
+      { remoteIp: getClientIp(req), expectedAction: 'signup', idempotencyKey: req?.requestId },
     );
     const createdAt = body?.created_at || body?.createdAt || null;
     const result = await this.authService.signup(username, email, password, createdAt);
@@ -157,11 +157,51 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async signin(req, body, res) {
     const { username, password } = body || {};
+    const remoteIp = getClientIp(req);
     const meta = {
-      ip: getClientIp(req),
+      ip: remoteIp,
       userAgent: req?.headers?.['user-agent'] || null,
     };
-    const result = await this.authService.signin(username, password, meta);
+
+    const requiresCaptcha = await this.captchaService.isLoginCaptchaRequired(
+      username,
+      remoteIp,
+    );
+    if (requiresCaptcha) {
+      await this.captchaService.verify(
+        this.captchaService.extractToken(req, body),
+        { remoteIp, expectedAction: 'login', idempotencyKey: req?.requestId },
+      );
+    }
+
+    let result;
+    try {
+      result = await this.authService.signin(username, password, meta);
+    } catch (err) {
+      const status = typeof err?.getStatus === 'function' ? err.getStatus() : err?.status;
+      if (status === HttpStatus.UNAUTHORIZED) {
+        const failure = await this.captchaService.recordFailedLogin(username, remoteIp);
+        if (failure.captchaRequired) {
+          const baseMessage =
+            typeof err?.getResponse === 'function'
+              ? (err.getResponse()?.message || err.message)
+              : err?.message || 'Invalid credentials';
+          throw new HttpException(
+            {
+              statusCode: HttpStatus.UNAUTHORIZED,
+              message: baseMessage,
+              code: 'CAPTCHA_REQUIRED',
+              captchaRequired: true,
+              failedAttempts: failure.count,
+            },
+            HttpStatus.UNAUTHORIZED,
+          );
+        }
+      }
+      throw err;
+    }
+
+    await this.captchaService.clearFailedLogin(username, remoteIp);
     if (result.access_token || result.refresh_token) {
       setAuthCookies(res, result.access_token, result.refresh_token);
     }
@@ -244,8 +284,8 @@ export class AuthController {
       throw new HttpException('Email is required', HttpStatus.BAD_REQUEST);
     }
     await this.captchaService.verify(
-      body?.captchaToken || body?.captcha_token,
-      { remoteIp: getClientIp(req), expectedAction: 'forgot_password' },
+      this.captchaService.extractToken(req, body),
+      { remoteIp: getClientIp(req), expectedAction: 'forgot_password', idempotencyKey: req?.requestId },
     );
     return this.authService.forgotPassword(email);
   }
@@ -265,8 +305,8 @@ export class AuthController {
       );
     }
     await this.captchaService.verify(
-      body?.captchaToken || body?.captcha_token,
-      { remoteIp: getClientIp(req), expectedAction: 'reset_password' },
+      this.captchaService.extractToken(req, body),
+      { remoteIp: getClientIp(req), expectedAction: 'reset_password', idempotencyKey: req?.requestId },
     );
     return this.authService.resetPassword(token, password);
   }
@@ -296,13 +336,21 @@ export class AuthController {
    * POST /auth/resend-verification-email
    */
   @Post('resend-verification-email')
-  @Bind(Body())
+  @Bind(Req(), Body())
   @HttpCode(HttpStatus.OK)
-  async resendVerificationEmail(body) {
+  async resendVerificationEmail(req, body) {
     const email = (body && body.email) || '';
     if (!email || typeof email !== 'string' || !email.includes('@')) {
       throw new HttpException('A valid email is required', HttpStatus.BAD_REQUEST);
     }
+    await this.captchaService.verify(
+      this.captchaService.extractToken(req, body),
+      {
+        remoteIp: getClientIp(req),
+        expectedAction: 'resend_verification',
+        idempotencyKey: req?.requestId,
+      },
+    );
     return this.authService.resendVerificationEmail(email);
   }
 
@@ -469,8 +517,15 @@ export class AuthController {
   }
 
   @Get('oauth/:provider/start')
-  @Bind(Param('provider'))
-  async startOAuth(provider) {
+  @Bind(Param('provider'), Req())
+  async startOAuth(provider, req) {
+    const remoteIp = getClientIp(req);
+    await this.captchaService.enforceConditional(
+      'oauth_start',
+      `${provider}:${remoteIp}`,
+      this.captchaService.extractToken(req),
+      { remoteIp, expectedAction: 'oauth_start', threshold: 5, windowSec: 300 },
+    );
     return this.oauthService.startAuth(provider);
   }
 
@@ -548,7 +603,15 @@ export class AuthController {
    * GET /auth/google — Legacy alias delegating to PKCE+OIDC OAuthService
    */
   @Get('google')
-  async googleAuth() {
+  @Bind(Req())
+  async googleAuth(req) {
+    const remoteIp = getClientIp(req);
+    await this.captchaService.enforceConditional(
+      'oauth_start',
+      `google:${remoteIp}`,
+      this.captchaService.extractToken(req),
+      { remoteIp, expectedAction: 'oauth_start', threshold: 5, windowSec: 300 },
+    );
     const started = await this.oauthService.startAuth('google');
     return { url: started.authorizationUrl, state: started.state };
   }

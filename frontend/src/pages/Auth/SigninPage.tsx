@@ -9,6 +9,11 @@ import PasswordField from '../../components/common/FormField/PasswordField';
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
 import OAuthProviderIcon from '../../components/Icons/OAuthProviderIcon';
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from '../../components/common/TurnstileWidget';
+import { isCaptchaRequiredError } from '../../services/turnstile.service';
 import styles from './SigninPage.module.css';
 
 const REMEMBERED_USERNAME_KEY = 'resonance.rememberedUsername';
@@ -31,6 +36,10 @@ const SigninPage = () => {
   const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [otpInput, setOtpInput] = useState('');
   const [oauthProviders, setOauthProviders] = useState<Array<{ provider: string; enabled: boolean }>>([]);
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
 
   // Restore a remembered username (never the password) on mount & handle OAuth MFA redirect
@@ -84,9 +93,19 @@ const SigninPage = () => {
       return;
     }
 
+    if (captchaRequired && !captchaToken) {
+      setCaptchaError('Please complete the human verification challenge before signing in.');
+      return;
+    }
+    setCaptchaError(null);
+
     setIsLoading(true);
     try {
-      const profileData: any = await signin(username.trim(), password);
+      const profileData: any = await signin(
+        username.trim(),
+        password,
+        captchaRequired ? captchaToken || undefined : undefined,
+      );
 
       if (profileData?.requiresTwoFactor && profileData?.mfaToken) {
         setMfaToken(profileData.mfaToken);
@@ -103,11 +122,20 @@ const SigninPage = () => {
         localStorage.removeItem(REMEMBERED_USERNAME_KEY);
       }
 
+      setCaptchaRequired(false);
+      setCaptchaToken(null);
       navigate(profileData?.role === 'admin' ? '/admin' : '/');
     } catch (err: any) {
       const status = err?.response?.status ?? err?.status;
       const data = err?.response?.data;
       const message = data?.message;
+
+      if (isCaptchaRequiredError(err)) {
+        setCaptchaRequired(true);
+        turnstileRef.current?.reset();
+      } else if (captchaRequired) {
+        turnstileRef.current?.reset();
+      }
 
       if (status === 403 && data?.code === 'EMAIL_NOT_VERIFIED') {
         const unverifiedEmail = data?.email || '';
@@ -326,6 +354,18 @@ const SigninPage = () => {
             {t('auth.forgotPassword')}
           </Link>
         </div>
+
+            {captchaRequired && (
+              <TurnstileWidget
+                ref={turnstileRef}
+                action="login"
+                onTokenChange={(tok) => {
+                  setCaptchaToken(tok);
+                  if (tok) setCaptchaError(null);
+                }}
+                error={captchaError}
+              />
+            )}
 
             <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>
               {isLoading && <span className={styles.spinner} aria-hidden="true" />}

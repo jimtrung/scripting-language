@@ -24,14 +24,17 @@ import {
   validateAudioUpload,
   validateImageUpload,
 } from '../security/file-validation';
+import { CaptchaService } from '../security/captcha.service';
+import { getClientIp } from '../security/security-logger';
 
 @Controller('artist')
-@Dependencies(ArtistService, ImageOptimizationService)
+@Dependencies(ArtistService, ImageOptimizationService, CaptchaService)
 export class ArtistController {
-  constructor(artistService, imageOptimizationService) {
+  constructor(artistService, imageOptimizationService, captchaService) {
     this.artistService = artistService;
     this.imageOptimizationService =
       imageOptimizationService || new ImageOptimizationService();
+    this.captchaService = captchaService || new CaptchaService();
   }
 
   // ----------------------------------------------------
@@ -42,6 +45,14 @@ export class ArtistController {
   @HttpCode(HttpStatus.CREATED)
   async submitApplication(body, req) {
     const { userId } = await requireRole(req, ['listener']);
+    await this.captchaService.verify(
+      this.captchaService.extractToken(req, body),
+      {
+        remoteIp: getClientIp(req),
+        expectedAction: 'artist_application',
+        idempotencyKey: req?.requestId,
+      },
+    );
     const data = { ...(body || {}) };
 
     if (req && Array.isArray(req.files)) {

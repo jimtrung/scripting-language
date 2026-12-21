@@ -2,6 +2,7 @@ export interface SignUpRequest {
   username: string;
   email: string;
   password: string;
+  captchaToken?: string;
 }
 
 export interface SignUpResponse {
@@ -13,6 +14,7 @@ export interface SignUpResponse {
 export interface SignInRequest {
   username: string;
   password: string;
+  captchaToken?: string;
 }
 
 export interface SignInResponse {
@@ -33,6 +35,7 @@ export interface RefreshResponse {
 
 export interface ResendVerificationEmailRequest {
   email: string;
+  captchaToken?: string;
 }
 
 export interface UpdateProfileRequest {
@@ -43,6 +46,7 @@ export interface UpdateProfileRequest {
 
 export interface ForgotPasswordRequest {
   email: string;
+  captchaToken?: string;
 }
 
 export interface ForgotPasswordResponse {
@@ -54,6 +58,7 @@ export interface ForgotPasswordResponse {
 export interface ResetPasswordRequest {
   token: string;
   password: string;
+  captchaToken?: string;
 }
 
 export interface ResetPasswordResponse {

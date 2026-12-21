@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
 import { EntitlementService } from './entitlement.service';
 import { PaymentService } from './payment.service';
 import { SubscriptionService } from './subscription.service';
@@ -11,6 +12,7 @@ import { AdminDiscountController, DiscountController } from './discount.controll
 
 @Global()
 @Module({
+  imports: [AuthModule],
   controllers: [
     SubscriptionController,
     PaymentController,

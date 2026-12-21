@@ -10,6 +10,10 @@ import PasswordStrength from '../../components/common/FormField/PasswordStrength
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
 import OAuthProviderIcon from '../../components/Icons/OAuthProviderIcon';
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from '../../components/common/TurnstileWidget';
 import { authApi } from '../../api/auth.api';
 import styles from './SignupPage.module.css';
 
@@ -34,6 +38,10 @@ const SignupPage = () => {
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [oauthProviders, setOauthProviders] = useState<Array<{ provider: string; enabled: boolean }>>([]);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaEnabled, setCaptchaEnabled] = useState(false);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -134,12 +142,19 @@ const SignupPage = () => {
       return;
     }
 
+    if (captchaEnabled && !captchaToken) {
+      setCaptchaError('Vui lòng hoàn thành xác minh bảo mật trước khi đăng ký.');
+      return;
+    }
+    setCaptchaError(null);
+
     setIsLoading(true);
     try {
       const res: any = await signup(
         formData.username.trim(),
         formData.email.trim(),
         formData.password,
+        captchaToken || undefined,
       );
       if (res?.requiresVerification || res?.requires_verification) {
         navigate(`/verify-email?email=${encodeURIComponent(formData.email.trim())}`, {
@@ -149,6 +164,7 @@ const SignupPage = () => {
         navigate('/signin');
       }
     } catch (err: any) {
+      turnstileRef.current?.reset();
       const status = err?.response?.status;
       const message: string = err?.response?.data?.message || '';
 
@@ -332,6 +348,17 @@ const SignupPage = () => {
                 <span>{t('auth.shareData')}</span>
               </label>
             </fieldset>
+
+            <TurnstileWidget
+              ref={turnstileRef}
+              action="signup"
+              onTokenChange={(tok) => {
+                setCaptchaToken(tok);
+                if (tok) setCaptchaError(null);
+              }}
+              onAvailabilityChange={setCaptchaEnabled}
+              error={captchaError}
+            />
 
             <p className={styles.terms}>{t('auth.terms')}</p>
 

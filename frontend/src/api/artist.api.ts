@@ -120,6 +120,7 @@ export const artistApi = {
     genre?: string;
     portfolioUrl?: string;
     avatar?: File | null;
+    captchaToken?: string;
   }): Promise<ArtistApplication> => {
     if (payload.avatar) {
       const formData = new FormData();
@@ -127,21 +128,32 @@ export const artistApi = {
       if (payload.bio) formData.append('bio', payload.bio);
       if (payload.genre) formData.append('genre', payload.genre);
       if (payload.portfolioUrl) formData.append('portfolio_url', payload.portfolioUrl);
+      if (payload.captchaToken) formData.append('captchaToken', payload.captchaToken);
       formData.append('avatar', payload.avatar);
       return http
         .post('/artist/applications', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
+          headers: {
+            'Content-Type': 'multipart/form-data',
+            ...(payload.captchaToken ? { 'X-Turnstile-Token': payload.captchaToken } : {}),
+          },
         })
         .then((res) => res.data);
     }
 
     return http
-      .post('/artist/applications', {
-        stage_name: payload.stageName,
-        bio: payload.bio || '',
-        genre: payload.genre || '',
-        portfolio_url: payload.portfolioUrl || undefined,
-      })
+      .post(
+        '/artist/applications',
+        {
+          stage_name: payload.stageName,
+          bio: payload.bio || '',
+          genre: payload.genre || '',
+          portfolio_url: payload.portfolioUrl || undefined,
+          captchaToken: payload.captchaToken || undefined,
+        },
+        payload.captchaToken
+          ? { headers: { 'X-Turnstile-Token': payload.captchaToken } }
+          : undefined,
+      )
       .then((res) => res.data);
   },
 

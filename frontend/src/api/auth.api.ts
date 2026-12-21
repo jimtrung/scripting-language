@@ -142,8 +142,13 @@ export const authApi = {
 
   startOAuth: (
     provider: 'google' | 'github',
+    captchaToken?: string,
   ): Promise<{ provider: string; authorizationUrl: string; state: string }> =>
-    http.get(`/auth/oauth/${provider}/start`).then((res) => res.data),
+    http
+      .get(`/auth/oauth/${provider}/start`, {
+        headers: captchaToken ? { 'X-Turnstile-Token': captchaToken } : undefined,
+      })
+      .then((res) => res.data),
 
   startOAuthLink: (
     provider: 'google' | 'github',
@@ -158,5 +163,6 @@ export const authApi = {
     enabled: boolean;
     provider: string;
     siteKey: string;
+    loginFailureThreshold?: number;
   }> => http.get('/auth/captcha/config').then((res) => res.data),
 };

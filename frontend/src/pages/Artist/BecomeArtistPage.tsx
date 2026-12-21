@@ -1,10 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { artistApi, type MyArtistApplicationResponse } from '@/api/artist.api';
 import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/Icons/Icons';
 import { getCoverUrl } from '@/utils/urlUtil';
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from '@/components/common/TurnstileWidget';
 import styles from './ArtistPages.module.css';
 import {
   ArtistLayout,
@@ -67,6 +71,10 @@ const BecomeArtistPage: React.FC = () => {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarImgError, setAvatarImgError] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaEnabled, setCaptchaEnabled] = useState(false);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -117,6 +125,12 @@ const BecomeArtistPage: React.FC = () => {
       return;
     }
 
+    if (captchaEnabled && !captchaToken) {
+      setCaptchaError('Please complete the human verification challenge before submitting.');
+      return;
+    }
+    setCaptchaError(null);
+
     setSubmitting(true);
     try {
       await artistApi.submitApplication({
@@ -125,11 +139,14 @@ const BecomeArtistPage: React.FC = () => {
         bio: bio.trim(),
         portfolioUrl: portfolioUrl.trim() || undefined,
         avatar: avatarFile,
+        captchaToken: captchaToken || undefined,
       });
       setSuccessMsg(t('becomeArtist.submitSuccess'));
       setAvatarFile(null);
+      turnstileRef.current?.reset();
       await loadStatus();
     } catch (err: any) {
+      turnstileRef.current?.reset();
       setError(err?.response?.data?.message || t('becomeArtist.submitError'));
     } finally {
       setSubmitting(false);
@@ -373,6 +390,17 @@ const BecomeArtistPage: React.FC = () => {
                       onChange={(e) => setPortfolioUrl(e.target.value)}
                     />
                   </div>
+
+                  <TurnstileWidget
+                    ref={turnstileRef}
+                    action="artist_application"
+                    onTokenChange={(tok) => {
+                      setCaptchaToken(tok);
+                      if (tok) setCaptchaError(null);
+                    }}
+                    onAvailabilityChange={setCaptchaEnabled}
+                    error={captchaError}
+                  />
 
                   <div>
                     <button type="submit" className={styles.btnPrimary} disabled={submitting}>

@@ -7,6 +7,10 @@ import PasswordField from '../../components/common/FormField/PasswordField';
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
 import { Icon } from '../../components/Icons/Icons';
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from '../../components/common/TurnstileWidget';
 import styles from './ForgotPasswordPage.module.css';
 
 const ResetPasswordPage = () => {
@@ -24,6 +28,10 @@ const ResetPasswordPage = () => {
     password?: string;
     confirmPassword?: string;
   }>({});
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaEnabled, setCaptchaEnabled] = useState(false);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
 
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -65,11 +73,18 @@ const ResetPasswordPage = () => {
       return;
     }
 
+    if (captchaEnabled && !captchaToken) {
+      setCaptchaError('Please complete the human verification challenge.');
+      return;
+    }
+    setCaptchaError(null);
+
     setIsLoading(true);
     try {
-      await resetPassword(token, password);
+      await resetPassword(token, password, captchaToken || undefined);
       setSuccess(true);
     } catch (err: any) {
+      turnstileRef.current?.reset();
       const message =
         err?.response?.data?.message ||
         err?.message ||
@@ -159,6 +174,17 @@ const ResetPasswordPage = () => {
           }}
           error={fieldErrors.confirmPassword}
           required
+        />
+
+        <TurnstileWidget
+          ref={turnstileRef}
+          action="reset_password"
+          onTokenChange={(tok) => {
+            setCaptchaToken(tok);
+            if (tok) setCaptchaError(null);
+          }}
+          onAvailabilityChange={setCaptchaEnabled}
+          error={captchaError}
         />
 
         <Button

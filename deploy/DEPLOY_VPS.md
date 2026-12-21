@@ -48,6 +48,8 @@ openssl rand -hex 32
 
 Set `APP_BASE_URL`, `FRONTEND_URL`, and `ALLOWED_HOSTS` to `https://jimtrung.xyz` (already configured in `.env.production`).
 
+For Cloudflare Turnstile bot protection setup, protected endpoints, and troubleshooting, see [`deploy/TURNSTILE_SECURITY.md`](./TURNSTILE_SECURITY.md).
+
 ---
 
 ## 4. Build & Launch Stack

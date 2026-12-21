@@ -17,13 +17,15 @@ import { requireAuth } from '../auth/jwt-auth.guard';
 import { RbacService } from '../auth/rbac.service';
 import { PERMISSIONS } from '../auth/permissions';
 import { getClientIp } from '../security/security-logger';
+import { CaptchaService } from '../security/captcha.service';
 import { ReportingService } from './reporting.service';
 
 @Controller('api')
-@Dependencies(ReportingService)
+@Dependencies(ReportingService, CaptchaService)
 export class ReportingController {
-  constructor(reportingService) {
+  constructor(reportingService, captchaService) {
     this.reportingService = reportingService;
+    this.captchaService = captchaService || new CaptchaService();
     this.rbacService = new RbacService();
   }
 
@@ -34,6 +36,13 @@ export class ReportingController {
   @HttpCode(HttpStatus.CREATED)
   async submitTrackReport(req, trackId, body) {
     const { userId } = requireAuth(req);
+    const remoteIp = getClientIp(req);
+    await this.captchaService.enforceConditional(
+      'track_report',
+      `user:${userId}`,
+      this.captchaService.extractToken(req, body),
+      { remoteIp, expectedAction: 'track_report', threshold: 3, windowSec: 300 },
+    );
     return this.reportingService.submitReport(userId, trackId, body || {});
   }
 

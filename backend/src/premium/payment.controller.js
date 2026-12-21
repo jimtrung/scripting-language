@@ -13,12 +13,15 @@ import {
 } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { requireAuth } from '../auth/jwt-auth.guard';
+import { CaptchaService } from '../security/captcha.service';
+import { getClientIp } from '../security/security-logger';
 
 @Controller('api/payments')
-@Dependencies(PaymentService)
+@Dependencies(PaymentService, CaptchaService)
 export class PaymentController {
-  constructor(paymentService) {
+  constructor(paymentService, captchaService) {
     this.paymentService = paymentService;
+    this.captchaService = captchaService || new CaptchaService();
   }
 
   @Post('create')
@@ -26,6 +29,13 @@ export class PaymentController {
   @HttpCode(HttpStatus.CREATED)
   async createPayment(body, req) {
     const { userId } = requireAuth(req);
+    const remoteIp = getClientIp(req);
+    await this.captchaService.enforceConditional(
+      'payment_create',
+      `user:${userId}`,
+      this.captchaService.extractToken(req, body),
+      { remoteIp, expectedAction: 'payment_create', threshold: 5, windowSec: 300 },
+    );
     return this.paymentService.createPayment({ ...(body || {}), userId });
   }
 

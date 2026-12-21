@@ -7,6 +7,10 @@ import FormField from '../../components/common/FormField/FormField';
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
 import { Icon } from '../../components/Icons/Icons';
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from '../../components/common/TurnstileWidget';
 import styles from './ForgotPasswordPage.module.css';
 
 const RESEND_COOLDOWN_SECONDS = 30;
@@ -21,6 +25,10 @@ const ForgotPasswordPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | undefined>();
   const [cooldown, setCooldown] = useState(0);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaEnabled, setCaptchaEnabled] = useState(false);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const sentHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -61,12 +69,20 @@ const ForgotPasswordPage = () => {
       return;
     }
 
+    if (captchaEnabled && !captchaToken) {
+      setCaptchaError('Vui lòng hoàn thành xác minh bảo mật trước khi gửi.');
+      return;
+    }
+    setCaptchaError(null);
+
     setIsLoading(true);
     try {
-      await forgotPassword(trimmed);
+      await forgotPassword(trimmed, captchaToken || undefined);
       setSent(true);
       setCooldown(RESEND_COOLDOWN_SECONDS);
+      turnstileRef.current?.reset();
     } catch (err: any) {
+      turnstileRef.current?.reset();
       const message = err?.response?.data?.message;
       setError(message || 'Đã xảy ra lỗi. Vui lòng thử lại.');
     } finally {
@@ -159,6 +175,17 @@ const ForgotPasswordPage = () => {
           }}
           error={fieldError}
           required
+        />
+
+        <TurnstileWidget
+          ref={turnstileRef}
+          action="forgot_password"
+          onTokenChange={(tok) => {
+            setCaptchaToken(tok);
+            if (tok) setCaptchaError(null);
+          }}
+          onAvailabilityChange={setCaptchaEnabled}
+          error={captchaError}
         />
 
         <Button type="submit" variant="primary" size="lg" fullWidth disabled={isLoading}>

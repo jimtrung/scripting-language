@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { authApi } from '../../api/auth.api';
@@ -6,6 +6,10 @@ import AuthLayout from '../../components/common/AuthLayout';
 import FormField from '../../components/common/FormField/FormField';
 import Alert from '../../components/common/Alert';
 import Button from '../../components/Shared/Button';
+import {
+  TurnstileWidget,
+  type TurnstileWidgetHandle,
+} from '../../components/common/TurnstileWidget';
 import styles from './SigninPage.module.css';
 
 const RESEND_COOLDOWN = 60;
@@ -27,6 +31,10 @@ const VerifyEmailPage = () => {
     initialEmail ? t('verifyEmail.sentTo', { email: initialEmail }) : null,
   );
   const [cooldown, setCooldown] = useState(initialEmail ? RESEND_COOLDOWN : 0);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaEnabled, setCaptchaEnabled] = useState(false);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileWidgetHandle>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -74,13 +82,23 @@ const VerifyEmailPage = () => {
       setError(t('verifyEmail.enterEmailFirst'));
       return;
     }
+    if (captchaEnabled && !captchaToken) {
+      setCaptchaError('Please complete the human verification challenge before resending.');
+      return;
+    }
+    setCaptchaError(null);
     setError(null);
     setInfo(null);
     try {
-      const res = await authApi.resendVerificationEmail({ email: trimmedEmail });
+      const res = await authApi.resendVerificationEmail({
+        email: trimmedEmail,
+        captchaToken: captchaToken || undefined,
+      });
       setInfo(res?.message || t('verifyEmail.resentSuccess'));
       setCooldown(RESEND_COOLDOWN);
+      turnstileRef.current?.reset();
     } catch (err: any) {
+      turnstileRef.current?.reset();
       setError(err?.response?.data?.message || t('verifyEmail.resendFailed'));
     }
   };
@@ -142,6 +160,17 @@ const VerifyEmailPage = () => {
         <Button type="submit" fullWidth disabled={isLoading}>
           {isLoading ? t('verifyEmail.verifying') : t('verifyEmail.verifyButton')}
         </Button>
+
+        <TurnstileWidget
+          ref={turnstileRef}
+          action="resend_verification"
+          onTokenChange={(tok) => {
+            setCaptchaToken(tok);
+            if (tok) setCaptchaError(null);
+          }}
+          onAvailabilityChange={setCaptchaEnabled}
+          error={captchaError}
+        />
 
         <Button
           type="button"

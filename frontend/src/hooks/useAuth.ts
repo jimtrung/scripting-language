@@ -29,12 +29,21 @@ export const useAuth = () => {
     };
   }, []);
 
-  const signup = async (username: string, email: string, password: string) => {
-    return authApi.signup({ username, email, password });
+  const signup = async (
+    username: string,
+    email: string,
+    password: string,
+    captchaToken?: string,
+  ) => {
+    return authApi.signup({ username, email, password, captchaToken });
   };
 
-  const signin = async (username: string, password: string) => {
-    const res: any = await authApi.signin({ username, password });
+  const signin = async (
+    username: string,
+    password: string,
+    captchaToken?: string,
+  ) => {
+    const res: any = await authApi.signin({ username, password, captchaToken });
     if (res?.requiresTwoFactor && res?.mfaToken) {
       return {
         requiresTwoFactor: true,
@@ -116,12 +125,16 @@ export const useAuth = () => {
     return true;
   };
 
-  const forgotPassword = async (email: string) => {
-    return await authApi.forgotPassword({ email });
+  const forgotPassword = async (email: string, captchaToken?: string) => {
+    return await authApi.forgotPassword({ email, captchaToken });
   };
 
-  const resetPassword = async (token: string, password: string) => {
-    return await authApi.resetPassword({ token, password });
+  const resetPassword = async (
+    token: string,
+    password: string,
+    captchaToken?: string,
+  ) => {
+    return await authApi.resetPassword({ token, password, captchaToken });
   };
 
   useEffect(() => {

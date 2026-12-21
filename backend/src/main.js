@@ -130,7 +130,7 @@ async function bootstrap() {
     },
     credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: 'Content-Type,Accept,Authorization,X-CSRF-Token,X-Request-Id',
+    allowedHeaders: 'Content-Type,Accept,Authorization,X-CSRF-Token,X-Request-Id,X-Turnstile-Token,X-Captcha-Token',
   });
 
   // Parse cookies safely from incoming request headers
