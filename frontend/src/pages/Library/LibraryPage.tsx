@@ -168,7 +168,7 @@ const LibraryPage = () => {
         <>
           <div className={styles.likedBanner}>
             <div className={styles.likedIcon}>
-              <Icon name="Heart" size={40} />
+              <Icon name="Heart" size={28} />
             </div>
             <div className={styles.likedInfo}>
               <div className={styles.likedLabel}>{t('playlist.label')}</div>

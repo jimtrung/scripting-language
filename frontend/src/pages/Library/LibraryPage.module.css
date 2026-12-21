@@ -130,13 +130,12 @@
 /* Liked Songs Banner */
 .likedBanner {
   background-color: var(--bg-secondary);
-  border-radius: var(--radius-xl);
-  padding: var(--space-8);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
   display: flex;
-  align-items: flex-end;
-  gap: var(--space-6);
-  margin-bottom: var(--space-6);
-  min-height: 200px;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
   position: relative;
   overflow: hidden;
 }
@@ -165,22 +164,24 @@
 }
 
 .likedLabel {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  margin-bottom: var(--space-2);
+  margin-bottom: 2px;
   color: var(--text-muted);
 }
 
 .likedTitle {
-  font-size: 2.5rem;
+  font-size: 1.5rem;
+  line-height: 1.2;
   font-weight: 700;
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-1);
   color: var(--text-primary);
 }
 
 .likedMeta {
+  font-size: 0.85rem;
   color: var(--text-secondary);
 }
 
@@ -230,15 +231,12 @@
   }
 
   .likedBanner {
-    flex-direction: column;
-    align-items: flex-start;
-    padding: var(--space-5);
-    gap: var(--space-4);
-    min-height: 140px;
+    padding: var(--space-4);
+    gap: var(--space-3);
   }
 
   .likedTitle {
-    font-size: clamp(1.5rem, 6vw, 2rem);
+    font-size: 1.25rem;
   }
 }
 
